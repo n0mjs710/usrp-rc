@@ -78,51 +78,58 @@ timeout_message = timeout_warn
 default_voice = voice: THISIS {call} REPEATER
 default_cw    = cw: {call}/R
 
-[schedule]
-# Change settings during a time window. They change back by themselves when the
-# window closes, and a restart in the middle of one picks it back up. A new timer
-# value applies the next time that timer starts.
+[macros]
+# Named sets of changes. The schedule executes them, and a control operator can too.
+#
+#     name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...]
 #
 # Any setting can change, except the ones that only take effect at startup: the top
 # of the file, [log], [mmdvm], [link], [stats], [state], [crx], dtmf.enabled,
 # dtmf.min_tone_ms, the dtmf cover tone and regen_ settings,
-# audio.ste_delay_ms, audio.lead_trim_ms and events.startup_message. Write a setting by its name, or as section.name.
+# audio.ste_delay_ms, audio.lead_trim_ms and events.startup_message. Write a setting by
+# its name, or as section.name. A list like mandatory_ids takes no spaces here. An empty
+# value turns a setting off. A new timer value applies the next time that timer starts.
 #
-#     name = DAYS HH:MM-HH:MM setting=value [setting=value ...]
+# Reverting a macro undoes its settings, and puts link= to the opposite. stats=reset
+# zeroes the usage figures and can't be undone.
+#
+# id=NN lets a control operator execute (prefix 19 NN 1) and revert (prefix 19 NN 0) a
+# macro. One with no settings and no link= is just prefix 19 NN. announce= here plays
+# only when a command executes the macro. See MANUAL.md 7.5.
+#
+# If macros on at the same time change the same setting, the later line here wins. On a
+# list, = replaces it, += adds to it and -= removes from it. Use += and -= in macros that
+# can be on together, so they don't cancel each other.
+#
+#net_reminder = tail_messages+=net_tonight tail_every=5
+#net_running  = id=07 link=off timeout=600 hang=1 ct_link_on_message=net_ct ct_link_off_message=net_ct
+#stats_zero   = id=08 stats=reset
+
+[schedule]
+# When to execute macros. A window executes its macro when it opens and reverts it when
+# it closes; a restart in the middle picks it back up. A one-shot, marked by once, only
+# executes it.
+#
+#     name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
+#     name = {producer.field} [macro] [announce=message]
+#     name = once DAYS HH:MM [macro] [announce=message]
 #
 # DAYS is sun..sat, daily, weekdays or weekends, or by the calendar: 2nd-tue (1st to 5th),
 # 15th, last-day or dec-8, which repeats every year. Comma-separated, no spaces. A day that
-# doesn't occur in a given month just doesn't match. Times are 24-hour on
-# the system clock. The window includes its start minute, not its end minute; one that
-# ends before it starts runs past midnight. If windows overlap, the later line wins. A
-# list like mandatory_ids takes no spaces here. An empty value turns a setting off.
+# doesn't occur in a given month just doesn't match. Times are 24-hour on the system
+# clock. A window includes its start minute, not its end minute; one that ends before it
+# starts runs past midnight.
 #
-# On a list, = replaces it, += adds to it and -= removes from it, working from [events]
-# down the file. Use += and -= where windows can overlap, so they don't cancel each other:
+# A window can also be open while a producer field has current words, alone or with days
+# and times. announce= plays once as the window opens or the one-shot is due, keying the
+# transmitter if the repeater is idle. See MANUAL.md 7.8 and 7.9.
 #
-#     weekly  = wed 07:00-19:25 tail_messages+=net_tonight
-#     meeting = 2nd-wed 07:00-19:25 tail_messages+=club_meeting
-#     no_cw   = sat,sun 00:00-23:59 mandatory_ids-=default_cw
+#reminder = wed 07:00-19:25 net_reminder
+#net      = wed 19:30-20:30 net_running
+#alarm    = {site.alarm} announce=site_alarm
 #
-#net_reminder = wed 07:00-19:25 tail_messages=net_tonight tail_every=5
-#net_running  = wed 19:30-20:30 timeout=600 hang=1 ct_link_on_message=net_ct ct_link_off_message=net_ct
-#
-# A window can also open while a producer field has current words, alone or with days
-# and times. announce=message plays once as the window opens, keying the transmitter
-# if the repeater is idle. See MANUAL.md 7.9.
-#
-#alarm = {site.alarm} announce=site_alarm
-#
-# link=on or link=off sets the link as the window opens; at the close it goes back to
-# link.start_on. 72 and 73 still work in between. See MANUAL.md 7.5.
-#
-#local_net = tue 19:30-20:30 link=off timeout=600
-#
-# id=NN lets a control operator start (prefix 19 NN 1) and stop (prefix 19 NN 0) a
-# window. It holds until the window's schedule next changes. A window with id= and no
-# days, times or field opens only by command. See MANUAL.md 7.10.
-#
-#wx_net = id=07 link=off timeout=0 tail_messages=wx_msg
+# Zero the usage figures each midnight. Without a reset they count forever.
+#stats_reset = once daily 00:00 stats_zero
 
 # ── Optional: everything below shows the defaults ─────────────────────────
 #

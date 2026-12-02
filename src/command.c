@@ -83,7 +83,8 @@ static bool matches(const command_session_t *s, size_t i, bool whole)
         size_t want = len + (size_t)CODES[i].nkeys;
         if (n > want || strspn(s->digits + len, "0123456789") != n - len)
             return false;
-        return n == want || !whole;
+        /* A macro with nothing to revert takes no 1 or 0: bad_keys() holds it to that. */
+        return n == want || (CODES[i].type == COMMAND_MACRO && n == want - 1) || !whole;
     }
     }
     return false;
@@ -95,14 +96,13 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
     const config_events_t *ev = &s->cfg->events;
     if (type == COMMAND_READ)
         return s->cfg->dtmf.read_messages[atoi(arg)][0] ? NULL : "no message";
-    if (type == COMMAND_WINDOW) {
-        if (arg[2] != '0' && arg[2] != '1')
-            return "not start 1 or stop 0:";
-        int id = (arg[0] - '0') * 10 + (arg[1] - '0');
-        for (int i = 0; i < s->cfg->nschedule; i++)
-            if (s->cfg->schedule[i].id == id)
-                return NULL;
-        return "no window for";
+    if (type == COMMAND_MACRO) {
+        const config_macro_t *m = config_find_macro(s->cfg, (arg[0] - '0') * 10 + (arg[1] - '0'));
+        if (!m)
+            return "no macro for";
+        if (!config_macro_reverts(m))
+            return arg[2] ? "nothing to revert, takes no 1 or 0:" : NULL;
+        return arg[2] == '0' || arg[2] == '1' ? NULL : "not execute 1 or revert 0:";
     }
     if (type != COMMAND_FORCE_ID)
         return NULL;
@@ -332,7 +332,7 @@ const char *command_digit_clip(char digit)
 }
 
 /* Rendered once, at startup: this plays continuously during a mute, on the audio path,
- * so its levels don't follow a schedule window. */
+ * so its levels don't follow a macro. */
 static void render_cover_tone(command_session_t *s)
 {
     const config_t *cfg = s->cfg;

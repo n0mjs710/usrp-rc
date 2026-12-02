@@ -72,8 +72,9 @@ The controller functions are:
 - Hang timer, kerchunk filter and time-out timer
 - Squelch tail elimination
 - CW, voice, tone and DTMF messages, and tail messages
-- Clock and calendar schedule, and schedule windows that a producer opens, for example
-  a site alarm that keys the repeater with an announcement
+- Macros that change settings, by command or by a clock and calendar schedule
+- Schedule windows that a producer opens, for example a site alarm that
+  keys the repeater with an announcement
 - DTMF commands, DTMF regen to send commands over the link, and an echo test
 - Messages with words from separate programs (producers), for example a weather report
   read by DTMF. Producers are third-party extensions. A sample METAR weather producer is
@@ -318,7 +319,7 @@ my_voice = voice: THISIS {call} REPEATER
 my_cw    = cw: {call}/R
 ```
 
-For the file format, all settings, DTMF commands, messages, events and the schedule, see
+For the file format, all settings, DTMF commands, messages, events, macros and the schedule, see
 [MANUAL.md](MANUAL.md).
 
 ### Apply a change
@@ -403,7 +404,7 @@ This version does not include:
 
 | Document | Contents |
 | --- | --- |
-| [MANUAL.md](MANUAL.md) | Operation and settings reference: DTMF commands, messages, events, schedule and all settings |
+| [MANUAL.md](MANUAL.md) | Operation and settings reference: DTMF commands, messages, events, macros, schedule and all settings |
 | [UPGRADE.md](UPGRADE.md) | Changes between versions |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Program internals, project origin and the rebuild of the stock vocabulary |
 | [user_8k/README.md](user_8k/README.md) | Preparation of voice clips |

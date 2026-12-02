@@ -127,15 +127,34 @@ static const test_case_t CASES[] = {
                             "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes the two keys after it"},
     {"opus frame too big",   "[link]\nremote_host = 127.0.0.1\ncodec = opus\nopus_bitrate = 64000\nopus_frame_ms = 60\n", "480 bytes a frame, over the 256-byte limit"},
     {"link host is a name",  "[link]\nremote_host = localhost\n", "link.remote_host: 'localhost' must be an IPv4 address"},
-    {"manual window",        BASE "[schedule]\nwx = id=07 timeout=0\n", NULL},
-    {"window id twice",      BASE "[schedule]\na = id=07 timeout=0\nb = tue 19:00-20:00 id=07 hang=1\n",
-                            "schedule.b: id=07 is already used by schedule.a"},
-    {"window id one digit",  BASE "[schedule]\nwx = id=7 timeout=0\n", "schedule.wx: id= needs two digits"},
-    {"window that never opens", BASE "[schedule]\nwx = timeout=0\n", NULL},
-    {"window link",          BASE "[link]\nremote_host = 127.0.0.1\n[schedule]\nnet = tue 19:00-20:00 link=off\n", NULL},
+    {"manual window",        BASE "[macros]\nwx = id=07 timeout=0\n", NULL},
+    {"window id twice",      BASE "[macros]\na = id=07 timeout=0\nb = id=07 hang=1\n[schedule]\nb = tue 19:00-20:00 b\n",
+                            "macros.b: id=07 is already used by macros.a"},
+    {"window id one digit",  BASE "[macros]\nwx = id=7 timeout=0\n", "macros.wx: id= needs two digits"},
+    {"window that never opens", BASE "[macros]\nwx = timeout=0\n", NULL},
+    {"window link",          BASE "[link]\nremote_host = 127.0.0.1\n[macros]\nnet = link=off\n[schedule]\nnet = tue 19:00-20:00 net\n", NULL},
     {"old usage variable",   BASE "[messages]\na = voice: {keyups_day}\n", "unknown placeholder '{keyups_day}'"},
-    {"window link value",    BASE "[link]\nremote_host = 127.0.0.1\n[schedule]\nnet = tue 19:00-20:00 link=maybe\n",
-                            "schedule.net: link= needs on or off"},
+    {"macro stats reset",    BASE "[macros]\nz = id=08 stats=reset\n", NULL},
+    {"macro stats value",    BASE "[macros]\nz = stats=off\n", "macros.z: stats= can only be reset"},
+    {"macro empty",          BASE "[macros]\nz = id=08\n", "macros.z: changes nothing"},
+    {"macro announce",       BASE "[messages]\nhi = cw: A\n[macros]\nz = id=08 announce=hi\n", NULL},
+    {"macro announce dangling", BASE "[macros]\nz = id=08 announce=nope\n", "macros.z: no message named 'nope'"},
+    {"one-shot",             BASE "[macros]\nz = stats=reset\n[schedule]\nd = once daily 00:00 z\n", NULL},
+    {"one-shot settings",    BASE "[macros]\nz = hang=1\n[schedule]\nd = once mon,2nd-tue 06:30 z\n", NULL},
+    {"one-shot announce only", BASE "[messages]\nhi = cw: A\n[schedule]\nd = once tue 19:15 announce=hi\n", NULL},
+    {"one-shot with a window", BASE "[macros]\nz = stats=reset\n[schedule]\nd = once daily 00:00-00:01 z\n", "schedule.d: a one-shot has one time"},
+    {"one time, no once",    BASE "[macros]\nz = stats=reset\n[schedule]\nd = daily 00:00 z\n", "schedule.d: one time needs 'once'"},
+    {"one-shot bad time",    BASE "[macros]\nz = stats=reset\n[schedule]\nd = once daily 24:00 z\n", "schedule.d: '24:00' is not a valid time"},
+    {"one-shot no time",     BASE "[macros]\nz = stats=reset\n[schedule]\nd = once daily\n", "schedule.d: expected HH:MM after 'daily'"},
+    {"once alone",           BASE "[schedule]\nd = once\n", "schedule.d: 'once' needs DAYS HH:MM"},
+    {"one-shot field",       BASE "[external]\nsite = 60\n[macros]\nz = hang=1\n[schedule]\nd = once daily 00:00 {site.a} z\n", "schedule.d: a one-shot can't have a producer field"},
+    {"macro typo",           BASE "[macros]\nlocal_net = hang=1\n[schedule]\nd = daily 00:00-01:00 locl_net\n", "schedule.d: no macro named 'locl_net' (did you mean 'local_net'?)"},
+    {"two macros",           BASE "[macros]\ny = hang=1\nz = hang=2\n[schedule]\nd = daily 00:00-01:00 y z\n", "schedule.d: 'z': only one macro"},
+    {"macro with two windows", BASE "[macros]\nz = hang=1\n[schedule]\nd = daily 00:00-01:00 z\ne = mon 05:00-06:00 z\n", NULL},
+    {"1.2 setting in a window", BASE "[schedule]\nd = daily 00:00-01:00 hang=1\n", "schedule.d: 'hang=1' goes in [macros]"},
+    {"1.2 id in a window",   BASE "[schedule]\nd = id=07 timeout=0\n", "schedule.d: 'id=07' goes in [macros]"},
+    {"window link value",    BASE "[link]\nremote_host = 127.0.0.1\n[macros]\nnet = link=maybe\n[schedule]\nnet = tue 19:00-20:00 net\n",
+                            "macros.net: link= needs on or off"},
     {"link auto-off",        BASE "[link]\nauto_off_min = 120\nauto_off_mode = absolute\n", NULL},
     {"link auto-off mode",   BASE "[link]\nauto_off_mode = sometimes\n", "link.auto_off_mode: 'sometimes' is not valid"},
     {"link auto-off range",  BASE "[link]\nauto_off_min = 20000\n", "link.auto_off_min: 20000 is out of range"},
@@ -162,40 +181,40 @@ static const test_case_t CASES[] = {
     {"tail settings",       BASE "[messages]\nm = cw: NET\n[events]\ntail_messages = m\n[timers]\ntail_every = 5\ntail_min_interval = 300\n", NULL},
     {"old tail_after_hang name", BASE "[timers]\ntail_after_hang = 300\n", "timers.tail_after_hang: replaced by timers.tail_min_interval"},
     {"old tail_message name", BASE "[events]\ntail_message = honk\n", "events.tail_message: renamed to events.tail_messages"},
-    {"old tail_message in a schedule", BASE "[schedule]\na = mon 01:00-02:00 tail_message=honk\n", "tail_message is renamed to tail_messages"},
-    {"tail message list", BASE "[messages]\nm = cw: A\nn = cw: B\n[events]\ntail_messages = m,n\n[schedule]\na = mon 01:00-02:00 tail_messages=n,m\n", NULL},
+    {"old tail_message in a schedule", BASE "[macros]\na = tail_message=honk\n[schedule]\na = mon 01:00-02:00 a\n", "tail_message is renamed to tail_messages"},
+    {"tail message list", BASE "[messages]\nm = cw: A\nn = cw: B\n[events]\ntail_messages = m,n\n[macros]\na = tail_messages=n,m\n[schedule]\na = mon 01:00-02:00 a\n", NULL},
     {"tail message dangling", BASE "[events]\ntail_messages = nope\n", "events.tail_messages: no message named 'nope'"},
 
-    {"schedule entry",      BASE "[messages]\nm = cw: NET\n[schedule]\nnet = wed 07:00-19:25 tail_messages=m\n", NULL},
-    {"schedule day lists",  BASE "[messages]\nm = cw: NET\n[schedule]\na = mon,wed,fri 07:00-08:00 tail_messages=m\nb = weekends 07:00-08:00 tail_messages=m\nc = DAILY 07:00-08:00 tail_messages=\n", NULL},
-    {"schedule overnight",  BASE "[messages]\nm = cw: NET\n[schedule]\na = fri 22:00-02:00 ct_link_on_message=m\n", NULL},
-    {"schedule date rules", BASE "[messages]\nm = cw: A\n[schedule]\na = 2nd-tue,5th-sun,15th,31st,last-day,dec-8,feb-29,JUL-4 19:00-21:00 tail_messages=m\nb = mon,1st-fri 19:00-21:00 tail_messages=m\n", NULL},
-    {"schedule 6th weekday", BASE "[messages]\nm = cw: A\n[schedule]\na = 6th-tue 19:00-21:00 tail_messages=m\n", "'6th-tue' is not valid days"},
-    {"schedule 32nd", BASE "[messages]\nm = cw: A\n[schedule]\na = 32nd 19:00-21:00 tail_messages=m\n", "'32nd' is not valid days"},
-    {"schedule wrong suffix", BASE "[messages]\nm = cw: A\n[schedule]\na = 2th-tue 19:00-21:00 tail_messages=m\n", "'2th-tue' is not valid days"},
-    {"schedule 11st", BASE "[messages]\nm = cw: A\n[schedule]\na = 11st 19:00-21:00 tail_messages=m\n", "'11st' is not valid days"},
-    {"schedule 0th", BASE "[messages]\nm = cw: A\n[schedule]\na = 0th 19:00-21:00 tail_messages=m\n", "'0th' is not valid days"},
-    {"schedule bare number", BASE "[messages]\nm = cw: A\n[schedule]\na = 15 19:00-21:00 tail_messages=m\n", "'15' is not valid days"},
-    {"schedule feb-30", BASE "[messages]\nm = cw: A\n[schedule]\na = feb-30 19:00-21:00 tail_messages=m\n", "'feb-30' is not valid days"},
-    {"schedule apr-31", BASE "[messages]\nm = cw: A\n[schedule]\na = apr-31 19:00-21:00 tail_messages=m\n", "'apr-31' is not valid days"},
-    {"schedule dec-0", BASE "[messages]\nm = cw: A\n[schedule]\na = dec-0 19:00-21:00 tail_messages=m\n", "'dec-0' is not valid days"},
-    {"schedule dec-8x", BASE "[messages]\nm = cw: A\n[schedule]\na = dec-8x 19:00-21:00 tail_messages=m\n", "'dec-8x' is not valid days"},
-    {"schedule last-fri", BASE "[messages]\nm = cw: A\n[schedule]\na = last-fri 19:00-21:00 tail_messages=m\n", "'last-fri' is not valid days"},
-    {"schedule too many rules", BASE "[messages]\nm = cw: A\n[schedule]\na = 1st,2nd,3rd,4th,5th,6th,7th,8th,9th 19:00-21:00 tail_messages=m\n", "'1st,2nd,3rd,4th,5th,6th,7th,8th,9th' is not valid days"},
+    {"schedule entry",      BASE "[messages]\nm = cw: NET\n[macros]\nnet = tail_messages=m\n[schedule]\nnet = wed 07:00-19:25 net\n", NULL},
+    {"schedule day lists",  BASE "[messages]\nm = cw: NET\n[macros]\na = tail_messages=m\nb = tail_messages=m\nc = tail_messages=\n[schedule]\na = mon,wed,fri 07:00-08:00 a\nb = weekends 07:00-08:00 b\nc = DAILY 07:00-08:00 c\n", NULL},
+    {"schedule overnight",  BASE "[messages]\nm = cw: NET\n[macros]\na = ct_link_on_message=m\n[schedule]\na = fri 22:00-02:00 a\n", NULL},
+    {"schedule date rules", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\nb = tail_messages=m\n[schedule]\na = 2nd-tue,5th-sun,15th,31st,last-day,dec-8,feb-29,JUL-4 19:00-21:00 a\nb = mon,1st-fri 19:00-21:00 b\n", NULL},
+    {"schedule 6th weekday", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 6th-tue 19:00-21:00 a\n", "'6th-tue' is not valid days"},
+    {"schedule 32nd", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 32nd 19:00-21:00 a\n", "'32nd' is not valid days"},
+    {"schedule wrong suffix", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 2th-tue 19:00-21:00 a\n", "'2th-tue' is not valid days"},
+    {"schedule 11st", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 11st 19:00-21:00 a\n", "'11st' is not valid days"},
+    {"schedule 0th", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 0th 19:00-21:00 a\n", "'0th' is not valid days"},
+    {"schedule bare number", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 15 19:00-21:00 a\n", "'15' is not valid days"},
+    {"schedule feb-30", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = feb-30 19:00-21:00 a\n", "'feb-30' is not valid days"},
+    {"schedule apr-31", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = apr-31 19:00-21:00 a\n", "'apr-31' is not valid days"},
+    {"schedule dec-0", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = dec-0 19:00-21:00 a\n", "'dec-0' is not valid days"},
+    {"schedule dec-8x", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = dec-8x 19:00-21:00 a\n", "'dec-8x' is not valid days"},
+    {"schedule last-fri", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = last-fri 19:00-21:00 a\n", "'last-fri' is not valid days"},
+    {"schedule too many rules", BASE "[messages]\nm = cw: A\n[macros]\na = tail_messages=m\n[schedule]\na = 1st,2nd,3rd,4th,5th,6th,7th,8th,9th 19:00-21:00 a\n", "'1st,2nd,3rd,4th,5th,6th,7th,8th,9th' is not valid days"},
     {"impolite_id empty", BASE "[events]\nimpolite_id =\n", "events.impolite_id is required"},
-    {"impolite_id empty in a window", BASE "[events]\nimpolite_id = honk\n[schedule]\na = mon 01:00-02:00 impolite_id=\n", "impolite_id can't be empty"},
-    {"impolite_id changed in a window", BASE "[events]\nimpolite_id = honk\n[schedule]\na = mon 01:00-02:00 impolite_id=beep\n", NULL},
-    {"schedule += and -=", BASE "[messages]\nm = cw: A\nn = cw: B\n[schedule]\na = mon 01:00-02:00 tail_messages+=m,n mandatory_ids-=m\n", NULL},
-    {"schedule += on one message", BASE "[messages]\nm = cw: A\n[schedule]\na = mon 01:00-02:00 ct_link_on_message+=m\n", "ct_link_on_message takes one value, so it can't use += or -="},
-    {"schedule -= on one message", BASE "[messages]\nm = cw: A\n[schedule]\na = mon 01:00-02:00 ct_link_on_message-=m\n", "ct_link_on_message takes one value, so it can't use += or -="},
-    {"schedule += empty", BASE "[schedule]\na = mon 01:00-02:00 tail_messages+=\n", "tail_messages+= needs at least one message"},
-    {"schedule -= empty", BASE "[schedule]\na = mon 01:00-02:00 mandatory_ids-=\n", "mandatory_ids-= needs at least one message"},
-    {"schedule += dangling", BASE "[schedule]\na = mon 01:00-02:00 tail_messages+=nope\n", "no message named 'nope'"},
-    {"schedule list value", BASE "[messages]\nm = cw: A\nn = cw: B\n[schedule]\na = mon 01:00-02:00 mandatory_ids=m,n\n", NULL},
-    {"schedule bad day",    BASE "[schedule]\na = wednsday 07:00-08:00 ct_link_on_message=\n", "schedule.a: 'wednsday' is not valid days"},
-    {"schedule bad time",   BASE "[schedule]\na = wed 25:00-26:00 ct_link_on_message=\n", "schedule.a: '25:00-26:00' is not a valid time window"},
-    {"schedule empty window", BASE "[schedule]\na = wed 07:00-07:00 ct_link_on_message=\n", "starts and ends at the same time"},
-    {"schedule no settings", BASE "[schedule]\na = wed 07:00-08:00\n", "schedule.a: changes nothing"},
+    {"impolite_id empty in a window", BASE "[events]\nimpolite_id = honk\n[macros]\na = impolite_id=\n[schedule]\na = mon 01:00-02:00 a\n", "impolite_id can't be empty"},
+    {"impolite_id changed in a window", BASE "[events]\nimpolite_id = honk\n[macros]\na = impolite_id=beep\n[schedule]\na = mon 01:00-02:00 a\n", NULL},
+    {"schedule += and -=", BASE "[messages]\nm = cw: A\nn = cw: B\n[macros]\na = tail_messages+=m,n mandatory_ids-=m\n[schedule]\na = mon 01:00-02:00 a\n", NULL},
+    {"schedule += on one message", BASE "[messages]\nm = cw: A\n[macros]\na = ct_link_on_message+=m\n[schedule]\na = mon 01:00-02:00 a\n", "ct_link_on_message takes one value, so it can't use += or -="},
+    {"schedule -= on one message", BASE "[messages]\nm = cw: A\n[macros]\na = ct_link_on_message-=m\n[schedule]\na = mon 01:00-02:00 a\n", "ct_link_on_message takes one value, so it can't use += or -="},
+    {"schedule += empty", BASE "[macros]\na = tail_messages+=\n[schedule]\na = mon 01:00-02:00 a\n", "tail_messages+= needs at least one message"},
+    {"schedule -= empty", BASE "[macros]\na = mandatory_ids-=\n[schedule]\na = mon 01:00-02:00 a\n", "mandatory_ids-= needs at least one message"},
+    {"schedule += dangling", BASE "[macros]\na = tail_messages+=nope\n[schedule]\na = mon 01:00-02:00 a\n", "no message named 'nope'"},
+    {"schedule list value", BASE "[messages]\nm = cw: A\nn = cw: B\n[macros]\na = mandatory_ids=m,n\n[schedule]\na = mon 01:00-02:00 a\n", NULL},
+    {"schedule bad day",    BASE "[macros]\na = ct_link_on_message=\n[schedule]\na = wednsday 07:00-08:00 a\n", "schedule.a: 'wednsday' is not valid days"},
+    {"schedule bad time",   BASE "[macros]\na = ct_link_on_message=\n[schedule]\na = wed 25:00-26:00 a\n", "schedule.a: '25:00-26:00' is not a valid time window"},
+    {"schedule empty window", BASE "[macros]\na = ct_link_on_message=\n[schedule]\na = wed 07:00-07:00 a\n", "starts and ends at the same time"},
+    {"schedule no settings", BASE "[schedule]\na = wed 07:00-08:00\n", "schedule.a: does nothing"},
     {"dtmf part",           BASE "[messages]\na = dtmf: 123*#abcd\nb = dtmf: 12:50/25 _500 34@0.5 56:80/80@1\n", NULL},
     {"dtmf bad key",        BASE "[messages]\na = dtmf: 12E\n", "messages.a: bad dtmf '12E'"},
     {"dtmf bad timing",     BASE "[messages]\na = dtmf: 12:/50\n", "messages.a: bad dtmf '12:/50'"},
@@ -204,31 +223,31 @@ static const test_case_t CASES[] = {
     {"schedule too short",  BASE "[schedule]\na = wed\n", "schedule.a: expected DAYS HH:MM-HH:MM"},
     {"field window",        BASE "[external]\nsite = 60\n[messages]\nalarm = voice: ALARM\n"
                             "[schedule]\na = {site.alarm} announce=alarm\n", NULL},
-    {"field and time window", BASE "[external]\nsite = 60\n[schedule]\na = daily 07:00-22:00 {site.alarm} hang=1\n", NULL},
+    {"field and time window", BASE "[external]\nsite = 60\n[macros]\na = hang=1\n[schedule]\na = daily 07:00-22:00 {site.alarm} a\n", NULL},
     {"time window announce", BASE "[messages]\nhi = voice: HELLO\n[schedule]\na = daily 08:00-08:01 announce=hi\n", NULL},
-    {"window field undeclared", BASE "[schedule]\na = {site.alarm} hang=1\n", "schedule.a: '{site.alarm}' names no producer"},
+    {"window field undeclared", BASE "[macros]\na = hang=1\n[schedule]\na = {site.alarm} a\n", "schedule.a: '{site.alarm}' names no producer"},
     {"announce no message", BASE "[external]\nsite = 60\n[schedule]\na = {site.alarm} announce=nope\n",
                             "schedule.a: no message named 'nope'"},
     {"announce empty",      BASE "[external]\nsite = 60\n[schedule]\na = {site.alarm} announce=\n",
                             "schedule.a: announce= needs a message name"},
-    {"schedule a timer",    BASE "[schedule]\na = wed 07:00-08:00 hang=3 timeout=600 timers.ct_delay=0\n", NULL},
-    {"schedule audio",      BASE "[schedule]\na = wed 07:00-08:00 morse_wpm=15 morse_pitch=600 master_gain=0.8\n", NULL},
-    {"schedule dtmf",       BASE "[schedule]\na = wed 07:00-08:00 link_on_code= interdigit_ms=6000\n", NULL},
-    {"schedule out of range", BASE "[schedule]\na = wed 07:00-08:00 hang=900\n", "schedule.a: hang: 900 is out of range (0 to 600)"},
-    {"schedule not a number", BASE "[schedule]\na = wed 07:00-08:00 hang=long\n", "schedule.a: hang: 'long' must be a number"},
-    {"schedule unknown",    BASE "[schedule]\na = wed 07:00-08:00 hnag=3\n", "schedule.a: 'hnag' is not a setting (did you mean hang?)"},
-    {"schedule wrong section", BASE "[schedule]\na = wed 07:00-08:00 audio.hang=3\n", "schedule.a: 'audio.hang' is not a setting (did you mean timers.hang?)"},
-    {"schedule ambiguous",  BASE "[schedule]\na = wed 07:00-08:00 enabled=false\n", "'enabled' is in more than one section; write it as section.enabled"},
-    {"schedule regen",      BASE "[schedule]\na = wed 07:00-08:00 regen_tone_ms=80\n", "dtmf.regen_tone_ms can't be scheduled: it only takes effect at startup"},
-    {"schedule beep",       BASE "[schedule]\na = wed 07:00-08:00 cover_tone_hz=600\n", "dtmf.cover_tone_hz can't be scheduled: it only takes effect at startup"},
-    {"schedule startup only", BASE "[schedule]\na = wed 07:00-08:00 link.enabled=false\n", "schedule.a: link.enabled can't be scheduled: it only takes effect at startup"},
-    {"schedule callsign",   BASE "[schedule]\na = wed 07:00-08:00 callsign=N0CALL\n", "callsign can't be scheduled: it only takes effect at startup"},
-    {"schedule startup",    BASE "[schedule]\na = wed 07:00-08:00 startup_message=\n", "events.startup_message can't be scheduled: it only plays at startup"},
-    {"schedule code clash", BASE "[schedule]\na = wed 07:00-08:00 time_code=38\n", "schedule.a: dtmf.stats_code: '38' is already used by dtmf.time_code"},
-    {"schedule mute vs interdigit", BASE "[schedule]\na = wed 07:00-08:00 interdigit_ms=1000\n", "schedule.a: dtmf.mute_hang_ms (2000) must be less than dtmf.interdigit_ms (1000)"},
-    {"schedule no equals",  BASE "[schedule]\na = wed 07:00-08:00 tail_messages\n", "expected setting=value"},
-    {"schedule dangling, with hint", BASE "[schedule]\na = wed 07:00-08:00 ct_link_on_message=yelow_jacket\n", "no message named 'yelow_jacket' (did you mean 'yellow_jacket'?)"},
-    {"schedule single takes one", BASE "[messages]\nm = cw: A\n[schedule]\na = mon 01:00-02:00 ct_link_on_message=m,m\n", "ct_link_on_message takes at most 1 name"},
+    {"schedule a timer",    BASE "[macros]\na = hang=3 timeout=600 timers.ct_delay=0\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
+    {"schedule audio",      BASE "[macros]\na = morse_wpm=15 morse_pitch=600 master_gain=0.8\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
+    {"schedule dtmf",       BASE "[macros]\na = link_on_code= interdigit_ms=6000\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
+    {"schedule out of range", BASE "[macros]\na = hang=900\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: hang: 900 is out of range (0 to 600)"},
+    {"schedule not a number", BASE "[macros]\na = hang=long\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: hang: 'long' must be a number"},
+    {"schedule unknown",    BASE "[macros]\na = hnag=3\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: 'hnag' is not a setting (did you mean hang?)"},
+    {"schedule wrong section", BASE "[macros]\na = audio.hang=3\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: 'audio.hang' is not a setting (did you mean timers.hang?)"},
+    {"schedule ambiguous",  BASE "[macros]\na = enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "'enabled' is in more than one section; write it as section.enabled"},
+    {"schedule regen",      BASE "[macros]\na = regen_tone_ms=80\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.regen_tone_ms can't be in a macro: it only takes effect at startup"},
+    {"schedule beep",       BASE "[macros]\na = cover_tone_hz=600\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.cover_tone_hz can't be in a macro: it only takes effect at startup"},
+    {"schedule startup only", BASE "[macros]\na = link.enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: link.enabled can't be in a macro: it only takes effect at startup"},
+    {"schedule callsign",   BASE "[macros]\na = callsign=N0CALL\n[schedule]\na = wed 07:00-08:00 a\n", "callsign can't be in a macro: it only takes effect at startup"},
+    {"schedule startup",    BASE "[macros]\na = startup_message=\n[schedule]\na = wed 07:00-08:00 a\n", "events.startup_message can't be in a macro: it only plays at startup"},
+    {"schedule code clash", BASE "[macros]\na = time_code=38\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: dtmf.stats_code: '38' is already used by dtmf.time_code"},
+    {"schedule mute vs interdigit", BASE "[macros]\na = interdigit_ms=1000\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: dtmf.mute_hang_ms (2000) must be less than dtmf.interdigit_ms (1000)"},
+    {"schedule no equals",  BASE "[macros]\na = tail_messages\n[schedule]\na = wed 07:00-08:00 a\n", "expected setting=value"},
+    {"schedule dangling, with hint", BASE "[macros]\na = ct_link_on_message=yelow_jacket\n[schedule]\na = wed 07:00-08:00 a\n", "no message named 'yelow_jacket' (did you mean 'yellow_jacket'?)"},
+    {"schedule single takes one", BASE "[messages]\nm = cw: A\n[macros]\na = ct_link_on_message=m,m\n[schedule]\na = mon 01:00-02:00 a\n", "ct_link_on_message takes at most 1 name"},
 
     {"misspelled mandatory_ids", BASE "[events]\nmandatory_id = honk\n", "events.mandatory_id: unknown setting (did you mean events.mandatory_ids?)"},
     {"mandatory_ids dangling",   BASE "[events]\nmandatory_ids = nope\n", "line 4: events.mandatory_ids: no message named 'nope'"},
@@ -350,6 +369,18 @@ static const config_elem_t *element(const char *message, int i)
     return m && i < m->nelements ? &m->elements[i] : NULL;
 }
 
+/* What each window does to the settings: macros are on while a window of theirs is open. */
+static void evaluate(const struct tm *t, const bool *field_on, config_t *run, bool open[CFG_MAX_SCHEDULE])
+{
+    bool on[CFG_MAX_MACROS] = {0};
+    for (int i = 0; i < s_cfg.nschedule; i++) {
+        open[i] = schedule_window_open(&s_cfg.schedule[i], t, field_on && field_on[i]);
+        if (open[i] && s_cfg.schedule[i].macro >= 0)
+            on[s_cfg.schedule[i].macro] = true;
+    }
+    macros_apply(&s_cfg, on, run);
+}
+
 int main(void)
 {
     printf("[1] each config fails and names the problem, or loads cleanly\n");
@@ -425,30 +456,30 @@ int main(void)
     check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 38);
 
     printf("[5b] schedule settings and warnings\n");
-    rc = load_text(BASE "[schedule]\nnet = wed 19:00-20:00 timeout=0\n");
+    rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
     check("a window that turns the time-out off warns, naming it",
-          rc == 0 && strstr(s_log, "schedule.net: timers.timeout is 0") != NULL);
-    rc = load_text(BASE "[timers]\ntimeout = 0\n[schedule]\nnet = wed 19:00-20:00 hang=1\n");
+          rc == 0 && strstr(s_log, "macros.net: timers.timeout is 0") != NULL);
+    rc = load_text(BASE "[timers]\ntimeout = 0\n[macros]\nnet = hang=1\n[schedule]\nnet = wed 19:00-20:00 net\n");
     check("a window doesn't repeat the file's own warning",
-          rc == 0 && strstr(s_log, "timers.timeout is 0") && !strstr(s_log, "schedule.net: timers.timeout"));
+          rc == 0 && strstr(s_log, "timers.timeout is 0") && !strstr(s_log, "macros.net: timers.timeout"));
     rc = load_text(BASE "[messages]\nm = cw: A\n[events]\ntail_messages = m\n");
     check("tail_every defaults to 0, which warns when a tail message is set",
           rc == 0 && s_cfg.timers.tail_every == 0 && strstr(s_log, "tail_every is 0"));
-    rc = load_text(BASE "[messages]\nm = cw: A\n[events]\ntail_messages = m\n[schedule]\nnight = daily 22:00-06:00 tail_every=5\n");
+    rc = load_text(BASE "[messages]\nm = cw: A\n[events]\ntail_messages = m\n[macros]\nnight = tail_every=5\n[schedule]\nnight = daily 22:00-06:00 night\n");
     check("... but not when a window sets the count", rc == 0 && !strstr(s_log, "tail_every is 0"));
     {
         static config_t run;
         bool active[CFG_MAX_SCHEDULE];
         struct tm t = {.tm_wday = 3, .tm_hour = 19, .tm_min = 30};
-        load_text(BASE "[schedule]\nnet = wed 19:00-20:00 timeout=600 hang=1.5 morse_wpm=15 link_on_code=\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE "[macros]\nnet = timeout=600 hang=1.5 morse_wpm=15 link_on_code=\n[schedule]\nnet = wed 19:00-20:00 net\n");
+        evaluate(&t, NULL, &run, active);
         check("numbers and codes apply while the window is open",
               run.timers.timeout == 600.0 && run.timers.hang == 1.5 && run.audio.morse_wpm == 15
               && run.dtmf.link_on_code[0] == 0);
         check("the file's own settings are untouched",
               s_cfg.timers.timeout == 180.0 && s_cfg.audio.morse_wpm == 20 && strcmp(s_cfg.dtmf.link_on_code, "72") == 0);
         t.tm_hour = 20;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("and end with it", run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang);
     }
 
@@ -457,8 +488,8 @@ int main(void)
           rc == 0 && strstr(s_log, "may not exceed 20 wpm") != NULL);
     rc = load_text(BASE "[messages]\nv = voice: THISIS\n[events]\ninitial_ids = v\nmandatory_ids = v\nimpolite_id = v\n[audio]\nmorse_wpm = 25\n");
     check("... but not when no ID uses CW", rc == 0 && !strstr(s_log, "20 wpm"));
-    rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[schedule]\nfast = sat 08:00-09:00 morse_wpm=30\n");
-    check("... and from a window, naming it", rc == 0 && strstr(s_log, "schedule.fast: audio.morse_wpm is 30"));
+    rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[macros]\nfast = morse_wpm=30\n[schedule]\nfast = sat 08:00-09:00 fast\n");
+    check("... and from a window, naming it", rc == 0 && strstr(s_log, "macros.fast: audio.morse_wpm is 30"));
     rc = load_text(BASE "[timers]\nid_interval = 900\n");
     check("an ID interval over 10 minutes warns, but loads", rc == 0 && strstr(s_log, "97.119(a)"));
     rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[audio]\nimpolite_morse_level = 0\n");
@@ -582,58 +613,62 @@ int main(void)
 
     printf("[8] schedule\n");
     load_text(BASE "[messages]\nm = cw: A\nn = cw: B\nq = cw: C\n[events]\nct_link_on_message = m\nmandatory_ids = m\n"
+              "[macros]\n"
+              "net = tail_messages=n ct_link_on_message=n\n"
+              "night = ct_link_on_message=q mandatory_ids=n,q\n"
+              "later = ct_link_on_message=q\n"
               "[schedule]\n"
-              "net = wed 07:00-19:25 tail_messages=n ct_link_on_message=n\n"
-              "night = fri 22:00-02:00 ct_link_on_message=q mandatory_ids=n,q\n"
-              "later = wed 19:00-20:00 ct_link_on_message=q\n");
+              "net = wed 07:00-19:25 net\n"
+              "night = fri 22:00-02:00 night\n"
+              "later = wed 19:00-20:00 later\n");
     {
         enum { SUN, MON, TUE, WED, THU, FRI, SAT };
         struct tm t = {.tm_wday = WED, .tm_hour = 6, .tm_min = 59};
         static config_t run;
         bool active[CFG_MAX_SCHEDULE];
 
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("before the window, the config's events apply",
               !active[0] && run.events.n_tail_messages == 0 && strcmp(run.events.ct_link_on_message, "m") == 0);
 
         t.tm_hour = 7; t.tm_min = 0;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("the start minute is inside", active[0] && strcmp(run.events.tail_messages[0], "n") == 0
               && strcmp(run.events.ct_link_on_message, "n") == 0);
 
         t.tm_hour = 19; t.tm_min = 10;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("where windows overlap, the later entry wins",
               active[0] && active[2] && strcmp(run.events.ct_link_on_message, "q") == 0 && strcmp(run.events.tail_messages[0], "n") == 0);
 
         t.tm_min = 25;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("the end minute is outside", !active[0] && run.events.n_tail_messages == 0);
 
         t.tm_wday = THU; t.tm_hour = 12; t.tm_min = 0;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("other days are untouched", !active[0] && !active[1] && strcmp(run.events.ct_link_on_message, "m") == 0);
 
         t.tm_wday = FRI; t.tm_hour = 23;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("overnight: open late on its start day", active[1]);
         check("a list setting replaces the rotation",
               run.events.n_mandatory_ids == 2 && strcmp(run.events.mandatory_ids[1], "q") == 0);
 
         t.tm_wday = SAT; t.tm_hour = 1; t.tm_min = 59;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("overnight: still open early the next day", active[1]);
         t.tm_hour = 2; t.tm_min = 0;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("overnight: closed at the end", !active[1] && run.events.n_mandatory_ids == 1);
 
         t.tm_wday = FRI; t.tm_hour = 1;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("overnight: not open early on its own start day", !active[1]);
 
         t.tm_wday = SUN; t.tm_hour = 1;
-        load_text(BASE "[messages]\nm = cw: A\n[schedule]\nx = sat 23:00-01:30 tail_messages=m\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE "[messages]\nm = cw: A\n[macros]\nx = tail_messages=m\n[schedule]\nx = sat 23:00-01:30 x\n");
+        evaluate(&t, NULL, &run, active);
         check("overnight wraps Saturday into Sunday", active[0]);
         (void)MON; (void)TUE;
     }
@@ -645,74 +680,94 @@ int main(void)
         bool active[CFG_MAX_SCHEDULE];
         #define M "[messages]\na = cw: A\nb = cw: B\nc = cw: C\nd = cw: D\ne = cw: E\nf = cw: F\ng = cw: G\nh = cw: H\ni = cw: I\n"
 
-        load_text(BASE M "[events]\ntail_messages = a\n[schedule]\nx = wed 00:00-23:59 tail_messages+=b\ny = wed 00:00-23:59 tail_messages+=c\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\ny = tail_messages+=c\n[schedule]\nx = wed 00:00-23:59 x\ny = wed 00:00-23:59 y\n");
+        evaluate(&t, NULL, &run, active);
         check("+= builds on [events] and on earlier windows",
               run.events.n_tail_messages == 3 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "b") == 0 && strcmp(run.events.tail_messages[2], "c") == 0);
         check("the config's own list is untouched", s_cfg.events.n_tail_messages == 1);
 
-        load_text(BASE M "[schedule]\nx = wed 00:00-23:59 tail_messages+=b\ny = 2nd-wed 00:00-23:59 tail_messages+=c\n");
+        load_text(BASE M "[macros]\nx = tail_messages+=b\ny = tail_messages+=c\n[schedule]\nx = wed 00:00-23:59 x\ny = 2nd-wed 00:00-23:59 y\n");
         t.tm_year = 2026 - 1900; t.tm_mon = 10; t.tm_mday = 11;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("your Wednesday case: the 2nd Wednesday gets both", run.events.n_tail_messages == 2);
         t.tm_mday = 4;
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        evaluate(&t, NULL, &run, active);
         check("any other Wednesday gets the weekly one", run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "b") == 0);
 
-        load_text(BASE M "[events]\ntail_messages = a\n[schedule]\nx = wed 00:00-23:59 tail_messages+=a\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=a\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("+= doesn't add a name already there", run.events.n_tail_messages == 1);
 
-        load_text(BASE M "[events]\ntail_messages = a,b,c\n[schedule]\nx = wed 00:00-23:59 tail_messages-=b\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a,b,c\n[macros]\nx = tail_messages-=b\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("-= removes a name and keeps the order",
               run.events.n_tail_messages == 2 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "c") == 0);
 
-        load_text(BASE M "[events]\ntail_messages = a,b\n[schedule]\nx = wed 00:00-23:59 tail_messages-=c\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a,b\n[macros]\nx = tail_messages-=c\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("-= of a name not in the list changes nothing", run.events.n_tail_messages == 2);
 
-        load_text(BASE M "[events]\ntail_messages = a,b\n[schedule]\nx = wed 00:00-23:59 tail_messages-=a,b\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a,b\n[macros]\nx = tail_messages-=a,b\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("-= can empty an ordinary list", run.events.n_tail_messages == 0);
 
-        load_text(BASE M "[events]\nmandatory_ids = a,b\n[schedule]\nx = wed 00:00-23:59 mandatory_ids-=a\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\nmandatory_ids = a,b\n[macros]\nx = mandatory_ids-=a\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("-= takes one ID out of the rotation",
               run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0);
 
-        load_text(BASE M "[events]\nmandatory_ids = a,b\n[schedule]\nx = wed 00:00-23:59 mandatory_ids-=a,b\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\nmandatory_ids = a,b\n[macros]\nx = mandatory_ids-=a,b\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("-= can't remove the last mandatory ID",
               run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0);
 
-        load_text(BASE M "[events]\ntail_messages = a,b,c,d,e,f,g,h\n[schedule]\nx = wed 00:00-23:59 tail_messages+=i\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a,b,c,d,e,f,g,h\n[macros]\nx = tail_messages+=i\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("+= stops at the list's limit", run.events.n_tail_messages == 8 && strcmp(run.events.tail_messages[7], "h") == 0);
 
-        load_text(BASE M "[events]\ntail_messages = a\n[schedule]\nx = wed 00:00-23:59 tail_messages+=b\ny = wed 00:00-23:59 tail_messages=c\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\ny = tail_messages=c\n[schedule]\nx = wed 00:00-23:59 x\ny = wed 00:00-23:59 y\n");
+        evaluate(&t, NULL, &run, active);
         check("a later = replaces what += built", run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "c") == 0);
 
         t.tm_wday = 4;
-        load_text(BASE M "[events]\ntail_messages = a\n[schedule]\nx = wed 00:00-23:59 tail_messages+=b\n");
-        schedule_evaluate(&s_cfg, &t, NULL, NULL, &run, active);
+        load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\n[schedule]\nx = wed 00:00-23:59 x\n");
+        evaluate(&t, NULL, &run, active);
         check("a closed window changes nothing", run.events.n_tail_messages == 1);
         #undef M
+    }
+
+    {
+        struct tm t = {.tm_wday = 1, .tm_hour = 6, .tm_min = 30};
+        load_text(BASE "[macros]\nz = hang=1\n[schedule]\nd = once mon 06:30 z\nw = mon 06:30-06:31 z\n");
+        check("a one-shot is due in its minute", schedule_once_due(&s_cfg.schedule[0], &t));
+        check("... and is never open", !schedule_window_open(&s_cfg.schedule[0], &t, true));
+        check("a window is open, never due", schedule_window_open(&s_cfg.schedule[1], &t, false)
+              && !schedule_once_due(&s_cfg.schedule[1], &t));
+        t.tm_min = 31;
+        check("a minute later it isn't due", !schedule_once_due(&s_cfg.schedule[0], &t));
+        t.tm_min = 30;
+        t.tm_wday = 2;
+        check("nor on another day", !schedule_once_due(&s_cfg.schedule[0], &t));
+        load_text(BASE "[macros]\nz = hang=1\n");
+        check("a macro nothing executes warns", strstr(s_log, "macros.z: no id= and not in [schedule]") != NULL);
+        load_text(BASE "[macros]\ns = id=01 hang=1\nl = id=02 link=off\nr = id=03 stats=reset\n");
+        check("settings and link= revert, stats=reset doesn't", config_macro_reverts(&s_cfg.macros[0])
+              && config_macro_reverts(&s_cfg.macros[1]) && !config_macro_reverts(&s_cfg.macros[2]));
+        check("a macro is found by id", config_find_macro(&s_cfg, 2) == &s_cfg.macros[1] && !config_find_macro(&s_cfg, 9));
     }
 
     /* Rules against a real calendar. timegm and gmtime_r supply the dates, so this
      * doesn't share any arithmetic with what it's checking. */
     {
-        load_text(BASE "[messages]\nm = cw: A\n[schedule]\n"
-                  "nth = 2nd-tue 19:00-21:00 tail_messages=m\n"
-                  "fifth = 5th-tue 19:00-21:00 tail_messages=m\n"
-                  "mid = 15th 19:00-21:00 tail_messages=m\n"
-                  "d31 = 31st 19:00-21:00 tail_messages=m\n"
-                  "last = last-day 19:00-21:00 tail_messages=m\n"
-                  "date = dec-8 19:00-21:00 tail_messages=m\n"
-                  "leap = feb-29 19:00-21:00 tail_messages=m\n"
-                  "late = last-day 22:00-02:00 tail_messages=m\n");
+        load_text(BASE "[messages]\nm = cw: A\n[macros]\nx = tail_messages=m\n[schedule]\n"
+                  "nth = 2nd-tue 19:00-21:00 x\n"
+                  "fifth = 5th-tue 19:00-21:00 x\n"
+                  "mid = 15th 19:00-21:00 x\n"
+                  "d31 = 31st 19:00-21:00 x\n"
+                  "last = last-day 19:00-21:00 x\n"
+                  "date = dec-8 19:00-21:00 x\n"
+                  "leap = feb-29 19:00-21:00 x\n"
+                  "late = last-day 22:00-02:00 x\n");
         enum { NTH, FIFTH, MID, D31, LAST, DATE, LEAP, LATE };
         int hits[8] = {0}, bad_nth = 0, bad_last = 0, bad_late = 0;
         static config_t run;
@@ -728,7 +783,7 @@ int main(void)
             gmtime_r(&tn, &next);
             d.tm_hour = 20;
             d.tm_min = 0;
-            schedule_evaluate(&s_cfg, &d, NULL, NULL, &run, active);
+            evaluate(&d, NULL, &run, active);
             for (int i = NTH; i <= LEAP; i++)
                 hits[i] += active[i];
             if (active[NTH] != (d.tm_wday == 2 && d.tm_mday >= 8 && d.tm_mday <= 14))
@@ -737,11 +792,11 @@ int main(void)
                 bad_last++;
             /* 01:00 on the 1st belongs to the night before; 01:00 on any other day doesn't. */
             d.tm_hour = 1;
-            schedule_evaluate(&s_cfg, &d, NULL, NULL, &run, active);
+            evaluate(&d, NULL, &run, active);
             if (active[LATE] != (d.tm_mday == 1))
                 bad_late++;
             d.tm_hour = 2;
-            schedule_evaluate(&s_cfg, &d, NULL, NULL, &run, active);
+            evaluate(&d, NULL, &run, active);
             if (active[LATE])
                 bad_late++;
         }
@@ -776,7 +831,7 @@ int main(void)
             if (strcmp(KEYS[i], "startup_message") == 0)
                 continue;   /* can't be scheduled */
             snprintf(conf, sizeof(conf), MSGS "[events]\nimpolite_id = honk\n"
-                     "[schedule]\nw = daily 00:00-01:00 %s=keep\n", KEYS[i]);
+                     "[macros]\nw = %s=keep\n[schedule]\nw = daily 00:00-01:00 w\n", KEYS[i]);
             rc = load_text(conf);
             config_prune_messages(&s_cfg);
             snprintf(what, sizeof(what), "[schedule] %s=", KEYS[i]);
@@ -784,7 +839,7 @@ int main(void)
         }
 
         int rc = load_text(MSGS "[messages]\nkeep2 = cw: C\n[events]\nimpolite_id = honk\n"
-                           "[schedule]\nw = daily 00:00-01:00 tail_messages+=keep,keep2\n");
+                           "[macros]\nw = tail_messages+=keep,keep2\n[schedule]\nw = daily 00:00-01:00 w\n");
         config_prune_messages(&s_cfg);
         check("every name in a += list", rc == 0 && config_find_message(&s_cfg, "keep")
               && config_find_message(&s_cfg, "keep2") && !config_find_message(&s_cfg, "drop"));
@@ -840,9 +895,9 @@ int main(void)
         check("exactly 3 minutes is fine", message_validate(&s_cfg, vc) == 0);
 
         load_text(BASE "[audio]\nvoice_gap_ms = 0\n[messages]\nlong = voice: just_fits _\n"
-                  "[schedule]\nslow = wed 19:00-20:00 voice_gap_ms=150\nother = wed 19:00-20:00 hang=1\n");
+                  "[macros]\nslow = voice_gap_ms=150\nother = hang=1\n[schedule]\nslow = wed 19:00-20:00 slow\nother = wed 19:00-20:00 other\n");
         check("a message that fits as configured...", message_validate(&s_cfg, vc) == 0);
-        check("... is over during a window that lengthens it", message_check_schedule(&s_cfg, vc) == 1);
+        check("... is over during a window that lengthens it", message_check_macros(&s_cfg, vc) == 1);
 
         vocab_cache_destroy(vc);
         for (int i = 0; i < 2; i++) {
@@ -929,7 +984,7 @@ int main(void)
               message_render(&s_cfg, vc, "id", -1.0).n == temp_n + neg_n);
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60\n"
-                 "[schedule]\nalert = {wx.a} hang=2\nday = daily 07:00-22:00 {wx.a} hang=3\n", dir);
+                 "[macros]\nalert = hang=2\nday = hang=3\n[schedule]\nalert = {wx.a} alert\nday = daily 07:00-22:00 {wx.a} day\n", dir);
         check("a window with a field loads", load_text(conf) == 0);
         {
             static config_t run;
@@ -942,16 +997,16 @@ int main(void)
             on[0] = message_field_current(&s_cfg, vc, "wx.a");
             on[1] = on[0];
             check("a field with current words is on", on[0]);
-            schedule_evaluate(&s_cfg, &noon, on, NULL, &run, active);
+            evaluate(&noon, on, &run, active);
             check("... and opens its windows", active[0] && active[1] && run.timers.hang == 3);
-            schedule_evaluate(&s_cfg, &night, on, NULL, &run, active);
+            evaluate(&night, on, &run, active);
             check("a field and a time: both must be true", active[0] && !active[1] && run.timers.hang == 2);
 
             write_file(fa, "");
             check("an empty field is off", !message_field_current(&s_cfg, vc, "wx.a"));
             utimes(fa, old);
             check("a stale field is off", !message_field_current(&s_cfg, vc, "wx.a"));
-            schedule_evaluate(&s_cfg, &noon, NULL, NULL, &run, active);
+            evaluate(&noon, NULL, &run, active);
             check("with the field off, both are closed", !active[0] && !active[1]);
         }
 

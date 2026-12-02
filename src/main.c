@@ -77,10 +77,11 @@ typedef struct {
     stats_t  *stats;
     uint64_t  stats_deadline;
 
-    config_t        base;     /* as loaded; cfg is this with any open schedule window applied */
-    bool     schedule_active[CFG_MAX_SCHEDULE];
-    schedule_hand_t schedule_hand;   /* windows started or stopped by command */
-    bool     started;           /* the port has started: a window can announce */
+    config_t        base;     /* as loaded; cfg is this with the macros that are on applied */
+    bool     macro_on[CFG_MAX_MACROS];   /* executed, and has settings or link= to revert */
+    bool     window_open[CFG_MAX_SCHEDULE];
+    long     once_minute;       /* the last minute one-shots ran for: each runs once */
+    bool     started;           /* the port has started: the schedule can announce */
     uint64_t schedule_deadline;
 
     bool prev_mmdvm_keyup;
@@ -482,20 +483,43 @@ static bool load_repeater_down(const app_t *a)
     return down;
 }
 
-static void schedule_update(app_t *a, uint64_t now);
-
-/* A start or stop by command holds until the window's schedule next changes. It takes
- * effect at once, through the same path as a scheduled open or close. */
-static void set_window(app_t *a, int id, bool start)
+/* Does everything in the macro, whether or not it's already on. announce is a message or
+ * empty: the macro's own by command, the schedule entry's otherwise. */
+static void macro_execute(app_t *a, const config_macro_t *m, const char *announce, const char *why)
 {
-    for (int i = 0; i < a->base.nschedule; i++) {
-        if (a->base.schedule[i].id != id)
-            continue;
-        a->schedule_hand.manual[i] = start;
-        if (a->schedule_active[i] == start)
-            LOGI("schedule: '%s' already %s\n", a->base.schedule[i].name, start ? "open" : "closed");
-        schedule_update(a, monotonic_ms());
+    LOGI("macro: '%s' EXECUTED %s%s%s\n", m->name, why, announce[0] ? ", ANNOUNCE " : "", announce);
+    a->macro_on[m - a->base.macros] = config_macro_reverts(m);
+    macros_apply(&a->base, a->macro_on, &a->cfg);
+    if (m->link >= 0 && a->cfg.link.enabled) {
+        char by[CFG_NAME_STR + 16];
+        snprintf(by, sizeof(by), "by macro '%s'", m->name);
+        set_link(a, m->link == 1, by);
+    }
+    if (a->started)
+        reply_with_message(a, announce);
+    /* After the announcement is rendered, so it can speak the figures. A window found open
+     * at startup was already executed once: a restart doesn't reset them again. */
+    if (m->stats_reset && a->started) {
+        stats_reset(a->stats);
+        LOGI("stats: RESET by macro '%s'\n", m->name);
+    }
+}
+
+static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
+{
+    bool *on = &a->macro_on[m - a->base.macros];
+    if (!*on) {
+        LOGI("macro: '%s' already reverted\n", m->name);
         return;
+    }
+    LOGI("macro: '%s' REVERTED %s\n", m->name, why);
+    *on = false;
+    macros_apply(&a->base, a->macro_on, &a->cfg);
+    /* The opposite, whatever the link was before: if it's already there, nothing happens. */
+    if (m->link >= 0 && a->cfg.link.enabled && a->link_up == (m->link == 1)) {
+        char by[CFG_NAME_STR + 32];
+        snprintf(by, sizeof(by), "by macro '%s' revert", m->name);
+        set_link(a, m->link == 0, by);
     }
 }
 
@@ -562,9 +586,15 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_FORCE_ID:
         port_force_id(a->port, c->digits[0], monotonic_ms());
         break;
-    case COMMAND_WINDOW:
-        set_window(a, (c->digits[0] - '0') * 10 + (c->digits[1] - '0'), c->digits[2] == '1');
+    case COMMAND_MACRO: {
+        /* command.c only accepts a macro's id, and 0 only where there's something to revert. */
+        const config_macro_t *m = config_find_macro(&a->base, (c->digits[0] - '0') * 10 + (c->digits[1] - '0'));
+        if (c->digits[2] == '0')
+            macro_revert(a, m, "by command");
+        else
+            macro_execute(a, m, m->announce, "by command");
         break;
+    }
     case COMMAND_REPEATER_UP:
     case COMMAND_REPEATER_DOWN: {
         bool down = c->type == COMMAND_REPEATER_DOWN;
@@ -894,40 +924,68 @@ static void stats_for_messages(void *arg, message_stats_t *out)
 
 /* ── schedule ──────────────────────────────────────────────────────────── */
 
-/* Runs once a minute, on the minute. Works from the wall clock each time, so a clock
- * step or a daylight saving change sorts itself out by the next run. */
-static void schedule_update(app_t *a, uint64_t now)
+static void schedule_execute(app_t *a, const config_schedule_t *e)
+{
+    char why[CFG_NAME_STR + 16];
+    snprintf(why, sizeof(why), "by schedule '%s'", e->name);
+    if (e->macro >= 0)
+        macro_execute(a, &a->base.macros[e->macro], e->announce, why);
+    else if (a->started)
+        reply_with_message(a, e->announce);
+}
+
+/* Another window that's open with the same macro keeps it on. */
+static bool macro_held(const app_t *a, int macro)
+{
+    for (int i = 0; i < a->base.nschedule; i++)
+        if (a->window_open[i] && a->base.schedule[i].macro == macro)
+            return true;
+    return false;
+}
+
+/* Runs once a minute, on the minute. Windows work from the wall clock each time, so a clock
+ * step or a daylight saving change sorts itself out by the next run; a one-shot is an event,
+ * and one whose minute is missed is gone. Closes come first and opens last, so what starts
+ * in a minute has the final say over what ends in it. */
+static void schedule_tick(app_t *a, uint64_t now)
 {
     time_t t = time(NULL);
     struct tm when;
     localtime_r(&t, &when);
-
-    bool field_on[CFG_MAX_SCHEDULE] = {0}, active[CFG_MAX_SCHEDULE];
-    for (int i = 0; i < a->base.nschedule; i++)
-        if (a->base.schedule[i].field[0])
-            field_on[i] = message_field_current(&a->base, a->vocab, a->base.schedule[i].field);
-    schedule_evaluate(&a->base, &when, field_on, &a->schedule_hand, &a->cfg, active);
-    for (int i = 0; i < a->base.nschedule; i++) {
-        const config_schedule_t *w = &a->base.schedule[i];
-        const char *announce = w->announce;
-        if (active[i] != a->schedule_active[i]) {
-            LOGI("schedule: '%s' %s%s%s%s\n", w->name, active[i] ? "started" : "ended",
-                 a->schedule_hand.manual[i] >= 0 ? " by command" : "",
-                 active[i] && announce[0] ? ", ANNOUNCE " : "", active[i] ? announce : "");
-            /* At the edges only, so a 72 or 73 in between holds until the next one. The
-             * close puts the link back as configured, whatever happened before. */
-            if (w->link >= 0 && a->cfg.link.enabled) {
-                char why[CFG_NAME_STR + 32];
-                snprintf(why, sizeof(why), "by schedule '%s' %s", w->name, active[i] ? "start" : "end");
-                set_link(a, active[i] ? w->link == 1 : a->base.link.start_on, why);
-            }
-        }
-        /* Before the port starts, main() announces once it has. */
-        if (active[i] && !a->schedule_active[i] && a->started)
-            reply_with_message(a, announce);
-        a->schedule_active[i] = active[i];
-    }
     a->schedule_deadline = now + (uint64_t)(60 - when.tm_sec) * 1000;
+
+    bool opened[CFG_MAX_SCHEDULE] = {0}, closed[CFG_MAX_SCHEDULE] = {0};
+    for (int i = 0; i < a->base.nschedule; i++) {
+        const config_schedule_t *e = &a->base.schedule[i];
+        bool field_on = e->field[0] && message_field_current(&a->base, a->vocab, e->field);
+        bool open = schedule_window_open(e, &when, field_on);
+        opened[i] = open && !a->window_open[i];
+        closed[i] = !open && a->window_open[i];
+        a->window_open[i] = open;
+    }
+    for (int i = 0; i < a->base.nschedule; i++) {
+        const config_schedule_t *e = &a->base.schedule[i];
+        if (!closed[i])
+            continue;
+        LOGI("schedule: '%s' closed\n", e->name);
+        if (e->macro >= 0 && config_macro_reverts(&a->base.macros[e->macro]) && !macro_held(a, e->macro)) {
+            char why[CFG_NAME_STR + 16];
+            snprintf(why, sizeof(why), "by schedule '%s'", e->name);
+            macro_revert(a, &a->base.macros[e->macro], why);
+        }
+    }
+    long minute = (long)(t / 60);
+    for (int i = 0; i < a->base.nschedule && a->started && minute != a->once_minute; i++)
+        if (schedule_once_due(&a->base.schedule[i], &when)) {
+            LOGI("schedule: '%s' due\n", a->base.schedule[i].name);
+            schedule_execute(a, &a->base.schedule[i]);
+        }
+    a->once_minute = minute;
+    for (int i = 0; i < a->base.nschedule; i++)
+        if (opened[i]) {
+            LOGI("schedule: '%s' opened\n", a->base.schedule[i].name);
+            schedule_execute(a, &a->base.schedule[i]);
+        }
 }
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */
@@ -973,7 +1031,7 @@ static const struct {
     size_t offset;
     void (*fire)(app_t *a, uint64_t now);
 } TIMERS[] = {
-    {offsetof(app_t, schedule_deadline),       schedule_update},
+    {offsetof(app_t, schedule_deadline),       schedule_tick},
     {offsetof(app_t, stats_deadline),          stats_tick},
     {offsetof(app_t, port_deadline),           port_tick},
     {offsetof(app_t, pace_deadline),           pace_tick},
@@ -1058,7 +1116,7 @@ int main(int argc, char *argv[])
 
     int content_errors = message_validate(&a->cfg, a->vocab);
     if (content_errors == 0)
-        content_errors = message_check_schedule(&a->cfg, a->vocab);
+        content_errors = message_check_macros(&a->cfg, a->vocab);
     if (config_rc != 0 || content_errors != 0) {
         LOGE("usrp-rc: config errors in %s -- not starting\n", config_path);
         return 1;
@@ -1169,15 +1227,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    schedule_hand_init(&a->schedule_hand);
     /* Ahead of the startup message, so it already sees any open window. */
     if (a->base.nschedule > 0)
-        schedule_update(a, monotonic_ms());
+        schedule_tick(a, monotonic_ms());
 
     port_start(a->port, monotonic_ms());
     a->started = true;
     for (int i = 0; i < a->base.nschedule; i++)
-        if (a->schedule_active[i])
+        if (a->window_open[i])
             reply_with_message(a, a->base.schedule[i].announce);
 
     printf("usrp-rc %s: ready\n", USRP_RC_VERSION);

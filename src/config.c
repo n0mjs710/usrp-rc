@@ -248,12 +248,13 @@ static const field_t FIELDS[] = {
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
 #define MESSAGES_SECTION "messages"
+#define MACROS_SECTION "macros"
 #define SCHEDULE_SECTION "schedule"
 #define EXTERNAL_SECTION "external"
 
 static const char *const SECTIONS[] = {
     "log", "mmdvm", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
-    SCHEDULE_SECTION,
+    MACROS_SECTION, SCHEDULE_SECTION,
     EXTERNAL_SECTION, NULL,
 };
 
@@ -700,8 +701,8 @@ static void read_settings(const entries_t *es, config_t *cfg)
 {
     for (int i = 0; i < es->n; i++) {
         const entry_t *e = &es->v[i];
-        if (strcmp(e->section, MESSAGES_SECTION) == 0 || strcmp(e->section, SCHEDULE_SECTION) == 0
-            || strcmp(e->section, EXTERNAL_SECTION) == 0)
+        if (strcmp(e->section, MESSAGES_SECTION) == 0 || strcmp(e->section, MACROS_SECTION) == 0
+            || strcmp(e->section, SCHEDULE_SECTION) == 0 || strcmp(e->section, EXTERNAL_SECTION) == 0)
             continue;
         s_line = e->line;
         if (read_slot(e, cfg))
@@ -1426,6 +1427,16 @@ static bool parse_days(const char *text, config_schedule_t *out)
     return out->days != 0 || out->nrules > 0;
 }
 
+/* HH:MM, on a 24-hour clock. */
+static bool parse_time(const char *text, int *min)
+{
+    int h, m, used = 0;
+    if (sscanf(text, "%d:%d%n", &h, &m, &used) != 2 || text[used] || h < 0 || h > 23 || m < 0 || m > 59)
+        return false;
+    *min = h * 60 + m;
+    return true;
+}
+
 /* HH:MM-HH:MM, on a 24-hour clock. */
 static bool parse_window(const char *text, int *start, int *end)
 {
@@ -1439,8 +1450,8 @@ static bool parse_window(const char *text, int *start, int *end)
     return true;
 }
 
-/* Why a setting can't go in a schedule window, or NULL if it can. */
-static const char *not_schedulable(const field_t *f)
+/* Why a setting can't go in a macro, or NULL if it can. */
+static const char *not_in_macro(const field_t *f)
 {
     static const char *const STARTUP_SECTIONS[] = {"", "log", "mmdvm", "link", "stats", "state", "crx", NULL};
     static const char *const STARTUP_KEYS[] = {
@@ -1463,9 +1474,9 @@ static const char *not_schedulable(const field_t *f)
     return NULL;
 }
 
-/* A schedule names a setting by its key, or section.key where the key alone is
+/* A macro names a setting by its key, or section.key where the key alone is
  * ambiguous. */
-static const field_t *find_schedule_field(const char *name, const char *path)
+static const field_t *find_macro_field(const char *name, const char *path)
 {
     const char *dot = strchr(name, '.');
     const field_t *found = NULL;
@@ -1496,7 +1507,7 @@ static const field_t *find_schedule_field(const char *name, const char *path)
         }
     bool misplaced = hint != NULL;
     for (size_t i = 0; i < NFIELDS && !misplaced; i++) {
-        if (not_schedulable(&FIELDS[i]))
+        if (not_in_macro(&FIELDS[i]))
             continue;
         if (dot)
             make_path(want, sizeof(want), FIELDS[i].section, FIELDS[i].key);
@@ -1514,7 +1525,7 @@ static const field_t *find_schedule_field(const char *name, const char *path)
     return NULL;
 }
 
-static void read_override(char *tok, const char *path, config_t *scratch, config_schedule_t *out)
+static void read_override(char *tok, const char *path, config_t *scratch, config_macro_t *out)
 {
     char *eq = strchr(tok, '=');
     if (!eq) {
@@ -1533,14 +1544,14 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
     }
     const char *key = tok, *value = eq + 1;
 
-    const field_t *f = find_schedule_field(key, path);
+    const field_t *f = find_macro_field(key, path);
     if (!f)
         return;
-    const char *why = not_schedulable(f);
+    const char *why = not_in_macro(f);
     if (why) {
         char full[96];
         make_path(full, sizeof(full), f->section, f->key);
-        cfg_err("%s: %s can't be scheduled: %s\n", path, full, why);
+        cfg_err("%s: %s can't be in a macro: %s\n", path, full, why);
         return;
     }
     bool names = strcmp(f->section, "events") == 0;
@@ -1556,8 +1567,8 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         cfg_err("%s: %s%s= needs at least one message\n", path, f->key, op == OVERRIDE_ADD ? "+" : "-");
         return;
     }
-    if (out->nsets == CFG_MAX_SCHEDULE_SETS) {
-        cfg_err("%s: more than %d settings\n", path, CFG_MAX_SCHEDULE_SETS);
+    if (out->nsets == CFG_MAX_MACRO_SETS) {
+        cfg_err("%s: more than %d settings\n", path, CFG_MAX_MACRO_SETS);
         return;
     }
     if (strlen(value) >= sizeof(out->sets[0].value)) {
@@ -1576,7 +1587,7 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         strcpy(o.value, value);
     } else {
         /* Parsed and range-checked exactly as the same line in its own section. */
-        char where[160];
+        char where[256];
         snprintf(where, sizeof(where), "%s: %s", path, f->key);
         int before = s_errors;
         read_field(value, where, f, scratch);
@@ -1622,7 +1633,7 @@ void config_apply_override(config_t *cfg, const config_override_t *o)
     char (*names)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])dst;
     int *count = (int *)((char *)cfg + o->count_offset);
     int max = (int)(o->size / CFG_NAME_STR);
-    /* The ID is a legal requirement: a window can't remove the last one by accident. */
+    /* The ID is a legal requirement: a macro can't remove the last one by accident. */
     int min = dst == (char *)cfg->events.mandatory_ids ? 1 : 0;
 
     if (o->op == OVERRIDE_SET)
@@ -1644,8 +1655,29 @@ void config_apply_override(config_t *cfg, const config_override_t *o)
     }
 }
 
-/* name = DAYS HH:MM-HH:MM setting=value [setting=value ...] */
-static void read_schedule(const entries_t *es, config_t *cfg)
+bool config_macro_reverts(const config_macro_t *m)
+{
+    return m->nsets > 0 || m->link >= 0;
+}
+
+const config_macro_t *config_find_macro(const config_t *cfg, int id)
+{
+    for (int i = 0; i < cfg->nmacros; i++)
+        if (cfg->macros[i].id == id)
+            return &cfg->macros[i];
+    return NULL;
+}
+
+static void read_announce(const char *name, const char *path, char out[CFG_NAME_STR])
+{
+    if (!name[0] || strlen(name) >= CFG_NAME_STR)
+        cfg_err("%s: announce= needs a message name\n", path);
+    else
+        strcpy(out, name);
+}
+
+/* name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...] */
+static void read_macros(const entries_t *es, config_t *cfg)
 {
     config_t *scratch = calloc(1, sizeof(*scratch));
     if (!scratch) {
@@ -1654,11 +1686,87 @@ static void read_schedule(const entries_t *es, config_t *cfg)
     }
     for (int i = 0; i < es->n; i++) {
         const entry_t *e = &es->v[i];
+        if (strcmp(e->section, MACROS_SECTION) != 0)
+            continue;
+        s_line = e->line;
+
+        char path[160];
+        snprintf(path, sizeof(path), "macros.%s", e->key);
+        if (strlen(e->key) >= CFG_NAME_STR) {
+            cfg_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+            continue;
+        }
+        if (cfg->nmacros == CFG_MAX_MACROS) {
+            cfg_err("%s: too many macros (max %d)\n", path, CFG_MAX_MACROS);
+            continue;
+        }
+
+        config_macro_t *out = &cfg->macros[cfg->nmacros];
+        memset(out, 0, sizeof(*out));
+        strcpy(out->name, e->key);
+        out->link = -1;
+        out->id = -1;
+
+        int before = s_errors;
+        char *copy = strdup(e->value);
+        char *save = NULL;
+        for (char *tok = strtok_r(copy, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
+            if (strncmp(tok, "announce=", 9) == 0) {
+                read_announce(tok + 9, path, out->announce);
+            } else if (strncmp(tok, "id=", 3) == 0) {
+                const char *v = tok + 3;
+                if (strlen(v) != 2 || !isdigit((unsigned char)v[0]) || !isdigit((unsigned char)v[1])) {
+                    cfg_err("%s: id= needs two digits, 00 to 99\n", path);
+                    continue;
+                }
+                const config_macro_t *used = config_find_macro(cfg, atoi(v));
+                if (used)
+                    cfg_err("%s: id=%s is already used by macros.%s\n", path, v, used->name);
+                out->id = atoi(v);
+            } else if (strncmp(tok, "link=", 5) == 0) {
+                if (strcmp(tok + 5, "on") == 0 || strcmp(tok + 5, "off") == 0)
+                    out->link = strcmp(tok + 5, "on") == 0;
+                else
+                    cfg_err("%s: link= needs on or off\n", path);
+                if (!cfg->link.enabled)
+                    LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
+            } else if (strncmp(tok, "stats=", 6) == 0) {
+                out->stats_reset = true;
+                if (strcmp(tok + 6, "reset") != 0)
+                    cfg_err("%s: stats= can only be reset\n", path);
+            } else {
+                read_override(tok, path, scratch, out);
+            }
+        }
+        if (s_errors == before && !config_macro_reverts(out) && !out->announce[0] && !out->stats_reset)
+            cfg_err("%s: changes nothing (add at least one setting=value, link=, stats=reset or announce=)\n", path);
+        cfg->nmacros++;
+        free(copy);
+    }
+    free(scratch);
+    s_line = 0;
+}
+
+static int find_macro_name(const config_t *cfg, const char *name)
+{
+    for (int i = 0; i < cfg->nmacros; i++)
+        if (strcmp(cfg->macros[i].name, name) == 0)
+            return i;
+    return -1;
+}
+
+/* name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
+ * name = {producer.field} [macro] [announce=message]
+ * name = once DAYS HH:MM [macro] [announce=message] */
+static void read_schedule(const entries_t *es, config_t *cfg)
+{
+    for (int i = 0; i < es->n; i++) {
+        const entry_t *e = &es->v[i];
         if (strcmp(e->section, SCHEDULE_SECTION) != 0)
             continue;
         s_line = e->line;
 
-        char path[64];
+        char path[160];
         snprintf(path, sizeof(path), "schedule.%s", e->key);
         if (strlen(e->key) >= CFG_NAME_STR) {
             cfg_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
@@ -1672,75 +1780,75 @@ static void read_schedule(const entries_t *es, config_t *cfg)
         config_schedule_t *out = &cfg->schedule[cfg->nschedule];
         memset(out, 0, sizeof(*out));
         strcpy(out->name, e->key);
-        out->link = -1;
-        out->id = -1;
-        bool link_given = false;   /* even a bad one: that error is enough */
+        out->macro = -1;
 
-        /* [DAYS HH:MM-HH:MM] [{producer.field}] setting=value ... announce=message link=on|off id=NN */
+        int before = s_errors;
         char *copy = strdup(e->value);
         char *save = NULL;
         char *tok = strtok_r(copy, " \t", &save);
+        if (tok && strcasecmp(tok, "once") == 0) {
+            out->once = true;
+            tok = strtok_r(NULL, " \t", &save);
+        }
         if (tok && tok[0] != '{' && !strchr(tok, '=')) {
-            char *days = tok, *window = strtok_r(NULL, " \t", &save);
+            char *days = tok, *when = strtok_r(NULL, " \t", &save);
+            int min;
             out->timed = true;
             if (!parse_days(days, out))
                 cfg_err("%s: '%s' is not valid days (use sun..sat, daily, weekdays, weekends, 2nd-tue, 15th, last-day or dec-8, comma-separated; at most %d of the last four kinds)\n",
                         path, days, CFG_MAX_DAY_RULES);
-            if (!window)
-                cfg_err("%s: expected DAYS HH:MM-HH:MM after '%s'\n", path, days);
-            else if (!parse_window(window, &out->start_min, &out->end_min))
-                cfg_err("%s: '%s' is not a valid time window (expected HH:MM-HH:MM, 24-hour)\n", path, window);
-            else if (out->start_min == out->end_min)
-                cfg_err("%s: window '%s' starts and ends at the same time\n", path, window);
-            tok = window ? strtok_r(NULL, " \t", &save) : NULL;
+            if (!when)
+                cfg_err("%s: expected %s after '%s'\n", path,
+                        out->once ? "HH:MM" : "DAYS HH:MM-HH:MM", days);
+            else if (out->once && parse_window(when, &out->start_min, &out->end_min))
+                cfg_err("%s: a one-shot has one time, HH:MM; remove 'once' for a window\n", path);
+            else if (out->once && !parse_time(when, &out->start_min))
+                cfg_err("%s: '%s' is not a valid time (expected HH:MM, 24-hour)\n", path, when);
+            else if (!out->once && parse_time(when, &min))
+                cfg_err("%s: one time needs 'once' before the days, or give an end time for a window\n", path);
+            else if (!out->once && !parse_window(when, &out->start_min, &out->end_min))
+                cfg_err("%s: '%s' is not a valid time window (expected HH:MM-HH:MM, 24-hour)\n", path, when);
+            else if (!out->once && out->start_min == out->end_min)
+                cfg_err("%s: window '%s' starts and ends at the same time\n", path, when);
+            tok = when ? strtok_r(NULL, " \t", &save) : NULL;
+        } else if (out->once) {
+            cfg_err("%s: 'once' needs DAYS HH:MM\n", path);
         }
         if (tok && tok[0] == '{') {
+            if (out->once)
+                cfg_err("%s: a one-shot can't have a producer field\n", path);
             parse_producer_var(tok, path, cfg, out->field);
             tok = strtok_r(NULL, " \t", &save);
         }
 
         for (; tok; tok = strtok_r(NULL, " \t", &save)) {
             if (strncmp(tok, "announce=", 9) == 0) {
-                if (!tok[9] || strlen(tok + 9) >= CFG_NAME_STR)
-                    cfg_err("%s: announce= needs a message name\n", path);
+                read_announce(tok + 9, path, out->announce);
+            } else if (strchr(tok, '=')) {
+                /* The whole line is out of date: one error is enough. */
+                cfg_err("%s: '%s' goes in [macros]; name the macro here (see UPGRADE.md)\n", path, tok);
+                break;
+            } else if (out->macro >= 0) {
+                cfg_err("%s: '%s': only one macro to a line\n", path, tok);
+            } else if ((out->macro = find_macro_name(cfg, tok)) < 0) {
+                const char *hint = NULL;
+                for (int m = 0; m < cfg->nmacros; m++)
+                    if (closer(tok, cfg->macros[m].name, hint))
+                        hint = cfg->macros[m].name;
+                if (hint)
+                    cfg_err("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
                 else
-                    strcpy(out->announce, tok + 9);
-                continue;
+                    cfg_err("%s: no macro named '%s'\n", path, tok);
             }
-            if (strncmp(tok, "id=", 3) == 0) {
-                const char *v = tok + 3;
-                if (strlen(v) != 2 || !isdigit((unsigned char)v[0]) || !isdigit((unsigned char)v[1])) {
-                    cfg_err("%s: id= needs two digits, 00 to 99\n", path);
-                    continue;
-                }
-                out->id = atoi(v);
-                for (int j = 0; j < cfg->nschedule; j++)
-                    if (cfg->schedule[j].id == out->id)
-                        cfg_err("%s: id=%s is already used by schedule.%s\n", path, v, cfg->schedule[j].name);
-                continue;
-            }
-            if (strncmp(tok, "link=", 5) == 0) {
-                link_given = true;
-                if (strcmp(tok + 5, "on") == 0 || strcmp(tok + 5, "off") == 0)
-                    out->link = strcmp(tok + 5, "on") == 0;
-                else
-                    cfg_err("%s: link= needs on or off\n", path);
-                if (!cfg->link.enabled)
-                    LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
-                continue;
-            }
-            read_override(tok, path, scratch, out);
         }
-        if (out->nsets == 0 && !out->announce[0] && !link_given)
-            cfg_err("%s: changes nothing (add at least one setting=value, announce= or link=)\n", path);
-        /* No days, times or field: only a command opens it, and that needs an id. */
-        if (!out->timed && !out->field[0] && out->id < 0)
-            LOGW("config: %s: no days and times, no {producer.field} and no id=: it never opens\n", path);
+        if (s_errors == before && out->macro < 0 && !out->announce[0])
+            cfg_err("%s: does nothing (add a macro or announce=)\n", path);
+        else if (s_errors == before && !out->timed && !out->field[0])
+            cfg_err("%s: expected DAYS HH:MM-HH:MM, {producer.field} or once DAYS HH:MM\n", path);
 
         cfg->nschedule++;
         free(copy);
     }
-    free(scratch);
     s_line = 0;
 }
 
@@ -1784,7 +1892,7 @@ static int event_names(const config_t *cfg, const field_t *f, const char (**name
 }
 
 /* Every place a setting names a message, one name at a time: the [events] settings,
- * read_NN, producer fallbacks, schedule windows and {msg:} references. validate()
+ * read_NN, producer fallbacks, macros, the schedule and {msg:} references. validate()
  * checks each one and message_in_use() keeps each one, so a new kind goes only here.
  * A true return from fn stops the walk. */
 typedef bool (*message_ref_fn)(void *arg, const char *section, const char *key, const char *name);
@@ -1815,14 +1923,19 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
         const config_schedule_t *w = &cfg->schedule[i];
         if (w->announce[0] && fn(arg, SCHEDULE_SECTION, w->name, w->announce))
             return true;
-        for (int j = 0; j < w->nsets; j++) {
-            if (!w->sets[j].names)
+    }
+    for (int i = 0; i < cfg->nmacros; i++) {
+        const config_macro_t *c = &cfg->macros[i];
+        if (c->announce[0] && fn(arg, MACROS_SECTION, c->name, c->announce))
+            return true;
+        for (int j = 0; j < c->nsets; j++) {
+            if (!c->sets[j].names)
                 continue;
             char copy[CFG_STR];
-            snprintf(copy, sizeof(copy), "%s", w->sets[j].value);
+            snprintf(copy, sizeof(copy), "%s", c->sets[j].value);
             char *save = NULL;
             for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save))
-                if (strlen(n) < CFG_NAME_STR && fn(arg, SCHEDULE_SECTION, w->name, n))
+                if (strlen(n) < CFG_NAME_STR && fn(arg, MACROS_SECTION, c->name, n))
                     return true;
         }
     }
@@ -1850,10 +1963,10 @@ static int count_names(const char *value)
     return count;
 }
 
-/* Which windows overlap depends on the clock, so these are warnings about what could
+/* Which macros are on together depends on the clock and the operator, so these are warnings about what could
  * happen. At run time, a list simply stops growing at its limit, and the last
  * mandatory ID stays. */
-static void check_schedule_lists(const config_t *cfg)
+static void check_macro_lists(const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
     static const struct { const char *key; size_t offset; size_t count_offset; } LISTS[] = {
@@ -1863,25 +1976,25 @@ static void check_schedule_lists(const config_t *cfg)
     };
     for (size_t l = 0; l < sizeof(LISTS) / sizeof(LISTS[0]); l++) {
         int most = *(const int *)((const char *)cfg + LISTS[l].count_offset);
-        for (int i = 0; i < cfg->nschedule; i++)
-            for (int j = 0; j < cfg->schedule[i].nsets; j++) {
-                const config_override_t *o = &cfg->schedule[i].sets[j];
+        for (int i = 0; i < cfg->nmacros; i++)
+            for (int j = 0; j < cfg->macros[i].nsets; j++) {
+                const config_override_t *o = &cfg->macros[i].sets[j];
                 if (o->offset == LISTS[l].offset && o->op == OVERRIDE_ADD)
                     most += count_names(o->value);
             }
         if (most > CFG_MAX_ID_ROTATION)
-            LOGW("config: schedule: += could put more than %d names in %s; any past that are left out\n",
+            LOGW("config: macros: += could put more than %d names in %s; any past that are left out\n",
                  CFG_MAX_ID_ROTATION, LISTS[l].key);
     }
 
-    for (int i = 0; i < cfg->nschedule; i++)
-        for (int j = 0; j < cfg->schedule[i].nsets; j++) {
-            const config_override_t *o = &cfg->schedule[i].sets[j];
+    for (int i = 0; i < cfg->nmacros; i++)
+        for (int j = 0; j < cfg->macros[i].nsets; j++) {
+            const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset != offsetof(config_t, events.mandatory_ids))
                 continue;
             if (o->op == OVERRIDE_SET && !o->value[0])
-                LOGW("config: schedule.%s: mandatory_ids= leaves no mandatory ID during this window, so it will use impolite_id\n",
-                     cfg->schedule[i].name);
+                LOGW("config: macros.%s: mandatory_ids= leaves no mandatory ID, so it will use impolite_id\n",
+                     cfg->macros[i].name);
             if (o->op != OVERRIDE_REMOVE)
                 continue;
             int kept = 0;
@@ -1894,13 +2007,13 @@ static void check_schedule_lists(const config_t *cfg)
                     kept++;
             }
             if (ev->n_mandatory_ids > 0 && kept == 0)
-                LOGW("config: schedule.%s: mandatory_ids-= would remove every ID; the last one stays\n",
-                     cfg->schedule[i].name);
+                LOGW("config: macros.%s: mandatory_ids-= would remove every ID; the last one stays\n",
+                     cfg->macros[i].name);
         }
 }
 
 /* Where the settings being checked come from: NULL for the file as written, or a
- * schedule window, whose settings are checked as they'd be while it's open. */
+ * macro, whose settings are checked as they'd be while it's executed. */
 static const char *s_where;
 
 #define USER(key, kind, n, type, name) {#key, offsetof(config_dtmf_t, key), NULL, kind, n, type, name}
@@ -1920,7 +2033,7 @@ const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(pad_test_prefix,  CODE_CAPTURE, 0, COMMAND_PAD_TEST,      "DTMF test +"),
     USER(read_prefix,      CODE_KEYS,    2, COMMAND_READ,          "read"),
     CTRL("33",             CODE_KEYS,    1, COMMAND_FORCE_ID,      "force ID"),
-    CTRL("19",             CODE_KEYS,    3, COMMAND_WINDOW,        "window"),
+    CTRL("19",             CODE_KEYS,    3, COMMAND_MACRO,         "macro"),
 };
 #undef USER
 #undef CTRL
@@ -1941,7 +2054,7 @@ const char *config_dtmf_code(const config_dtmf_t *d, size_t i, char buf[CFG_DTMF
 #define WHERE_FMT "%s%s"
 #define WHERE_ARGS s_where ? s_where : "", s_where ? ": " : ""
 
-/* Rules between settings, so they apply to every combination a window can make. */
+/* Rules between settings, so they apply to every combination a macro can make. */
 static void check_consistency(const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
@@ -2000,7 +2113,7 @@ static void check_consistency(const config_t *cfg)
                 cfg->timers.id_anxious, cfg->timers.id_interval);
 }
 
-/* Settings that are legal but worth a second look. For a window, only what it
+/* Settings that are legal but worth a second look. For a macro, only what it
  * changes: the file's own settings have already had their say. */
 static bool message_uses(const config_t *cfg, const char *name, int type)
 {
@@ -2040,7 +2153,7 @@ static bool impolite_silent(const config_t *c)
     return c->audio.impolite_morse_level == 0.0 && message_uses(c, c->events.impolite_id, ELEM_CW);
 }
 
-/* Settings that are legal but worth a second look. For a window, only what it
+/* Settings that are legal but worth a second look. For a macro, only what it
  * changes: the file's own settings have already had their say. The ID warnings
  * cite US rules; elsewhere they may not apply, so they don't stop a start. */
 static void warn_settings(const config_t *cfg, const config_t *base)
@@ -2152,18 +2265,18 @@ static void validate(const entries_t *es, const config_t *cfg)
     check_consistency(cfg);
     warn_settings(cfg, NULL);
 
-    /* Each window on its own, over the file's settings. A window that clashes only
-     * with another overlapping window isn't caught, but each on its own must work.
-     * Skipped if the file itself is inconsistent, or every window repeats it. */
-    if (s_errors == before && cfg->nschedule > 0) {
+    /* Each macro on its own, over the file's settings. One that clashes only with
+     * another isn't caught, but each on its own must work. Skipped if the file itself
+     * is inconsistent, or every macro repeats it. */
+    if (s_errors == before && cfg->nmacros > 0) {
         config_t *open = malloc(sizeof(*open));
         if (open) {
             char where[64];
-            for (int i = 0; i < cfg->nschedule; i++) {
+            for (int i = 0; i < cfg->nmacros; i++) {
                 *open = *cfg;
-                for (int j = 0; j < cfg->schedule[i].nsets; j++)
-                    config_apply_override(open, &cfg->schedule[i].sets[j]);
-                snprintf(where, sizeof(where), "schedule.%s", cfg->schedule[i].name);
+                for (int j = 0; j < cfg->macros[i].nsets; j++)
+                    config_apply_override(open, &cfg->macros[i].sets[j]);
+                snprintf(where, sizeof(where), "macros.%s", cfg->macros[i].name);
                 s_where = where;
                 check_consistency(open);
                 warn_settings(open, cfg);
@@ -2173,14 +2286,22 @@ static void validate(const entries_t *es, const config_t *cfg)
         }
     }
 
-    check_schedule_lists(cfg);
+    check_macro_lists(cfg);
 
-    /* The count can be set by a window as well as the messages, so this only
+    for (int i = 0; i < cfg->nmacros; i++) {
+        bool used = cfg->macros[i].id >= 0;
+        for (int j = 0; j < cfg->nschedule; j++)
+            used |= cfg->schedule[j].macro == i;
+        if (!used)
+            LOGW("config: macros.%s: no id= and not in [schedule]: nothing executes it\n", cfg->macros[i].name);
+    }
+
+    /* The count can be set by a macro as well as the messages, so this only
      * warns when no combination could ever play one. */
     bool tail_used = ev->n_tail_messages > 0, tail_counted = cfg->timers.tail_every > 0;
-    for (int i = 0; i < cfg->nschedule; i++)
-        for (int j = 0; j < cfg->schedule[i].nsets; j++) {
-            const config_override_t *o = &cfg->schedule[i].sets[j];
+    for (int i = 0; i < cfg->nmacros; i++)
+        for (int j = 0; j < cfg->macros[i].nsets; j++) {
+            const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset == offsetof(config_t, events.tail_messages) && o->value[0])
                 tail_used = true;
             if (o->offset == offsetof(config_t, timers.tail_every) && *(const int *)o->value > 0)
@@ -2218,6 +2339,7 @@ int config_load(config_t *cfg, const char *path)
     load_tone_catalog(cfg);
     load_builtin_messages(cfg);
     read_messages(&es, cfg, false);
+    read_macros(&es, cfg);
     read_schedule(&es, cfg);
 
     validate(&es, cfg);

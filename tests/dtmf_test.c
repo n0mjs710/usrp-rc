@@ -383,20 +383,31 @@ static void test_commands(void)
         press_all(&r, "123334");
         check("+ 4 is no ID type", !command_session_end_of_tx(r.s, &c));
 
-        s_cfg.nschedule = 1;
-        s_cfg.schedule[0].id = 7;
+        s_cfg.nmacros = 2;
+        s_cfg.macros[0].id = 7;
+        s_cfg.macros[0].link = 0;
+        s_cfg.macros[1].id = 8;
+        s_cfg.macros[1].link = -1;
+        s_cfg.macros[1].stats_reset = true;
         press_all(&r, "12319071");
-        check("19 + id 07 + 1 starts window 07", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_WINDOW && c.control_op && strcmp(c.digits, "071") == 0);
+        check("19 + id 07 + 1 executes macro 07", command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_MACRO && c.control_op && strcmp(c.digits, "071") == 0);
         press_all(&r, "12319070");
-        check("... + 0 stops it", command_session_end_of_tx(r.s, &c) && strcmp(c.digits, "070") == 0);
-        press_all(&r, "12319081");
-        check("no window has id 08", !command_session_end_of_tx(r.s, &c));
+        check("... + 0 reverts it", command_session_end_of_tx(r.s, &c) && strcmp(c.digits, "070") == 0);
         press_all(&r, "12319072");
         check("the last key is 1 or 0", !command_session_end_of_tx(r.s, &c));
         press_all(&r, "1231907");
-        check("the id alone does nothing", !command_session_end_of_tx(r.s, &c));
-        s_cfg.nschedule = 0;
+        check("a macro that reverts needs it", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "1231908");
+        check("one with nothing to revert runs by id alone", command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_MACRO && strcmp(c.digits, "08") == 0);
+        press_all(&r, "12319081");
+        check("... and takes no 1 or 0", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "12319091");
+        check("no macro has id 09", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "123190");
+        check("one key of the id does nothing", !command_session_end_of_tx(r.s, &c));
+        s_cfg.nmacros = 0;
         press_all(&r, "12333");
         check("33 alone does nothing", !command_session_end_of_tx(r.s, &c));
         press_all(&r, "1233311");

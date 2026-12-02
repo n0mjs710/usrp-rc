@@ -19,18 +19,71 @@ These changes apply when you update from 1.2.
    | `{keyups_day}`, `{keyups_week}` | `{keyups}` |
    | `{minutes_day}`, `{minutes_week}` | `{minutes}` |
 
-The count starts at zero after the update. The old statistics are not kept.
+   The count starts at zero after the update. The old statistics are not kept.
+
+2. The settings in `[schedule]` move to the new `[macros]` section. A schedule entry now
+   gives only the time and the name of a macro. `--check` shows each old line with
+   `goes in [macros]`. For each line, do these steps:
+
+   1. Move `id=`, `link=` and each `setting=value` to a line in `[macros]`.
+   2. In `[schedule]`, keep the days, the times and the producer field. Add the name of
+      the macro.
+   3. Keep `announce=` in `[schedule]` to play it when the window opens. Put it in
+      `[macros]` to play it for a command. Put it on both lines for both.
+   4. Delete the `[schedule]` line if it had no days, times or field.
+
+   Before:
+
+   ```ini
+   [schedule]
+   local_net = tue 19:30-20:30 id=02 link=off timeout=600 announce=net_on
+   wx_net    = id=07 link=off timeout=0 announce=wx_net_on
+   ```
+
+   After:
+
+   ```ini
+   [macros]
+   local_net = id=02 link=off timeout=600 announce=net_on
+   wx_net    = id=07 link=off timeout=0 announce=wx_net_on
+
+   [schedule]
+   tue_net = tue 19:30-20:30 local_net announce=net_on
+   ```
+
+   Keep the macros in the sequence of the old lines. When macros change the same setting,
+   the last line in `[macros]` has priority.
+
+3. To reset the usage count each day, add this. Without a reset, the count is never reset.
+
+   ```ini
+   [macros]
+   stats_zero = stats=reset
+
+   [schedule]
+   stats_reset = once daily 00:00 stats_zero
+   ```
 
 ### New functions
 
 | Function | Setting | MANUAL.md |
 | --- | --- | --- |
+| Macros: named sets of changes, for the schedule and for commands | `[macros]` | 7.2 |
+| One-shot schedule entries | `once` in a `[schedule]` line | 7.6 |
+| Many schedule entries for one macro | `[schedule]` | 7.6 |
+| Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 10.2 |
 | Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 5.5 |
 
 ### Changes in operation
 
 - The usage command (`38`) says the usage since the last reset.
-
+- When a window closes, `link=off` reverts to on and `link=on` reverts to off. Before, the
+  link went to `link.start_on`.
+- The opening of a window executes its macro, also if a command executed it before.
+- A macro with no settings and no `link=` executes with prefix + `19` + id, without `1`
+  or `0`.
+- The log shows `opened` and `closed` for windows, and `EXECUTED` and `REVERTED` for
+  macros.
 - The link receives PCM and Opus, with any Opus frame size, whatever `codec` is set to.
 - With `codec = opus`, the key and unkey packets are Opus too. A 1.2 receiver with
   `codec = pcm` keys on Opus but cannot decode it: update every repeater that can hear an

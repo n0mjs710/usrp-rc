@@ -18,7 +18,7 @@ This manual applies to `usrp-rc` version 1.2. To see the installed version, ente
 4. [Transmission cycle](#4-transmission-cycle)
 5. [Messages](#5-messages)
 6. [Events](#6-events)
-7. [Schedule](#7-schedule)
+7. [Macros and schedule](#7-macros-and-schedule)
 8. [Link](#8-link)
 9. [DTMF control](#9-dtmf-control)
 10. [Usage statistics](#10-usage-statistics)
@@ -65,7 +65,9 @@ used. Speech and sound effects are WAV clips and text definitions.
 | Tail | The period from the end of a transmission to the end of the hang |
 | Message | A named sequence of voice, CW and tone audio |
 | Event | A setting that names the message for one occasion |
-| Window | A schedule line that changes settings during a time period |
+| Macro | A named set of changes. See [section 7](#7-macros-and-schedule). |
+| Window | A schedule entry with a start and an end. It executes a macro, then reverts it. |
+| One-shot | A schedule entry with one time. It executes a macro one time. |
 | Producer | A separate program, a third-party extension, that writes words for messages, for example a weather report. See [Appendix C](#appendix-c-producer-interface). |
 
 ### 1.4 Units
@@ -588,7 +590,7 @@ exists. This includes the built-in replies.
 ### 5.11 Unused messages
 
 After validation, `usrp-rc` keeps only the messages that an `[events]` setting, a
-schedule window, a `read_NN` setting, a producer fallback or a `{msg:}` reference names.
+macro, a schedule entry, a `read_NN` setting, a producer fallback or a `{msg:}` reference names.
 Unused messages and unused catalog tones use no memory. At start
 and at `--check`, `usrp-rc` shows the two quantities:
 
@@ -795,48 +797,234 @@ at the end of a hang if 5 minutes have passed since the last tail message starte
 
 ---
 
-## 7. Schedule
+## 7. Macros and schedule
 
 ### 7.1 Function
 
-A schedule window changes settings for a time period. When the window closes, the
-settings go back to their configured values. No second line is necessary.
+A macro is a named set of changes. The schedule tells `usrp-rc` when to execute macros.
 
-A window can change timers, audio, DTMF and event settings. Examples: a longer time-out
-timer and a shorter hang during a net, or a different CW speed and pitch.
+| Term | Meaning |
+| --- | --- |
+| Macro | A line in `[macros]`. It has settings, actions, or both. |
+| Schedule entry | A line in `[schedule]`. It is a window or a one-shot. |
+| Window | A schedule entry with a start and an end. It executes its macro when it opens, and reverts the macro when it closes. |
+| One-shot | A schedule entry with one time. It executes its macro one time. It does not revert the macro. |
+| Execute | Do all of the changes in the macro |
+| Revert | Undo the settings and `link=` of the macro |
+
+A control operator can also execute and revert a macro by command. See
+[7.5](#75-execute-and-revert-by-command).
 
 ```ini
 [messages]
 net_tonight = voice: NET TONIGHT AT SEVEN THIRTY
 net_ct      = cw: N
 
+[macros]
+net_reminder = tail_messages=net_tonight tail_every=5
+net_running  = id=07 link=off timeout=600 hang=1 ct_link_on_message=net_ct
+stats_zero   = id=08 stats=reset
+
 [schedule]
-net_reminder = wed 07:00-19:25 tail_messages=net_tonight tail_every=5
-net_running  = wed 19:30-20:30 timeout=600 hang=1 ct_link_on_message=net_ct
+reminder    = wed 07:00-19:25 net_reminder
+net         = wed 19:30-20:30 net_running
+stats_reset = once daily 00:00 stats_zero
 ```
 
-### 7.2 Window format
+Many schedule entries can use the same macro. A macro with an `id=` does not need a
+schedule entry.
+
+### 7.2 Macros
 
 ```text
-name = [DAYS HH:MM-HH:MM] [{producer.field}] [id=NN] setting=value [setting=value ...]
+name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...]
 ```
 
-A window has days and times, a producer field, or both. See [7.9](#79-producer-windows).
-A window with `id=` and neither of them opens only by command. See
-[7.10](#710-start-and-stop-by-command).
+| Part | Execute | Revert |
+| --- | --- | --- |
+| `setting=value` | The value applies. See [7.3](#73-settings). | The value from the file applies again. |
+| `link=on` | The link turns on. | The link turns off. |
+| `link=off` | The link turns off. | The link turns on. |
+| `stats=reset` | The usage count goes to zero. See [10.2](#102-reset). | Nothing |
+| `announce=message` | The message plays, only if a command executes the macro. | Nothing |
+| `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
+
+- The sequence of the parts has no effect. The announcement plays before the reset. Thus
+  it can speak the usage before the reset.
+- An execution does all of the parts each time, also if the macro is executed already.
+- A revert of a macro that is not executed does nothing. The log shows `already reverted`.
+- If more than one executed macro changes a setting, the last line in `[macros]` has
+  priority.
+- A macro that only a one-shot executes stays executed until a command reverts it, a
+  window with the same macro closes, or `usrp-rc` restarts.
+- If nothing can execute a macro, `--check` shows a warning.
+
+#### Link on and off
+
+- Between the execution and the revert, `72` and `73` operate as usual.
+- A revert puts the link in the opposite state, whatever its state was before. If the
+  link is already in that state, nothing happens. Thus `link=off` reverts to on, also if
+  the link was off before the macro executed.
+- To control both times independently, use two macros, one with `link=off` and one with
+  `link=on`. Execute them with one-shots or by command.
+- When a macro turns the link on, the auto-off timer starts again. See
+  [8.1](#81-link-state).
+- The log shows `link: turned OFF by macro 'net_running'`.
+
+### 7.3 Settings
+
+A macro can change each setting in these sections:
+
+- `[timers]`
+- `[audio]`, but not `ste_delay_ms` or `lead_trim_ms`
+- `[dtmf]`, but not `enabled`, `min_tone_ms`, the cover tone settings or the `regen_` settings
+- `[events]`, but not `startup_message`
+
+The other settings take effect only at startup. `--check` rejects them in a macro.
+
+- Write a setting by its name, for example `hang=1`. The name `section.name` is also
+  correct, for example `timers.hang=1`.
+- Each value has the same range as in its own section.
+- An empty value disables an event or a code: `tail_messages=`.
+- Lists use commas with no spaces: `mandatory_ids=id1,id2`.
+- `--check` examines each macro together with the settings in the file. It applies the
+  same rules as to the file. For example, a macro cannot set `time_code` to a code
+  that another command uses. A macro that sets `timeout=0` causes a warning.
+- `--check` also examines the length of each message with each macro that changes
+  `[audio]` settings. A message must be 3 minutes or shorter with each macro.
+- `--check` does not examine two macros together.
+
+A new value has effect the next time that it is used. A timer that runs when the macro
+executes or reverts keeps its value. The new value applies when the timer starts again.
+
+### 7.4 List operators
+
+These operators apply to `initial_ids`, `mandatory_ids` and `tail_messages`:
+
+| Item | Result |
+| --- | --- |
+| `tail_messages=a,b` | Replaces the list |
+| `tail_messages+=a` | Adds the name to the list, if the list does not contain it |
+| `tail_messages-=a` | Removes the name from the list, if the list contains it |
+
+The executed macros apply in file sequence. They start from the list in `[events]`.
+
+Use `+=` and `-=` for macros that can be executed at the same time. Then the macros do not
+cancel each other:
+
+```ini
+[messages]
+net_tonight  = voice: NET TONIGHT AT SEVEN THIRTY
+club_meeting = voice: CLUB MEETING TONIGHT
+ident_cw     = cw: {call}/R
+ident_voice  = voice: THISIS {call} REPEATER
+
+[timers]
+tail_every = 5
+
+[events]
+mandatory_ids = ident_cw,ident_voice
+
+[macros]
+weekly   = tail_messages+=net_tonight
+meeting  = tail_messages+=club_meeting
+voice_id = mandatory_ids-=ident_cw
+
+[schedule]
+weekly   = wed 07:00-19:25 weekly
+meeting  = 2nd-wed 07:00-19:25 meeting
+voice_id = weekends 00:00-23:59 voice_id
+```
+
+On the 2nd Wednesday, the tail messages rotate through both messages. On other Wednesdays,
+only `net_tonight` plays.
+
+#### Rules for mandatory IDs
+
+- `-=` does not remove the last mandatory ID. One ID stays in the list. `--check` shows a
+  warning.
+- `mandatory_ids=` with an empty value leaves only the [ID protection](#id-protection).
+  `--check` shows a warning.
+- A macro can change `impolite_id`. A macro cannot set `impolite_id` to empty.
+
+#### Line sequence with `=`
+
+When two macros that change the same setting are executed, the last line in `[macros]`
+has priority. The sequence of the lines in `[schedule]` has no effect. Put the most
+specific macro last:
+
+```ini
+[messages]
+meeting_ct = cw: M
+weekly_ct  = cw: W
+
+[macros]
+weekly_tone  = ct_link_on_message=weekly_ct
+meeting_tone = ct_link_on_message=meeting_ct
+
+[schedule]
+weekly  = wed 19:00-21:00 weekly_tone
+meeting = 2nd-wed 19:00-21:00 meeting_tone
+```
+
+### 7.5 Execute and revert by command
+
+A control operator can execute and revert a macro that has an `id=`. Enter the control
+operator prefix, `19` and the id. See [9.7](#97-control-operator-commands).
+
+| Macro has | Entry after the prefix | Result |
+| --- | --- | --- |
+| A setting or `link=` | `19` NN `1` | The macro executes. |
+| A setting or `link=` | `19` NN `0` | The macro reverts. |
+| No setting and no `link=` | `19` NN | The macro executes. It has nothing to revert. |
+
+```ini
+[messages]
+wx_net_on = voice: SEVERE WEATHER NET
+
+[macros]
+wx_net     = id=07 link=off timeout=0 announce=wx_net_on
+stats_zero = id=08 stats=reset
+```
+
+| Entry (default prefix) | Result |
+| --- | --- |
+| `123` `19` `07` `1` | `wx_net` executes. |
+| `123` `19` `07` `0` | `wx_net` reverts. |
+| `123` `19` `08` | `stats_zero` executes. |
+
+The last event has priority. Windows and commands can use the same macro:
+
+- A command executes the macro before the window opens. When the window opens, the macro
+  executes again. When the window closes, the macro reverts.
+- A command reverts the macro while the window is open. When the window closes, nothing
+  happens.
+
+The log shows `macro: 'wx_net' EXECUTED by command`.
+
+### 7.6 Schedule entries
+
+```text
+window   = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
+window   = {producer.field} [macro] [announce=message]
+one-shot = once DAYS HH:MM [macro] [announce=message]
+```
+
+An entry has a macro, an `announce=`, or both. It has no more than one macro.
 
 | Part | Rule |
 | --- | --- |
 | Name | Any name. The log uses this name. |
-| Days | See [7.3](#73-days). Commas separate days, with no spaces: `mon,wed,fri` or `1st-tue,3rd-tue`. |
-| Times | 24-hour format. The window includes its start minute. It does not include its end minute. |
+| `once` | The entry is a one-shot. `--check` rejects one time without `once`, and a start and an end with `once`. |
+| Days | See [7.7](#77-days). Commas separate days, with no spaces: `mon,wed,fri` or `1st-tue,3rd-tue`. |
+| Times | 24-hour format. A window includes its start minute. It does not include its end minute. |
 | Midnight | If the end time is before the start time, the window continues past midnight. The window belongs to its start day: `fri 22:00-02:00` is open at 01:00 on Saturday. |
-| Settings | See [7.5](#75-settings). An empty value disables an event or a code: `tail_messages=`. Lists use commas with no spaces: `mandatory_ids=id1,id2`. |
-| Overlaps | Windows apply in file sequence. The last line has priority. |
-| `link=on`, `link=off` | Turns the link on or off when the window opens. See [Link on and off](#link-on-and-off). |
-| `id=NN` | Two digits, `00` to `99`. A control operator can start and stop the window by command. Each window has a different id. |
+| `{producer.field}` | Windows only. See [7.9](#79-producer-windows). |
+| `announce=message` | The message plays when the window opens or when the one-shot is due. See [7.8](#78-announcements). |
 
-### 7.3 Days
+If two open windows use the same macro, the macro reverts when the last of them closes.
+
+### 7.7 Days
 
 | Item | Matches |
 | --- | --- |
@@ -856,140 +1044,21 @@ A window with `id=` and neither of them opens only by command. See
 - A date such as `dec-8` occurs on a different day of the week each year. For a meeting
   on a weekday, update the date each year, or use a rule such as `2nd-tue`.
 
-### 7.4 List operators
+### 7.8 Announcements
 
-These operators apply to `initial_ids`, `mandatory_ids` and `tail_messages`:
+`announce=` plays only for the line that contains it:
 
-| Item | Result |
+| Line | The message plays when |
 | --- | --- |
-| `tail_messages=a,b` | Replaces the list |
-| `tail_messages+=a` | Adds the name to the list, if the list does not contain it |
-| `tail_messages-=a` | Removes the name from the list, if the list contains it |
+| Macro | A command executes the macro |
+| Window | The window opens |
+| One-shot | The one-shot is due |
 
-The open windows apply in file sequence. They start from the list in `[events]`.
+To play the same message for a command and for the schedule, put `announce=` on both lines.
 
-Use `+=` and `-=` for windows that can overlap. Then the windows do not cancel each other:
-
-```ini
-[messages]
-net_tonight  = voice: NET TONIGHT AT SEVEN THIRTY
-club_meeting = voice: CLUB MEETING TONIGHT
-ident_cw     = cw: {call}/R
-ident_voice  = voice: THISIS {call} REPEATER
-
-[timers]
-tail_every = 5
-
-[events]
-mandatory_ids = ident_cw,ident_voice
-
-[schedule]
-weekly   = wed 07:00-19:25 tail_messages+=net_tonight
-meeting  = 2nd-wed 07:00-19:25 tail_messages+=club_meeting
-voice_id = weekends 00:00-23:59 mandatory_ids-=ident_cw
-```
-
-On the 2nd Wednesday, the tail messages rotate through both messages. On other Wednesdays,
-only `net_tonight` plays.
-
-#### Rules for mandatory IDs
-
-- `-=` does not remove the last mandatory ID. One ID stays in the list. `--check` shows a
-  warning.
-- `mandatory_ids=` with an empty value leaves only the [ID protection](#id-protection).
-  `--check` shows a warning.
-- A window can change `impolite_id`. A window cannot set `impolite_id` to empty.
-
-#### Line sequence with `=`
-
-A general line after a specific line replaces the specific line. In this sequence, `weekly`
-replaces `meeting` each time. Thus, `meeting` has no effect:
-
-```ini
-[messages]
-meeting_ct = cw: M
-weekly_ct  = cw: W
-
-[schedule]
-meeting = 2nd-wed 19:00-21:00 ct_link_on_message=meeting_ct
-weekly  = wed 19:00-21:00 ct_link_on_message=weekly_ct
-```
-
-Put the most specific line last.
-
-### 7.5 Settings
-
-A window can change each setting in these sections:
-
-- `[timers]`
-- `[audio]`, but not `ste_delay_ms` or `lead_trim_ms`
-- `[dtmf]`, but not `enabled`, `min_tone_ms`, the cover tone settings or the `regen_` settings
-- `[events]`, but not `startup_message`
-
-The other settings take effect only at startup. `--check` rejects them in a window.
-
-- Write a setting by its name, for example `hang=1`. The name `section.name` is also
-  correct, for example `timers.hang=1`.
-- Each value has the same range as in its own section.
-- `--check` examines each window together with the settings in the file. It applies the
-  same rules as to the file. For example, a window cannot set `time_code` to a code
-  that another command uses. A window that sets `timeout=0` causes a warning.
-- `--check` also examines the length of each message during each window that changes
-  `[audio]` settings. A message must be 3 minutes or shorter in each window.
-- `--check` does not examine two windows that overlap together.
-
-A new value has effect the next time that it is used. A timer that runs when the window
-opens or closes keeps its value. The new value applies when the timer starts again.
-
-#### Link on and off
-
-`link=on` or `link=off` sets the link state when the window opens. When the window
-closes, the link goes back to its configured state, `link.start_on`.
-
-```ini
-[schedule]
-local_net  = tue 19:30-20:30 link=off timeout=600
-linked_net = thu 20:00-21:00 link=on
-```
-
-- The window changes the link only when it opens and when it closes. Between these two
-  times, `72` and `73` operate as usual. The next open or close of the window has
-  priority over them.
-- If `usrp-rc` starts while the window is open, the link goes to the window's state.
-- When the window turns the link on, the auto-off timer starts again. See
-  [8.1](#81-link-state).
-- The window gives no reply. To announce the change, use `announce=`.
-- The log shows `link: turned OFF by schedule 'local_net' start`.
-
-### 7.6 Timing
-
-- Windows start and stop at the start of each minute.
-- The schedule uses the system clock and time zone. Keep the clock and time zone of the
-  computer correct.
-- The schedule stores no data. After a restart during a window, the window applies again
-  immediately.
-
-### 7.7 Limits
-
-| Item | Limit |
-| --- | --- |
-| Windows | 32 |
-| Settings in one window | 16 |
-| Calendar days in one window | 8 |
-| Names in a list | 8. `--check` shows a warning if `+=` can add more. Names after the eighth are not added. |
-| Length of one window | 24 hours |
-
-### 7.8 Test a window
-
-1. Add a window that opens 2 minutes after the current time.
-2. Apply the change. See [3.3](#33-apply-a-change).
-3. Monitor the log. At `log.level = info`, the log shows these lines:
-
-```text
-schedule: 'net_reminder' started
-tail: 'net_tonight'
-schedule: 'net_reminder' ended
-```
+If the repeater is idle, the transmitter keys for the message. The repeater then owes an
+ID, as after any transmission. No courtesy tone and no hang follow. If a station
+transmits, the message plays after the station unkeys, before the courtesy tone.
 
 ### 7.9 Producer windows
 
@@ -997,74 +1066,72 @@ A window can open on a producer field in place of days and times, or with them. 
 window is open while the field has current words. For producers, see
 [5.7](#57-producer-variables).
 
-`announce=message` plays the message one time when the window opens. If the repeater is
-idle, the transmitter keys for the message. The repeater then owes an ID, as after any
-transmission. No courtesy tone and no hang follow. If a station transmits, the message
-plays after the station unkeys, before the courtesy tone.
-
 ```ini
 [messages]
 site_alarm = voice: {site.alarm} | dtmf: 123#
 wx_alert   = voice: {nws.alert}
 
+[macros]
+alert_tail = tail_messages+=wx_alert
+
 [schedule]
 alarm = {site.alarm} announce=site_alarm
-nws   = daily 07:00-22:00 {nws.alert} announce=wx_alert tail_messages+=wx_alert
+nws   = daily 07:00-22:00 {nws.alert} alert_tail announce=wx_alert
 ```
 
 - `alarm` keys the repeater when the alarm starts. The message includes DTMF tones, for
   example to page a radio.
 - `nws` announces an alert one time, between 07:00 and 22:00. While the alert continues,
   the alert is also a tail message.
-- `announce=` also operates in a window with only days and times.
 - The schedule examines the field at the start of each minute. Thus an announcement can
   start up to 1 minute after the field changes.
-- After a restart, an open window announces again.
 
-### 7.10 Start and stop by command
+### 7.10 Timing
 
-A control operator can start and stop a window that has an `id=`. Enter the control
-operator prefix, `19`, the id, and `1` to start or `0` to stop. See
-[9.7](#97-control-operator-commands).
+- Windows open and close, and one-shots are due, at the start of each minute.
+- In the same minute, windows close first. Then one-shots execute. Then windows open.
+- The schedule uses the system clock and time zone. Keep the clock and time zone of the
+  computer correct.
+- If `usrp-rc` does not operate at the time of a one-shot, the one-shot does not execute
+  until its next time.
 
-```ini
-[schedule]
-local_net = tue 19:30-20:30 id=02 link=off timeout=600
-wx_net    = id=07 link=off timeout=0 tail_messages=wx_msg announce=wx_net_on
+The schedule and the macros store no data. After a restart:
+
+- An open window executes its macro and plays its announcement again. `stats=reset` does
+  not occur.
+- A macro that a command or a one-shot executed is not executed.
+
+### 7.11 Limits
+
+| Item | Limit |
+| --- | --- |
+| Macros | 32 |
+| Settings in one macro | 16 |
+| Schedule entries | 32 |
+| Calendar days in one schedule entry | 8 |
+| Names in a list | 8. `--check` shows a warning if `+=` can add more. Names after the eighth are not added. |
+| Length of one window | 24 hours |
+
+### 7.12 Test a schedule entry
+
+1. Add a window that opens 2 minutes after the current time.
+2. Apply the change. See [3.3](#33-apply-a-change).
+3. Monitor the log. At `log.level = info`, the log shows these lines:
+
+```text
+schedule: 'reminder' opened
+macro: 'net_reminder' EXECUTED by schedule 'reminder'
+tail: 'net_tonight'
+schedule: 'reminder' closed
+macro: 'net_reminder' REVERTED by schedule 'reminder'
 ```
 
-| Entry (default prefix) | Result |
-| --- | --- |
-| `123` `19` `07` `1` | `wx_net` starts. |
-| `123` `19` `07` `0` | `wx_net` stops. |
+For a one-shot, the first line is `schedule: 'stats_reset' due`.
 
-The last event has priority:
+### 7.13 Functions not available
 
-- A start or stop by command holds until the next scheduled start or end of that
-  window. Then the schedule operates again.
-- Example: a control operator starts `local_net` at 19:00. At 19:30, the scheduled
-  start changes nothing. At 20:30, the scheduled end stops the window.
-- Example: a control operator stops `local_net` at 19:45. The window stays stopped. At
-  19:30 the next Tuesday, it starts as scheduled.
-- A window with only `id=` has no schedule. It operates only by command, for example a
-  severe weather net.
-
-When a window starts or stops by command, the same things occur as on a schedule:
-`announce=` plays, `link=` applies, and the settings change. The log shows
-`schedule: 'wx_net' started by command`.
-
-- `usrp-rc` does not keep a start or stop by command after a restart. After a restart,
-  each window operates on its schedule.
-- A start of a window that is open, or a stop of a window that is closed, changes
-  nothing. The log shows `already open` or `already closed`.
-- A window with no days, times, field or `id=` can never open. `--check` shows a
-  warning.
-
-### 7.11 Functions not available
-
-- A window cannot change `[link]` settings. To turn the link on or off, use `link=`. See
-  [Link on and off](#link-on-and-off).
-- A change without an end time is not available.
+- A macro cannot change `[link]` settings. To turn the link on or off, use `link=`.
+- A one-shot cannot revert a macro.
 - "Last Friday" and one-time dates are not available.
 
 ---
@@ -1078,7 +1145,7 @@ When a window starts or stops by command, the same things occur as on a schedule
 | `enabled = false` | The repeater has no link. `70`, `72` and `73` reply with `link_none_message`: "No link service". |
 | `start_on = false` | The link is off at start. `72` turns it on. |
 
-A schedule window can also turn the link on or off. See [7.5](#75-settings).
+A macro can also turn the link on or off. See [Link on and off](#link-on-and-off).
 
 - When the link is off, `usrp-rc` sends nothing to the link. It ignores all audio from
   the link.
@@ -1136,7 +1203,7 @@ auto_off_mode = idle
 | `absolute` | `auto_off_min` minutes after the link turns on, also during traffic. Use this mode for a link with no carrier detect, for example an HF radio with no COR, where the link is never idle. |
 
 - The timer starts again each time the link turns on: at startup, with `72`, and when a
-  window turns it on, also when the link is already on.
+  macro turns it on, also when the link is already on.
 - When the timer expires, the repeater plays `link_off_message`, as for `73`. The log
   shows `link: turned OFF by auto-off`.
 
@@ -1277,13 +1344,14 @@ controllers. Thus, the commands operate on a new installation without more setup
 | `123` `33` `1` | Send the impolite ID | The ID |
 | `123` `33` `2` | Send the anxious ID | The ID |
 | `123` `33` `3` | Send the mandatory ID | The ID |
-| `123` `19` NN `1` | Start the schedule window with `id=NN` | The window's `announce=`, if set |
-| `123` `19` NN `0` | Stop the schedule window with `id=NN` | None |
+| `123` `19` NN `1` | Execute the macro with `id=NN` | The macro's `announce=`, if set |
+| `123` `19` NN `0` | Revert the macro with `id=NN` | None |
+| `123` `19` NN | Execute the macro with `id=NN`, if it has nothing to revert | The macro's `announce=`, if set |
 
 The codes `00`, `01` and `33` are ACC codes. Where ACC has a code for the same function,
-`usrp-rc` uses that code. ACC has no code to start a window. `19` is an ACC autopatch
-code, a function that `usrp-rc` does not have. For windows, see
-[7.10](#710-start-and-stop-by-command).
+`usrp-rc` uses that code. ACC has no code to execute a macro in this way. `19` is an ACC autopatch
+code, a function that `usrp-rc` does not have. For macros, see
+[7.5](#75-execute-and-revert-by-command).
 
 - After the prefix, a code can use the same digits as a user code. No user code can start
   with the prefix. `--check` shows each user code that does.
@@ -1344,7 +1412,7 @@ regen_code =
 | `regen_lead_ms` | `200` | Silence on the link before the first tone. Some decoders do not detect a tone that starts at the key-up. |
 | `regen_level` | `0.5` | Level of the tones. The two frequencies of each tone have the same level. |
 
-- These settings take effect only at startup. A schedule window cannot change them.
+- These settings take effect only at startup. A macro cannot change them.
 - `audio.master_gain` applies to the tones on the repeater transmitter. It does not
   apply to the tones on the link.
 - The tones on the link do not wait for the tones on the transmitter. They start
@@ -1460,7 +1528,26 @@ If local and link traffic overlap, all of the time counts for the source that st
 `usrp-rc` keeps no history. For usage by hour, day or month, use a producer. See
 [Appendix C](#appendix-c-producer-interface).
 
-### 10.2 Statistics file
+### 10.2 Reset
+
+A macro with `stats=reset` resets the count. Without such a macro, the count is never
+reset.
+
+```ini
+[macros]
+stats_zero = id=08 stats=reset
+
+[schedule]
+daily_reset = once daily 00:00 stats_zero
+```
+
+- With `id=`, a control operator can also reset the count by command. See
+  [7.5](#75-execute-and-revert-by-command).
+- An `announce=` speaks the values from before the reset.
+- The largest value that a message can speak is 99,999.
+- The log shows `stats: RESET by macro 'stats_zero'`.
+
+### 10.3 Statistics file
 
 The default file is `/var/local/usrp-rc/stats`. It contains one line for each
 source:
@@ -1473,7 +1560,7 @@ link 17 655.0
 
 | Item | Behavior |
 | --- | --- |
-| Save | Each 15 minutes if the values changed and at each normal stop. A power failure loses a maximum of 15 minutes. |
+| Save | Each 15 minutes if the values changed, at each reset, and at each normal stop. A power failure loses a maximum of 15 minutes. |
 | Damage | `usrp-rc` keeps the lines that it can read. |
 | Write failure | The count continues until the next restart. The log shows a warning. |
 | Other location | Set `[stats] file`. An empty value keeps the values in memory only. |
@@ -1486,8 +1573,8 @@ link 17 655.0
 ## 11. Settings reference
 
 The default applies when a setting is not in the file. A value out of range is a
-configuration error. A schedule window can change the settings in `[timers]`, `[audio]`,
-`[dtmf]` and `[events]`, with some exceptions. See [7.5](#75-settings).
+configuration error. A macro can change the settings in `[timers]`, `[audio]`,
+`[dtmf]` and `[events]`, with some exceptions. See [7.3](#73-settings).
 
 ### 11.1 Top level
 
@@ -1657,9 +1744,9 @@ A producer name has letters, digits and `_`. A fallback message cannot contain `
 or producer variables. See [5.7](#57-producer-variables) and
 [Appendix C](#appendix-c-producer-interface).
 
-### 11.13 `[messages]` and `[schedule]`
+### 11.13 `[messages]`, `[macros]` and `[schedule]`
 
-See [section 5](#5-messages) and [section 7](#7-schedule).
+See [section 5](#5-messages) and [section 7](#7-macros-and-schedule).
 
 ---
 
@@ -1693,8 +1780,11 @@ ct_link_message     = bumble_bee
 [messages]
 weekend_time = voice: F_GOOD {greeting} _ F_THE F_TIME F_IS {time} {ampm}
 
+[macros]
+time_tail = tail_messages=weekend_time tail_every=5
+
 [schedule]
-weekend_tail = weekends 08:00-20:00 tail_messages=weekend_time tail_every=5
+weekend_tail = weekends 08:00-20:00 time_tail
 ```
 
 ### 12.4 Speak the local usage only with command `38`
@@ -1716,8 +1806,11 @@ tail_messages = my_tail
 [messages]
 my_tail = voice: WELCOME TO {call}
 
+[macros]
+no_tail = tail_messages=
+
 [schedule]
-quiet_nights = daily 22:00-06:00 tail_messages=
+quiet_nights = daily 22:00-06:00 no_tail
 ```
 
 ### 12.6 Change the timers, the courtesy tone and the ID during a net
@@ -1727,13 +1820,12 @@ quiet_nights = daily 22:00-06:00 tail_messages=
 net_ct = cw: N
 net_id = voice: THISIS {call} NET
 
-[schedule]
-timers = wed 19:30-20:30 timeout=600 hang=1
-tones  = wed 19:30-20:30 ct_link_on_message=net_ct ct_link_off_message=net_ct
-ids    = wed 19:30-20:30 mandatory_ids=net_id
-```
+[macros]
+net = timeout=600 hang=1 ct_link_on_message=net_ct ct_link_off_message=net_ct mandatory_ids=net_id
 
-One window can hold all of these settings. Separate windows keep each line short.
+[schedule]
+net = wed 19:30-20:30 net
+```
 
 ### 12.7 Turn on the link only by command
 
@@ -1805,8 +1897,8 @@ weather = voice: WEATHER {wx.source} _ {wx.time} _ {wx.wind} _ {wx.visibility} _
 journalctl -u usrp-rc -f
 ```
 
-At `log.level = info`, the log shows state changes, IDs, tail messages, schedule windows
-and DTMF entries. The log names each message that plays. Use the log first to find the
+At `log.level = info`, the log shows state changes, IDs, tail messages, macros, the
+schedule and DTMF entries. The log names each message that plays. Use the log first to find the
 cause of a problem.
 
 ### 13.2 Troubleshooting
@@ -1828,7 +1920,7 @@ cause of a problem.
 | A producer variable plays nothing or the fallback | The file is empty, stale, missing or dropped. | Read the `external:` line for that variable. See [Appendix C](#appendix-c-producer-interface). |
 | `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
 | A window opens at the wrong time | The clock or the time zone is wrong. | Examine the clock and time zone with `timedatectl`. |
-| Usage statistics reset at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
+| Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
 | No audio from the link | The link is off. | Look for `73` in the log, or for `start_on = false`. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the repeater code + `1`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
@@ -2137,7 +2229,7 @@ language, without changes to `usrp-rc`.
   a part of a file.
 - A file holds a maximum of 1024 bytes and 32 words. A number counts as the words that
   it speaks.
-- A schedule window can open on a field ([7.9](#79-producer-windows)). The schedule
+- A window can open on a field ([7.9](#79-producer-windows)). The schedule
   examines the field one time each minute. Keep the words in such a field for 1 minute
   or more, or the schedule can miss them.
 - How the producer runs is not part of the interface: a timer, a service or a cron job.
@@ -2207,4 +2299,4 @@ Each sample has a README that gives its fields and its installation.
 | Producer | Function |
 | --- | --- |
 | `producers/metar/` | The latest METAR weather report for one station, from the NOAA Aviation Weather Center |
-| `producers/nws/` | The active National Weather Service watches and warnings for a list of counties, to open a schedule window |
+| `producers/nws/` | The active National Weather Service watches and warnings for a list of counties, to open a window |

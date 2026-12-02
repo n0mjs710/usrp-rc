@@ -185,7 +185,7 @@ typedef enum {
     COMMAND_REPEATER_UP,
     COMMAND_REPEATER_DOWN,
     COMMAND_FORCE_ID,   /* digits: "0" initial, "1" impolite, "2" anxious, "3" mandatory */
-    COMMAND_WINDOW,     /* digits: window id NN, then "1" start or "0" stop */
+    COMMAND_MACRO,      /* digits: macro id NN; then "1" execute or "0" revert, if it reverts */
     COMMAND_NO_LINK,    /* a link command on a repeater with no link */
     COMMAND_REGEN,      /* send `digits` as fresh DTMF, here and over the link */
     COMMAND_ECHO,       /* record the next local transmission and play it back */
@@ -195,7 +195,7 @@ typedef enum {
 typedef enum {
     CODE_WHOLE,     /* the code alone */
     CODE_CAPTURE,   /* the code + every key after it, # and D included, to the unkey */
-    CODE_KEYS,      /* the code + exactly `nkeys` keys 0-9 */
+    CODE_KEYS,      /* the code + exactly `nkeys` keys 0-9; for a macro, one fewer is allowed */
 } code_kind_t;
 
 /* Every DTMF code, in matching order: whole codes win over the code + argument forms.
@@ -263,10 +263,11 @@ typedef struct {
 } config_crx_t;
 
 #define CFG_MAX_SCHEDULE      32
-#define CFG_MAX_SCHEDULE_SETS 16
+#define CFG_MAX_MACROS        32
+#define CFG_MAX_MACRO_SETS    16
 #define CFG_MAX_DAY_RULES     8
 
-/* One setting changed for the length of a schedule window. Offsets are into
+/* One setting changed while a macro is on. Offsets are into
  * config_t. A list keeps its text, for += and -=; anything else holds the value
  * already parsed, ready to copy in. */
 typedef enum { OVERRIDE_SET, OVERRIDE_ADD, OVERRIDE_REMOVE } override_op_t;
@@ -279,6 +280,18 @@ typedef struct {
     bool   names;          /* value is message names, as text */
     char   value[CFG_STR];
 } config_override_t;
+
+/* [macros]: a named set of changes. Executing it does all of them, reverting it undoes
+ * the settings and link=; whoever executes it decides whether it is ever reverted. */
+typedef struct {
+    char              name[CFG_NAME_STR];
+    int               id;          /* id=NN: a control operator can execute it; -1 = can't */
+    int               link;        /* link=: 1 on, 0 off, -1 not set. Reverts to the opposite */
+    bool              stats_reset; /* stats=reset */
+    char              announce[CFG_NAME_STR];  /* played when executed by command only */
+    config_override_t sets[CFG_MAX_MACRO_SETS];
+    int               nsets;
+} config_macro_t;
 
 /* A day that isn't simply a day of the week. A rule that a given month or year has
  * no match for, like a 5th Tuesday, just doesn't match. */
@@ -299,17 +312,15 @@ typedef struct {
     unsigned          days;        /* bit 0 = Sunday, as struct tm's tm_wday */
     config_day_rule_t rules[CFG_MAX_DAY_RULES];
     int               nrules;
-    bool              timed;       /* has days and a time window */
+    bool              timed;       /* has days and a time, or a time window */
+    bool              once;        /* a one-shot: executes its macro at start_min. Otherwise a
+                                    * window: executes it at the open, reverts it at the close */
     int               start_min;   /* minutes past midnight */
     int               end_min;     /* exclusive; below start_min = runs past midnight */
     char              field[CFG_NAME_STR];     /* "producer.field": open only while it has
                                                 * current words; empty = no condition */
-    char              announce[CFG_NAME_STR];  /* message to play as the window opens */
-    int               link;        /* link= at the edges: 1 on, 0 off, -1 not set. At the
-                                    * close the link goes to link.start_on. */
-    int               id;          /* id=NN: started and stopped by hand; -1 = can't be */
-    config_override_t sets[CFG_MAX_SCHEDULE_SETS];
-    int               nsets;
+    int               macro;       /* index into config_t.macros; -1 = only announces */
+    char              announce[CFG_NAME_STR];  /* message to play at the one-shot or the open */
 } config_schedule_t;
 
 #define CFG_CALLSIGN_STR 16
@@ -348,9 +359,18 @@ typedef struct {
     int               nmessages;
     int               messages_cap;
 
+    config_macro_t    macros[CFG_MAX_MACROS];
+    int               nmacros;
+
     config_schedule_t schedule[CFG_MAX_SCHEDULE];
     int               nschedule;
 } config_t;
+
+/* Is there anything in this macro to revert? */
+bool config_macro_reverts(const config_macro_t *m);
+
+/* By id=NN, or NULL. */
+const config_macro_t *config_find_macro(const config_t *cfg, int id);
 
 void config_defaults(config_t *cfg);
 
@@ -362,7 +382,7 @@ void config_defaults(config_t *cfg);
  * but must not run with it. */
 int  config_load(config_t *cfg, const char *path);
 
-/* Drop every message that no [events] setting or schedule window names. Run after
+/* Drop every message that no [events] setting , macro or schedule entry names. Run after
  * message_validate(), so unused messages are still checked. */
 void config_prune_messages(config_t *cfg);
 

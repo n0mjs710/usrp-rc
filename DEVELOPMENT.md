@@ -145,24 +145,29 @@ The stateful pieces, and where their state lives:
 | Regen | `regen` buffer, position, deadline | Its own 20 ms row in `TIMERS` |
 | DTMF | Decoder debounce; entry digits, capture, mute | Received frames |
 | STE | Delay line, lead trim | Received frames |
-| Schedule | `schedule_active[]`; `cfg` rebuilt from `base` | Minute timer |
+| Macros | `macro_on[]`; `cfg` rebuilt from `base` | Commands, schedule |
+| Schedule | `window_open[]` | Minute timer |
 | Producer variables | None in memory: the files are the state. `s_ext_seen[]` only remembers each variable's last state, to log a change once | Each render |
-| Usage | Key-ups and seconds, local and link | Usage callback, save timer |
+| Usage | Key-ups and seconds, local and link | Usage callback, `stats=reset`, save timer |
 
-## Schedule
+## Macros and schedule
 
-`src/schedule.c` is a pure function of the config and a time: it holds no state, so
-windows have no start or end events to miss. `main.c` keeps the config as loaded in
-`app_t.base` and re-evaluates the schedule every minute into `app_t.cfg`, which every
-module points at. So anything read from the config at the time it's used follows the
-schedule. Anything cached at startup (sockets, the codec, the DTMF decoder, the STE
-buffer, the DTMF cover tone) must be listed in `not_schedulable()` in `src/config.c`.
+`src/schedule.c` holds no state: it says whether a window is open or a one-shot is due at
+a time, and builds the settings for a set of macros. `main.c` keeps the config as loaded
+in `app_t.base` and rebuilds `app_t.cfg`, which every module points at, whenever a macro
+executes or reverts. So anything read from the config at the time it's used follows the
+macros. Anything cached at startup (sockets, the codec, the DTMF decoder, the STE buffer,
+the DTMF cover tone) must be listed in `not_in_macro()` in `src/config.c`.
 
-A window can also depend on a producer field. `schedule_evaluate()` stays pure: the
-caller reads the fields first (`message_field_current()`) and passes the results in as
-`field_on[]`. `announce=` is the one start event. `schedule_update()` sees a window open
-by comparing against `schedule_active[]`, and plays the message through the DTMF reply
-path, `port_queue_reply()`. The windows open at startup announce after `port_start()`.
+`macro_execute()` and `macro_revert()` are the only ways in, for commands and for the
+schedule alike. Who executes a macro decides whether it's ever reverted, not the macro.
+
+`schedule_tick()` runs once a minute. Windows are state, compared against
+`window_open[]`, so one can't be missed. One-shots are events: they run only from the
+tick, never at startup, and one whose minute is missed is gone. A window can also depend
+on a producer field, read with `message_field_current()`. Announcements go through the
+DTMF reply path, `port_queue_reply()`. The windows open at startup announce after
+`port_start()`.
 
 ## External producers
 

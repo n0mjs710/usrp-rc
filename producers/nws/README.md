@@ -123,7 +123,7 @@ usrp-rc-nws --print --area 'AREA=KSZ013' --event 'Dense Fog Advisory=FOG'
 sudo systemctl enable --now usrp-rc-nws.timer
 ```
 
-### 4. Add the window and messages to usrp-rc
+### 4. Add the window, macro and message to usrp-rc
 
 ```ini
 [external]
@@ -132,8 +132,11 @@ nws = 300
 [messages]
 weather_alert = voice: ALERT _ {nws.alerts}
 
+[macros]
+alert_tail = tail_messages+=weather_alert tail_every=1 tail_min_interval=60
+
 [schedule]
-alert = {nws.alerts} announce=weather_alert tail_messages+=weather_alert tail_every=1 tail_min_interval=60
+alert = {nws.alerts} alert_tail announce=weather_alert
 ```
 
 - The window opens when the file has words, and closes when it is empty or stale.
@@ -144,8 +147,8 @@ alert = {nws.alerts} announce=weather_alert tail_messages+=weather_alert tail_ev
 - If the alerts change while the window is open, for example a warning after a watch,
   the next tail message says the new alerts. The window does not open again, thus
   `announce=` does not play again.
-- Put this window after the other windows in the file. The last window has priority for a
-  setting that two windows change.
+- Put this macro after the other macros in the file. The last macro has priority for a
+  setting that two macros change.
 
 Then examine the configuration and restart:
 
