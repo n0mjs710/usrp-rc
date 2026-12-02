@@ -82,7 +82,7 @@ static const test_case_t CASES[] = {
     {"voice variables",     BASE "[messages]\na = voice: F_THE F_TIME F_IS {time} {ampm} _ {greeting}\n", NULL},
     {"replacing a built-in reply", BASE "[messages]\nlink_on_reply = cw: LINK\n", NULL},
     {"silencing a reply",   BASE "[events]\nlink_off_message =\n", NULL},
-    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups_day} {keyups_week} {minutes_day} {minutes_week}\n", NULL},
+    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups} {keyups_local} {keyups_link} {minutes} {minutes_local} {minutes_link}\n", NULL},
     {"stats file setting",  BASE "[stats]\nfile = /tmp/x\n", NULL},
     {"stats file off",      BASE "[stats]\nfile =\n", NULL},
     {"variable in cw",      "callsign = W1XYZ\n" BASE "[messages]\na = cw: {time}\n", "only {call} works in cw"},
@@ -133,6 +133,7 @@ static const test_case_t CASES[] = {
     {"window id one digit",  BASE "[schedule]\nwx = id=7 timeout=0\n", "schedule.wx: id= needs two digits"},
     {"window that never opens", BASE "[schedule]\nwx = timeout=0\n", NULL},
     {"window link",          BASE "[link]\nremote_host = 127.0.0.1\n[schedule]\nnet = tue 19:00-20:00 link=off\n", NULL},
+    {"old usage variable",   BASE "[messages]\na = voice: {keyups_day}\n", "unknown placeholder '{keyups_day}'"},
     {"window link value",    BASE "[link]\nremote_host = 127.0.0.1\n[schedule]\nnet = tue 19:00-20:00 link=maybe\n",
                             "schedule.net: link= needs on or off"},
     {"link auto-off",        BASE "[link]\nauto_off_min = 120\nauto_off_mode = absolute\n", NULL},
@@ -546,9 +547,9 @@ int main(void)
         good = 1;
         for (size_t i = 0; i < sizeof(NUMS) / sizeof(NUMS[0]); i++) {
             struct tm when = {0};
-            message_stats_t st = {.keyups_week = NUMS[i].v};
+            message_stats_t st = {.keyups = NUMS[i].v};
             const char *clips[MESSAGE_VAR_MAX_CLIPS];
-            int n = message_var_clips(VOICE_VAR_KEYUPS_WEEK, &when, &st, clips);
+            int n = message_var_clips(VOICE_VAR_KEYUPS, &when, &st, clips);
             char got[96] = "";
             for (int c = 0; c < n; c++) {
                 strcat(got, c ? " " : "");

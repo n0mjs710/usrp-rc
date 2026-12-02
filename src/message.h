@@ -12,8 +12,8 @@
 
 /* Usage figures for the statistics variables. */
 typedef struct {
-    long keyups_day, keyups_week;
-    long minutes_day, minutes_week;
+    long keyups, keyups_local, keyups_link;
+    long minutes, minutes_local, minutes_link;
 } message_stats_t;
 
 /* Where those come from when a message plays; without this they read as zero. */

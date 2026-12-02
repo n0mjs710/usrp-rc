@@ -56,7 +56,8 @@ timeout_message = timeout_warn
 #
 # {call} works in voice and cw. Voice messages can also use these, each as its own
 # word, spoken as of when the message plays: {time}, {ampm}, {greeting}, {day}, {date},
-# {year}, {keyups_day}, {keyups_week}, {minutes_day}, {minutes_week}.
+# {year}, and usage since the last reset: {keyups}, {minutes}, {keyups_local},
+# {minutes_local}, {keyups_link}, {minutes_link}.
 # {msg:name} plays another message in its place; one level only.
 # {producer.field}, for example {wx.temp}, speaks words that a producer writes:
 # see [external] at the end.
@@ -202,7 +203,7 @@ default_cw    = cw: {call}/R
 # prefix takes the two digits after it, so no other code can start with theirs.
 #pad_test_prefix = 5      # pad test: prefix, then keys to read back. Empty = off.
 #time_code       = 39     # speak the time. Empty = off, likewise the codes below.
-#stats_code      = 38     # speak usage over the last 24 hours (events.stats_message)
+#stats_code      = 38     # speak usage since the last reset (events.stats_message)
 #echo_code       = 30     # record the next local transmission, up to 10 s, and play it back
 #link_on_code    = 72
 #link_off_code   = 73

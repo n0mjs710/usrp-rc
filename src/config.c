@@ -942,10 +942,12 @@ static voice_var_t voice_var(const char *tok)
     if (strcmp(tok, "{day}") == 0)      return VOICE_VAR_DAY;
     if (strcmp(tok, "{date}") == 0)     return VOICE_VAR_DATE;
     if (strcmp(tok, "{year}") == 0)     return VOICE_VAR_YEAR;
-    if (strcmp(tok, "{keyups_day}") == 0)   return VOICE_VAR_KEYUPS_DAY;
-    if (strcmp(tok, "{keyups_week}") == 0)  return VOICE_VAR_KEYUPS_WEEK;
-    if (strcmp(tok, "{minutes_day}") == 0)  return VOICE_VAR_MINUTES_DAY;
-    if (strcmp(tok, "{minutes_week}") == 0) return VOICE_VAR_MINUTES_WEEK;
+    if (strcmp(tok, "{keyups}") == 0)        return VOICE_VAR_KEYUPS;
+    if (strcmp(tok, "{keyups_local}") == 0)  return VOICE_VAR_KEYUPS_LOCAL;
+    if (strcmp(tok, "{keyups_link}") == 0)   return VOICE_VAR_KEYUPS_LINK;
+    if (strcmp(tok, "{minutes}") == 0)       return VOICE_VAR_MINUTES;
+    if (strcmp(tok, "{minutes_local}") == 0) return VOICE_VAR_MINUTES_LOCAL;
+    if (strcmp(tok, "{minutes_link}") == 0)  return VOICE_VAR_MINUTES_LINK;
     return VOICE_VAR_NONE;
 }
 
@@ -1277,7 +1279,7 @@ static void load_builtin_messages(config_t *cfg)
         {"link_none_reply", "NO LINK SERVICE"},
         {"repeater_up_reply", "REPEATER UP"},
         {"repeater_down_reply", "REPEATER DOWN"},
-        {"stats_readback", "{keyups_day} KEY UP _S _ {minutes_day} MINUTES"},
+        {"stats_readback", "{keyups} KEY UP _S _ {minutes} MINUTES"},
         {"echo_reply", "ECHO TEST READY"},
         {"echo_cancel_reply", "ECHO TEST CANCEL"},
     };

@@ -90,7 +90,7 @@ commands operate only if the operator sets `[dtmf] enabled = true`.
 | Code | Command | Reply |
 | --- | --- | --- |
 | `39` | Time | "Good morning, the time is seven thirty A M" |
-| `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic in the last 24 hours |
+| `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic since the last reset |
 | `30` | Echo test | "Echo test ready". Then your next transmission plays back. See [2.7](#27-echo-test). |
 | `72` | Link on | "Link on" |
 | `73` | Link off | "Link off" |
@@ -486,10 +486,12 @@ separate word in a `voice:` part.
 | `{day}` | The day of the week |
 | `{date}` | The month and day |
 | `{year}` | The year, as a whole number: "two thousand twenty six" |
-| `{keyups_day}` | Key-ups in the last 24 hours |
-| `{keyups_week}` | Key-ups in the last 7 days |
-| `{minutes_day}` | Minutes of traffic in the last 24 hours |
-| `{minutes_week}` | Minutes of traffic in the last 7 days |
+| `{keyups}` | Key-ups since the last reset, local and link |
+| `{keyups_local}` | Key-ups of local traffic |
+| `{keyups_link}` | Key-ups of link traffic |
+| `{minutes}` | Minutes of traffic since the last reset, local and link |
+| `{minutes_local}` | Minutes of local traffic |
+| `{minutes_link}` | Minutes of link traffic |
 
 - `{time}`, `{ampm}` and `{greeting}` use the female `F_` clips. The other variables use
   the standard voice.
@@ -573,7 +575,7 @@ At each start and at each `--check`, `usrp-rc` makes sure that each clip for eac
 exists. This includes the built-in replies.
 
 - For a variable, `usrp-rc` examines all values that the variable can speak. Thus,
-  `{keyups_day}` needs the clip `THOUSAND`, also at 12 key-ups.
+  `{keyups}` needs the clip `THOUSAND`, also at 12 key-ups.
 - A missing clip is an error. `usrp-rc` shows the clip name and does not start.
 - A message longer than 3 minutes is an error.
 - A clip longer than 3 minutes is not loaded. `usrp-rc` records this in the log. This is
@@ -758,7 +760,7 @@ To change the words of a reply, define a message with the built-in name:
 
 ```ini
 [messages]
-stats_readback = voice: {keyups_week} KEY UP _S _ {minutes_week} MINUTES
+stats_readback = voice: {keyups_local} KEY UP _S _ {minutes_local} MINUTES
 ```
 
 ### 6.5 Startup message
@@ -1447,25 +1449,31 @@ meaning to them.
 ### 10.1 Function
 
 `usrp-rc` counts key-ups and minutes of traffic. Local traffic and link traffic both
-count. The count covers a rolling period of 7 days. Kerchunks and time-outs do not count.
+count, separately and as a total. The count starts at the last reset. Kerchunks and
+time-outs do not count.
 
-The usage command (`38`) and the `{keyups_*}` and `{minutes_*}` variables speak these
-values.
+The usage command (`38`) and the `{keyups}` and `{minutes}` variables speak these values.
+See [5.5](#55-variables).
+
+If local and link traffic overlap, all of the time counts for the source that stops last.
+
+`usrp-rc` keeps no history. For usage by hour, day or month, use a producer. See
+[Appendix C](#appendix-c-producer-interface).
 
 ### 10.2 Statistics file
 
-The default file is `/var/local/usrp-rc/stats`. It contains one line for each hour with
-traffic:
+The default file is `/var/local/usrp-rc/stats`. It contains one line for each
+source:
 
 ```text
-# usrp-rc usage: hour-since-epoch keyups seconds
-498279 3 2.4
+# usrp-rc usage since the last reset: source keyups seconds
+local 42 1310.5
+link 17 655.0
 ```
 
 | Item | Behavior |
 | --- | --- |
-| Save | Each 15 minutes if the values changed, and at each normal stop. A power failure loses a maximum of 15 minutes. |
-| Size | A maximum of 7 days, 168 lines. The file does not grow past this size. |
+| Save | Each 15 minutes if the values changed and at each normal stop. A power failure loses a maximum of 15 minutes. |
 | Damage | `usrp-rc` keeps the lines that it can read. |
 | Write failure | The count continues until the next restart. The log shows a warning. |
 | Other location | Set `[stats] file`. An empty value keeps the values in memory only. |
@@ -1689,11 +1697,11 @@ weekend_time = voice: F_GOOD {greeting} _ F_THE F_TIME F_IS {time} {ampm}
 weekend_tail = weekends 08:00-20:00 tail_messages=weekend_time tail_every=5
 ```
 
-### 12.4 Speak the usage for 7 days with command `38`
+### 12.4 Speak the local usage only with command `38`
 
 ```ini
 [messages]
-stats_readback = voice: {keyups_week} KEY UP _S _ {minutes_week} MINUTES
+stats_readback = voice: {keyups_local} KEY UP _S _ {minutes_local} MINUTES
 ```
 
 ### 12.5 Disable tail messages at night

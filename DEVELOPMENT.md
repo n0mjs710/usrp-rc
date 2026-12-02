@@ -147,7 +147,7 @@ The stateful pieces, and where their state lives:
 | STE | Delay line, lead trim | Received frames |
 | Schedule | `schedule_active[]`; `cfg` rebuilt from `base` | Minute timer |
 | Producer variables | None in memory: the files are the state. `s_ext_seen[]` only remembers each variable's last state, to log a change once | Each render |
-| Usage | Hour buckets | Usage callback, save timer |
+| Usage | Key-ups and seconds, local and link | Usage callback, save timer |
 
 ## Schedule
 
@@ -193,10 +193,11 @@ dead or never installed just leaves its files stale.
 
 ## Usage statistics
 
-`src/stats.c` keeps a rolling week in hourly buckets, keyed by hours since the epoch so
-daylight saving can't disturb them. It's the only thing that writes to disk during
-normal running. It saves on a timer rather than per key-up to go easy on SD cards, and
-uses a temp file and rename so a power failure can't corrupt it.
+`src/stats.c` keeps key-ups and seconds since the last reset, for local and for link
+traffic. Anything with history belongs to a producer or the log. It's the only thing
+that writes to disk during normal running. It saves on a timer rather than per key-up to
+go easy on SD cards, plus once at a reset so a power failure can't bring the old figures
+back, and uses a temp file and rename so a power failure can't corrupt it.
 
 ## Target platform
 

@@ -874,20 +874,22 @@ static void handle_link(app_t *a)
 
 /* ── usage ─────────────────────────────────────────────────────────────── */
 
-static void on_port_activity(void *arg, double seconds)
+static void on_port_activity(void *arg, bool link, double seconds)
 {
     app_t *a = arg;
-    stats_record(a->stats, time(NULL), seconds);
+    stats_record(a->stats, link, seconds);
 }
 
 static void stats_for_messages(void *arg, message_stats_t *out)
 {
     app_t *a = arg;
-    time_t now = time(NULL);
-    out->keyups_day   = stats_keyups(a->stats, now, 24);
-    out->keyups_week  = stats_keyups(a->stats, now, 168);
-    out->minutes_day  = stats_minutes(a->stats, now, 24);
-    out->minutes_week = stats_minutes(a->stats, now, 168);
+    double local = stats_seconds(a->stats, false), link = stats_seconds(a->stats, true);
+    out->keyups_local  = stats_keyups(a->stats, false);
+    out->keyups_link   = stats_keyups(a->stats, true);
+    out->keyups        = out->keyups_local + out->keyups_link;
+    out->minutes_local = (long)(local / 60.0 + 0.5);
+    out->minutes_link  = (long)(link / 60.0 + 0.5);
+    out->minutes       = (long)((local + link) / 60.0 + 0.5);
 }
 
 /* ── schedule ──────────────────────────────────────────────────────────── */
@@ -1091,7 +1093,7 @@ int main(int argc, char *argv[])
     }
     port_set_ptt_callback(a->port, on_port_ptt, a);
 
-    if (stats_create(&a->stats, a->cfg.stats.file, time(NULL)) != 0) {
+    if (stats_create(&a->stats, a->cfg.stats.file) != 0) {
         LOGE("usrp-rc: failed to init usage statistics\n");
         return 1;
     }

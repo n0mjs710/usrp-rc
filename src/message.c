@@ -59,7 +59,7 @@ static int small_number(int v, const char **out)
     return n;
 }
 
-/* Clamped at 99,999, which a week of key-ups or minutes isn't going to reach. */
+/* Clamped at 99,999: usage that is never reset stays there. */
 static int number_clips(long v, const char **out)
 {
     if (v < 0)
@@ -123,17 +123,23 @@ int message_var_clips(voice_var_t var, const struct tm *when, const message_stat
     case VOICE_VAR_YEAR:
         n = number_clips(when->tm_year + 1900L, out);
         break;
-    case VOICE_VAR_KEYUPS_DAY:
-        n = number_clips(stats->keyups_day, out);
+    case VOICE_VAR_KEYUPS:
+        n = number_clips(stats->keyups, out);
         break;
-    case VOICE_VAR_KEYUPS_WEEK:
-        n = number_clips(stats->keyups_week, out);
+    case VOICE_VAR_KEYUPS_LOCAL:
+        n = number_clips(stats->keyups_local, out);
         break;
-    case VOICE_VAR_MINUTES_DAY:
-        n = number_clips(stats->minutes_day, out);
+    case VOICE_VAR_KEYUPS_LINK:
+        n = number_clips(stats->keyups_link, out);
         break;
-    case VOICE_VAR_MINUTES_WEEK:
-        n = number_clips(stats->minutes_week, out);
+    case VOICE_VAR_MINUTES:
+        n = number_clips(stats->minutes, out);
+        break;
+    case VOICE_VAR_MINUTES_LOCAL:
+        n = number_clips(stats->minutes_local, out);
+        break;
+    case VOICE_VAR_MINUTES_LINK:
+        n = number_clips(stats->minutes_link, out);
         break;
     case VOICE_VAR_EXTERNAL:   /* read from its file when it plays: see ext_read() */
     case VOICE_VAR_MESSAGE:    /* the message it names: see render_into() */
@@ -151,7 +157,7 @@ static int validate_var(const config_message_t *m, voice_var_t var, vocab_cache_
     for (int i = 0; i < 1100; i++) {
         struct tm when = {.tm_hour = i % 24, .tm_min = i % 60, .tm_wday = i % 7,
                           .tm_mon = i % 12, .tm_mday = i % 31 + 1, .tm_year = i - 1900};
-        message_stats_t stats = {i, i, i, i};
+        message_stats_t stats = {i, i, i, i, i, i};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
         int n = message_var_clips(var, &when, &stats, clips);
         for (int c = 0; c < n; c++) {

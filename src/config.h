@@ -37,10 +37,12 @@ typedef enum {
     VOICE_VAR_DAY,        /* {day}: day of the week */
     VOICE_VAR_DATE,       /* {date}: month and day */
     VOICE_VAR_YEAR,       /* {year}: as a whole number, "two thousand twenty six" */
-    VOICE_VAR_KEYUPS_DAY,    /* {keyups_day}: key-ups in the last 24 hours */
-    VOICE_VAR_KEYUPS_WEEK,   /* {keyups_week}: ... in the last 7 days */
-    VOICE_VAR_MINUTES_DAY,   /* {minutes_day}: minutes of traffic in the last 24 hours */
-    VOICE_VAR_MINUTES_WEEK,  /* {minutes_week}: ... in the last 7 days */
+    VOICE_VAR_KEYUPS,        /* {keyups}: key-ups since the last reset, local and link */
+    VOICE_VAR_KEYUPS_LOCAL,  /* {keyups_local} */
+    VOICE_VAR_KEYUPS_LINK,   /* {keyups_link} */
+    VOICE_VAR_MINUTES,       /* {minutes}: minutes of traffic, likewise */
+    VOICE_VAR_MINUTES_LOCAL, /* {minutes_local} */
+    VOICE_VAR_MINUTES_LINK,  /* {minutes_link} */
     VOICE_VAR_EXTERNAL,   /* {producer.field}: a file an external producer writes;
                            * the word's clip holds "producer.field" */
     VOICE_VAR_MESSAGE,    /* {msg:name}: another message, played in its place;

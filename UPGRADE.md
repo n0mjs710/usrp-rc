@@ -6,9 +6,30 @@ each out-of-date setting by line number.
 
 ## Unreleased
 
-These changes apply when you update from 1.2. No configuration change is necessary.
+These changes apply when you update from 1.2.
+
+### Necessary changes
+
+1. Usage statistics now count from the last reset. The rolling periods and their
+   variables are removed. `--check` shows each old variable as an unknown placeholder.
+   Replace them in `[messages]`:
+
+   | Remove | Use |
+   | --- | --- |
+   | `{keyups_day}`, `{keyups_week}` | `{keyups}` |
+   | `{minutes_day}`, `{minutes_week}` | `{minutes}` |
+
+The count starts at zero after the update. The old statistics are not kept.
+
+### New functions
+
+| Function | Setting | MANUAL.md |
+| --- | --- | --- |
+| Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 5.5 |
 
 ### Changes in operation
+
+- The usage command (`38`) says the usage since the last reset.
 
 - The link receives PCM and Opus, with any Opus frame size, whatever `codec` is set to.
 - With `codec = opus`, the key and unkey packets are Opus too. A 1.2 receiver with

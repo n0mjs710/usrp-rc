@@ -907,13 +907,14 @@ static bool scenario_empty_mandatory_uses_impolite(config_t *base, vocab_cache_t
 }
 
 static double g_activity_seconds;
-static int    g_activity_count;
+static int    g_activity_count, g_activity_link;
 
-static void on_activity(void *arg, double seconds)
+static void on_activity(void *arg, bool link, double seconds)
 {
     (void)arg;
     g_activity_seconds += seconds;
     g_activity_count++;
+    g_activity_link += link;
 }
 
 static bool scenario_usage_counting(config_t *base, vocab_cache_t *vocab)
@@ -926,12 +927,14 @@ static bool scenario_usage_counting(config_t *base, vocab_cache_t *vocab)
     port_set_activity_callback(p, on_activity, NULL);
     g_activity_seconds = 0.0;
     g_activity_count = 0;
+    g_activity_link = 0;
 
     key_local(p, true);
     wait_ms(p, 1000);
     key_local(p, false);
     wait_until_idle(p, 3000);
     CHECK(g_activity_count == 1, "a transmission counts once (%d)", g_activity_count);
+    CHECK(g_activity_link == 0, "local traffic isn't counted as link (%d)", g_activity_link);
     CHECK(g_activity_seconds > 0.9 && g_activity_seconds < 1.1, "for its length (%.2f s)", g_activity_seconds);
 
     key_local(p, true);
@@ -949,7 +952,8 @@ static bool scenario_usage_counting(config_t *base, vocab_cache_t *vocab)
     port_on_link_keyup(p, true, g_now);
     wait_ms(p, 500);
     port_on_link_keyup(p, false, g_now);
-    CHECK(g_activity_count == 2, "link traffic counts too (%d)", g_activity_count);
+    CHECK(g_activity_count == 2 && g_activity_link == 1, "link traffic counts as link (%d, %d)",
+          g_activity_count, g_activity_link);
 
     port_destroy(p);
     printf(ok ? "[12] PASS\n" : "[12] FAIL\n");

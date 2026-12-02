@@ -104,7 +104,7 @@ struct port {
     /* The echo test is waiting for a local keyup to record, until the tail ends. */
     bool         echo_armed;
 
-    void (*activity_cb)(void *arg, double seconds);
+    void (*activity_cb)(void *arg, bool link, double seconds);
     void  *activity_arg;
 
     void (*set_ptt_cb)(void *arg, bool active, const char *reason);
@@ -725,7 +725,7 @@ static void cor_idle_edge(port_t *p, port_source_t source, uint64_t now)
             port_transition(p, rest_state(p), now);
         } else {
             if (p->activity_cb)
-                p->activity_cb(p->activity_arg, duration_s);
+                p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
             port_transition(p, PORT_TAIL, now);
             if (mix_playing(p))
                 ;   /* the CT follows the ID */
@@ -1067,7 +1067,8 @@ int port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab)
     return 0;
 }
 
-void port_set_activity_callback(port_t *p, void (*cb)(void *arg, double seconds), void *arg)
+void port_set_activity_callback(port_t *p, void (*cb)(void *arg, bool link, double seconds),
+                                void *arg)
 {
     p->activity_cb  = cb;
     p->activity_arg = arg;
