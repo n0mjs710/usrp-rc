@@ -369,16 +369,26 @@ static const config_elem_t *element(const char *message, int i)
     return m && i < m->nelements ? &m->elements[i] : NULL;
 }
 
-/* What each window does to the settings: macros are on while a window of theirs is open. */
+/* The settings with the open windows' macros executed in file order. */
 static void evaluate(const struct tm *t, const bool *field_on, config_t *run, bool open[CFG_MAX_SCHEDULE])
 {
-    bool on[CFG_MAX_MACROS] = {0};
+    *run = s_cfg;
     for (int i = 0; i < s_cfg.nschedule; i++) {
         open[i] = schedule_window_open(&s_cfg.schedule[i], t, field_on && field_on[i]);
         if (open[i] && s_cfg.schedule[i].macro >= 0)
-            on[s_cfg.schedule[i].macro] = true;
+            config_execute_macro(run, &s_cfg.macros[s_cfg.schedule[i].macro]);
     }
-    macros_apply(&s_cfg, on, run);
+}
+
+static const char *list(char (*names)[CFG_NAME_STR], int n)
+{
+    static char out[256];
+    out[0] = 0;
+    for (int i = 0; i < n; i++) {
+        strcat(out, i ? "," : "");
+        strcat(out, names[i]);
+    }
+    return out;
 }
 
 int main(void)
@@ -754,6 +764,62 @@ int main(void)
         check("settings and link= revert, stats=reset doesn't", config_macro_reverts(&s_cfg.macros[0])
               && config_macro_reverts(&s_cfg.macros[1]) && !config_macro_reverts(&s_cfg.macros[2]));
         check("a macro is found by id", config_find_macro(&s_cfg, 2) == &s_cfg.macros[1] && !config_find_macro(&s_cfg, 9));
+    }
+
+    /* Execute writes, revert writes the file's values back, the last write wins. */
+    {
+        static config_t run;
+        #define M "[messages]\na = cw: A\nb = cw: B\nc = cw: C\n"
+        #define EXEC(i) config_execute_macro(&run, &s_cfg.macros[i])
+        #define REVERT(i) config_revert_macro(&run, &s_cfg, &s_cfg.macros[i])
+        #define TAILS(want) (strcmp(list(run.events.tail_messages, run.events.n_tail_messages), want) == 0)
+        #define IDS(want) (strcmp(list(run.events.mandatory_ids, run.events.n_mandatory_ids), want) == 0)
+
+        load_text(BASE "[macros]\nx = timeout=300 hang=1\ny = timeout=600\n");
+        run = s_cfg;
+        EXEC(0); EXEC(1);
+        check("the last write wins", run.timers.timeout == 600.0 && run.timers.hang == 1.0);
+        REVERT(0);
+        check("a revert writes the file's values, whatever else has written them",
+              run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang);
+        REVERT(0); REVERT(1);
+        check("reverting what is already there changes nothing", run.timers.timeout == 180.0);
+
+        load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=a,b\ny = tail_messages+=c\nz = tail_messages-=a\ns = tail_messages=c\n");
+        run = s_cfg;
+        EXEC(0); EXEC(1); REVERT(0);
+        check("+= reverts its own names, but not one the file lists", TAILS("a,c"));
+        REVERT(1);
+        check("... and the list is the file's again", TAILS("a"));
+        EXEC(2);
+        check("-= takes a name out", TAILS(""));
+        REVERT(2);
+        check("... and reverting puts it back", TAILS("a"));
+        EXEC(3); REVERT(3);
+        check("= reverts to the file's list", TAILS("a"));
+        REVERT(2); REVERT(1);
+        check("reverting a macro that never executed changes nothing", TAILS("a"));
+
+        load_text(BASE M "[macros]\nz = tail_messages-=a\n");
+        run = s_cfg;
+        EXEC(0); REVERT(0);
+        check("-= of a name the file doesn't list never adds it", TAILS(""));
+
+        load_text(BASE M "[events]\nmandatory_ids = a\n[macros]\nx = mandatory_ids+=b\ny = mandatory_ids-=a\n");
+        run = s_cfg;
+        EXEC(0); EXEC(1); REVERT(0);
+        check("reverting can't remove the last mandatory ID", IDS("a"));
+        REVERT(1);
+        check("... and still ends at the file's list", IDS("a"));
+        load_text(BASE M "[macros]\nx = mandatory_ids+=b\n");
+        run = s_cfg;
+        EXEC(0); REVERT(0);
+        check("a list the file leaves empty goes back to empty", run.events.n_mandatory_ids == s_cfg.events.n_mandatory_ids);
+        #undef M
+        #undef EXEC
+        #undef REVERT
+        #undef TAILS
+        #undef IDS
     }
 
     /* Rules against a real calendar. timegm and gmtime_r supply the dates, so this

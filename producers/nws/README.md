@@ -147,8 +147,8 @@ alert = {nws.alerts} alert_tail announce=weather_alert
 - If the alerts change while the window is open, for example a warning after a watch,
   the next tail message says the new alerts. The window does not open again, thus
   `announce=` does not play again.
-- Put this macro after the other macros in the file. The last macro has priority for a
-  setting that two macros change.
+- Do not use another window that changes `tail_every` or `tail_min_interval` at the same
+  time. When one window closes, these settings go to their values in the configuration file.
 
 Then examine the configuration and restart:
 

@@ -65,7 +65,8 @@ used. Speech and sound effects are WAV clips and text definitions.
 | Tail | The period from the end of a transmission to the end of the hang |
 | Message | A named sequence of voice, CW and tone audio |
 | Event | A setting that names the message for one occasion |
-| Macro | A named set of changes. See [section 7](#7-macros-and-schedule). |
+| Configuration file | The file that `usrp-rc` reads at startup, and that a macro does not change |
+| Macro | A named set of changes to the operation of the repeater. See [section 7](#7-macros-and-schedule). |
 | Window | A schedule entry with a start and an end. It executes a macro, then reverts it. |
 | One-shot | A schedule entry with one time. It executes a macro one time. |
 | Producer | A separate program, a third-party extension, that writes words for messages, for example a weather report. See [Appendix C](#appendix-c-producer-interface). |
@@ -801,38 +802,76 @@ at the end of a hang if 5 minutes have passed since the last tail message starte
 
 ### 7.1 Function
 
-A macro is a named set of changes. The schedule tells `usrp-rc` when to execute macros.
+A macro is a named set of changes. It changes the operation of the repeater until a
+later change or a restart. A macro does not change the configuration file.
 
-| Term | Meaning |
-| --- | --- |
-| Macro | A line in `[macros]`. It has settings, actions, or both. |
-| Schedule entry | A line in `[schedule]`. It is a window or a one-shot. |
-| Window | A schedule entry with a start and an end. It executes its macro when it opens, and reverts the macro when it closes. |
-| One-shot | A schedule entry with one time. It executes its macro one time. It does not revert the macro. |
-| Execute | Do all of the changes in the macro |
-| Revert | Undo the settings and `link=` of the macro |
+A macro executes from the schedule or from a control operator command. There are two
+types of schedule entry:
 
-A control operator can also execute and revert a macro by command. See
-[7.5](#75-execute-and-revert-by-command).
+| Type | Function | Use it for |
+| --- | --- | --- |
+| One-shot | Executes a macro one time | A change with no end, or a change that must not go back to the configuration file |
+| Window | Executes a macro when it opens, and reverts the macro when it closes | A change with a start and an end, or a producer field |
+
+To revert a macro is to put the items that it changed back to their values in the
+configuration file.
+
+The last change has priority. `usrp-rc` does not keep a record of earlier changes.
+
+#### Select the type of entry
+
+- If nothing else changes the same items during the window, use a window. One line does
+  the change and the revert.
+- If other macros change the same items in that time, use two one-shots and two macros.
+  The first macro makes the change. The second macro sets the values that you want after
+  it.
+- For a producer field, use a window.
+
+One net, as a window:
 
 ```ini
-[messages]
-net_tonight = voice: NET TONIGHT AT SEVEN THIRTY
-net_ct      = cw: N
-
 [macros]
-net_reminder = tail_messages=net_tonight tail_every=5
-net_running  = id=07 link=off timeout=600 hang=1 ct_link_on_message=net_ct
-stats_zero   = id=08 stats=reset
+net = link=off timeout=600
 
 [schedule]
-reminder    = wed 07:00-19:25 net_reminder
-net         = wed 19:30-20:30 net_running
-stats_reset = once daily 00:00 stats_zero
+net = tue 19:30-20:30 net
 ```
 
-Many schedule entries can use the same macro. A macro with an `id=` does not need a
-schedule entry.
+The same net, as two one-shots. In this example, the configuration file has
+`start_on = true` and `timeout = 180`:
+
+```ini
+[macros]
+net_on  = link=off timeout=600
+net_off = link=on timeout=180
+
+[schedule]
+net_start = once tue 19:30 net_on
+net_end   = once tue 20:30 net_off
+```
+
+#### Windows that overlap
+
+Do not let two windows that change the same item overlap. `usrp-rc` permits it, but the
+result can be different from what you expect.
+
+With one-shots, only macros change an item. To find its value, find the last macro that
+changed it. With windows, the configuration file also changes it: each close acts as a
+one-shot that sets the values in the configuration file. The close does not go back to the
+value before the window opened, and it does not examine other open windows.
+
+In this example, the configuration file has `timeout = 180`. Window A has `timeout=300`
+and window B has `timeout=600`:
+
+| Time | Cause | `timeout` |
+| --- | --- | --- |
+| 19:00 | Window A opens | 300 |
+| 19:30 | Window B opens | 600 |
+| 20:00 | Window A closes | 180, from the configuration file. Window B is open, but its value does not apply. |
+| 21:00 | Window B closes | 180, no change |
+
+Windows that change different items can overlap. Windows that use `+=` and `-=` with
+different names can also overlap. See [7.4](#74-list-operators).
 
 ### 7.2 Macros
 
@@ -842,34 +881,29 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 
 | Part | Execute | Revert |
 | --- | --- | --- |
-| `setting=value` | The value applies. See [7.3](#73-settings). | The value from the file applies again. |
-| `link=on` | The link turns on. | The link turns off. |
-| `link=off` | The link turns off. | The link turns on. |
-| `stats=reset` | The usage count goes to zero. See [10.2](#102-reset). | Nothing |
-| `announce=message` | The message plays, only if a command executes the macro. | Nothing |
+| `setting=value` | Sets the value. See [7.3](#73-settings). | Sets the value in the configuration file |
+| `list=a,b` | Sets the list. See [7.4](#74-list-operators). | Sets the list in the configuration file |
+| `list+=a` | Adds `a` | Removes `a`, if the list in the configuration file does not contain it |
+| `list-=a` | Removes `a` | Adds `a`, if the list in the configuration file contains it |
+| `link=on`, `link=off` | Turns the link on or off | Sets the link to `link.start_on` |
+| `stats=reset` | Sets the usage count to zero. See [10.2](#102-reset). | Nothing |
+| `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
 
+- A change to a value that already applies does nothing.
 - The sequence of the parts has no effect. The announcement plays before the reset. Thus
   it can speak the usage before the reset.
-- An execution does all of the parts each time, also if the macro is executed already.
-- A revert of a macro that is not executed does nothing. The log shows `already reverted`.
-- If more than one executed macro changes a setting, the last line in `[macros]` has
-  priority.
-- A macro that only a one-shot executes stays executed until a command reverts it, a
-  window with the same macro closes, or `usrp-rc` restarts.
+- The sequence of the lines in `[macros]` has no effect.
 - If nothing can execute a macro, `--check` shows a warning.
 
 #### Link on and off
 
-- Between the execution and the revert, `72` and `73` operate as usual.
-- A revert puts the link in the opposite state, whatever its state was before. If the
-  link is already in that state, nothing happens. Thus `link=off` reverts to on, also if
-  the link was off before the macro executed.
-- To control both times independently, use two macros, one with `link=off` and one with
-  `link=on`. Execute them with one-shots or by command.
+- `72`, `73` and auto-off operate as usual at all times. The last change has priority.
+- A revert sets the link to `link.start_on`. If the link is already in that state, nothing
+  happens.
 - When a macro turns the link on, the auto-off timer starts again. See
   [8.1](#81-link-state).
-- The log shows `link: turned OFF by macro 'net_running'`.
+- The log shows `link: turned OFF by macro 'net'`.
 
 ### 7.3 Settings
 
@@ -907,10 +941,8 @@ These operators apply to `initial_ids`, `mandatory_ids` and `tail_messages`:
 | `tail_messages+=a` | Adds the name to the list, if the list does not contain it |
 | `tail_messages-=a` | Removes the name from the list, if the list contains it |
 
-The executed macros apply in file sequence. They start from the list in `[events]`.
-
-Use `+=` and `-=` for macros that can be executed at the same time. Then the macros do not
-cancel each other:
+`+=` and `-=` change only the names that they give, when they execute and when they
+revert. Use them for windows that overlap. Then the windows do not cancel each other:
 
 ```ini
 [messages]
@@ -939,33 +971,15 @@ voice_id = weekends 00:00-23:59 voice_id
 On the 2nd Wednesday, the tail messages rotate through both messages. On other Wednesdays,
 only `net_tonight` plays.
 
+A name that a revert adds goes to the end of the list.
+
 #### Rules for mandatory IDs
 
 - `-=` does not remove the last mandatory ID. One ID stays in the list. `--check` shows a
-  warning.
+  warning. If a revert removes the last ID, the list in the configuration file applies.
 - `mandatory_ids=` with an empty value leaves only the [ID protection](#id-protection).
   `--check` shows a warning.
 - A macro can change `impolite_id`. A macro cannot set `impolite_id` to empty.
-
-#### Line sequence with `=`
-
-When two macros that change the same setting are executed, the last line in `[macros]`
-has priority. The sequence of the lines in `[schedule]` has no effect. Put the most
-specific macro last:
-
-```ini
-[messages]
-meeting_ct = cw: M
-weekly_ct  = cw: W
-
-[macros]
-weekly_tone  = ct_link_on_message=weekly_ct
-meeting_tone = ct_link_on_message=meeting_ct
-
-[schedule]
-weekly  = wed 19:00-21:00 weekly_tone
-meeting = 2nd-wed 19:00-21:00 meeting_tone
-```
 
 ### 7.5 Execute and revert by command
 
@@ -993,12 +1007,9 @@ stats_zero = id=08 stats=reset
 | `123` `19` `07` `0` | `wx_net` reverts. |
 | `123` `19` `08` | `stats_zero` executes. |
 
-The last event has priority. Windows and commands can use the same macro:
-
-- A command executes the macro before the window opens. When the window opens, the macro
-  executes again. When the window closes, the macro reverts.
-- A command reverts the macro while the window is open. When the window closes, nothing
-  happens.
+A window and a command can use the same macro. For example, a control operator enters `0`
+to end a net early. When the window closes, the values are already those in the
+configuration file. Thus nothing changes.
 
 The log shows `macro: 'wx_net' EXECUTED by command`.
 
@@ -1021,8 +1032,6 @@ An entry has a macro, an `announce=`, or both. It has no more than one macro.
 | Midnight | If the end time is before the start time, the window continues past midnight. The window belongs to its start day: `fri 22:00-02:00` is open at 01:00 on Saturday. |
 | `{producer.field}` | Windows only. See [7.9](#79-producer-windows). |
 | `announce=message` | The message plays when the window opens or when the one-shot is due. See [7.8](#78-announcements). |
-
-If two open windows use the same macro, the macro reverts when the last of them closes.
 
 ### 7.7 Days
 
@@ -1089,17 +1098,16 @@ nws   = daily 07:00-22:00 {nws.alert} alert_tail announce=wx_alert
 ### 7.10 Timing
 
 - Windows open and close, and one-shots are due, at the start of each minute.
-- In the same minute, windows close first. Then one-shots execute. Then windows open.
+- In the same minute, windows close first. Then the other entries execute in the sequence
+  of the lines in `[schedule]`.
 - The schedule uses the system clock and time zone. Keep the clock and time zone of the
   computer correct.
 - If `usrp-rc` does not operate at the time of a one-shot, the one-shot does not execute
   until its next time.
 
-The schedule and the macros store no data. After a restart:
-
-- An open window executes its macro and plays its announcement again. `stats=reset` does
-  not occur.
-- A macro that a command or a one-shot executed is not executed.
+After a restart, the configuration file applies. Then each open window executes its macro
+and plays its announcement again, without `stats=reset`. One-shots and commands do not
+execute again.
 
 ### 7.11 Limits
 
@@ -1131,7 +1139,7 @@ For a one-shot, the first line is `schedule: 'stats_reset' due`.
 ### 7.13 Functions not available
 
 - A macro cannot change `[link]` settings. To turn the link on or off, use `link=`.
-- A one-shot cannot revert a macro.
+- A one-shot cannot revert a macro. Use a second macro that sets the values.
 - "Last Friday" and one-time dates are not available.
 
 ---

@@ -267,7 +267,7 @@ typedef struct {
 #define CFG_MAX_MACRO_SETS    16
 #define CFG_MAX_DAY_RULES     8
 
-/* One setting changed while a macro is on. Offsets are into
+/* One setting changed by a macro. Offsets are into
  * config_t. A list keeps its text, for += and -=; anything else holds the value
  * already parsed, ready to copy in. */
 typedef enum { OVERRIDE_SET, OVERRIDE_ADD, OVERRIDE_REMOVE } override_op_t;
@@ -281,12 +281,13 @@ typedef struct {
     char   value[CFG_STR];
 } config_override_t;
 
-/* [macros]: a named set of changes. Executing it does all of them, reverting it undoes
- * the settings and link=; whoever executes it decides whether it is ever reverted. */
+/* [macros]: a named set of changes to the running settings. Executing it writes them all;
+ * reverting it writes the config file's values back for what it names. Nothing keeps
+ * track of either: the last write wins. */
 typedef struct {
     char              name[CFG_NAME_STR];
     int               id;          /* id=NN: a control operator can execute it; -1 = can't */
-    int               link;        /* link=: 1 on, 0 off, -1 not set. Reverts to the opposite */
+    int               link;        /* link=: 1 on, 0 off, -1 not set. Reverts to link.start_on */
     bool              stats_reset; /* stats=reset */
     char              announce[CFG_NAME_STR];  /* played when executed by command only */
     config_override_t sets[CFG_MAX_MACRO_SETS];
@@ -366,6 +367,10 @@ typedef struct {
     int               nschedule;
 } config_t;
 
+/* A macro's settings, written to cfg or put back to what the file (base) has. */
+void config_execute_macro(config_t *cfg, const config_macro_t *m);
+void config_revert_macro(config_t *cfg, const config_t *base, const config_macro_t *m);
+
 /* Is there anything in this macro to revert? */
 bool config_macro_reverts(const config_macro_t *m);
 
@@ -382,7 +387,7 @@ void config_defaults(config_t *cfg);
  * but must not run with it. */
 int  config_load(config_t *cfg, const char *path);
 
-/* Drop every message that no [events] setting , macro or schedule entry names. Run after
+/* Drop every message that no [events] setting, macro or schedule entry names. Run after
  * message_validate(), so unused messages are still checked. */
 void config_prune_messages(config_t *cfg);
 

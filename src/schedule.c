@@ -76,11 +76,3 @@ bool schedule_once_due(const config_schedule_t *e, const struct tm *when)
     day_t today = {when->tm_year + 1900, when->tm_mon, when->tm_mday, when->tm_wday};
     return e->once && when->tm_hour * 60 + when->tm_min == e->start_min && day_matches(e, today);
 }
-
-void macros_apply(const config_t *base, const bool on[CFG_MAX_MACROS], config_t *out)
-{
-    *out = *base;
-    for (int i = 0; i < base->nmacros; i++)
-        for (int j = 0; on[i] && j < base->macros[i].nsets; j++)
-            config_apply_override(out, &base->macros[i].sets[j]);
-}

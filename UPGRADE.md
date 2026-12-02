@@ -51,8 +51,9 @@ These changes apply when you update from 1.2.
    tue_net = tue 19:30-20:30 local_net announce=net_on
    ```
 
-   Keep the macros in the sequence of the old lines. When macros change the same setting,
-   the last line in `[macros]` has priority.
+   Examine windows that overlap and change the same setting. The close of each window now
+   sets the value in the configuration file, also if another window is open. See
+   MANUAL.md 7.1.
 
 3. To reset the usage count each day, add this. Without a reset, the count is never reset.
 
@@ -77,8 +78,8 @@ These changes apply when you update from 1.2.
 ### Changes in operation
 
 - The usage command (`38`) says the usage since the last reset.
-- When a window closes, `link=off` reverts to on and `link=on` reverts to off. Before, the
-  link went to `link.start_on`.
+- The last change has priority. Before, the last line of the open windows in `[schedule]`
+  had priority.
 - The opening of a window executes its macro, also if a command executed it before.
 - A macro with no settings and no `link=` executes with prefix + `19` + id, without `1`
   or `0`.

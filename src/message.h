@@ -58,5 +58,5 @@ int message_var_clips(voice_var_t var, const struct tm *when, const message_stat
 int message_validate(const config_t *cfg, vocab_cache_t *vocab);
 
 /* The length limit again, for each macro that changes audio settings,
- * as its messages would sound while it's open. Returns how many are over. */
+ * as its messages would sound once it executes. Returns how many are over. */
 int message_check_macros(const config_t *cfg, vocab_cache_t *vocab);

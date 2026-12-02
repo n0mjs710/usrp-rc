@@ -1655,6 +1655,55 @@ void config_apply_override(config_t *cfg, const config_override_t *o)
     }
 }
 
+/* A list goes back name by name after += and -=, so macros that change different names
+ * don't disturb each other, and a name the file lists (or doesn't) ends up as it was. */
+static void revert_override(config_t *cfg, const config_t *base, const config_override_t *o)
+{
+    char *dst = (char *)cfg + o->offset;
+    const char *src = (const char *)base + o->offset;
+    if (!o->count_offset) {
+        memcpy(dst, src, o->size);
+        return;
+    }
+
+    char (*names)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])dst;
+    char (*was)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])(uintptr_t)src;
+    int *count = (int *)((char *)cfg + o->count_offset);
+    int nwas = *(const int *)((const char *)base + o->count_offset);
+    int max = (int)(o->size / CFG_NAME_STR);
+
+    char copy[sizeof(o->value)];
+    strcpy(copy, o->value);
+    char *save = NULL;
+    for (char *n = strtok_r(copy, ",", &save); n && o->op != OVERRIDE_SET; n = strtok_r(NULL, ",", &save)) {
+        int at = name_position(names, *count, n);
+        if (name_position(was, nwas, n) >= 0) {
+            if (at < 0 && *count < max)
+                snprintf(names[(*count)++], CFG_NAME_STR, "%s", n);
+        } else if (at >= 0) {
+            memmove(names[at], names[at + 1], (size_t)(*count - at - 1) * CFG_NAME_STR);
+            (*count)--;
+        }
+    }
+    /* The last mandatory ID never goes: an empty list is the file's again. */
+    if (o->op == OVERRIDE_SET || (*count == 0 && dst == (char *)cfg->events.mandatory_ids)) {
+        memcpy(dst, src, o->size);
+        *count = nwas;
+    }
+}
+
+void config_execute_macro(config_t *cfg, const config_macro_t *m)
+{
+    for (int i = 0; i < m->nsets; i++)
+        config_apply_override(cfg, &m->sets[i]);
+}
+
+void config_revert_macro(config_t *cfg, const config_t *base, const config_macro_t *m)
+{
+    for (int i = 0; i < m->nsets; i++)
+        revert_override(cfg, base, &m->sets[i]);
+}
+
 bool config_macro_reverts(const config_macro_t *m)
 {
     return m->nsets > 0 || m->link >= 0;
@@ -1963,7 +2012,7 @@ static int count_names(const char *value)
     return count;
 }
 
-/* Which macros are on together depends on the clock and the operator, so these are warnings about what could
+/* Which macros act together depends on the clock and the operator, so these are warnings about what could
  * happen. At run time, a list simply stops growing at its limit, and the last
  * mandatory ID stays. */
 static void check_macro_lists(const config_t *cfg)
@@ -2013,7 +2062,7 @@ static void check_macro_lists(const config_t *cfg)
 }
 
 /* Where the settings being checked come from: NULL for the file as written, or a
- * macro, whose settings are checked as they'd be while it's executed. */
+ * macro, whose settings are checked as they'd be after it executes. */
 static const char *s_where;
 
 #define USER(key, kind, n, type, name) {#key, offsetof(config_dtmf_t, key), NULL, kind, n, type, name}

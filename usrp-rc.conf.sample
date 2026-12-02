@@ -90,16 +90,16 @@ default_cw    = cw: {call}/R
 # its name, or as section.name. A list like mandatory_ids takes no spaces here. An empty
 # value turns a setting off. A new timer value applies the next time that timer starts.
 #
-# Reverting a macro undoes its settings, and puts link= to the opposite. stats=reset
-# zeroes the usage figures and can't be undone.
+# A macro changes the running repeater, never this file, and the last change wins.
+# Reverting a macro sets what it names back to the values in this file, and the link to
+# link.start_on. stats=reset zeroes the usage figures and can't be reverted.
 #
 # id=NN lets a control operator execute (prefix 19 NN 1) and revert (prefix 19 NN 0) a
 # macro. One with no settings and no link= is just prefix 19 NN. announce= here plays
 # only when a command executes the macro. See MANUAL.md 7.5.
 #
-# If macros on at the same time change the same setting, the later line here wins. On a
-# list, = replaces it, += adds to it and -= removes from it. Use += and -= in macros that
-# can be on together, so they don't cancel each other.
+# On a list, = replaces it, += adds to it and -= removes from it. Use += and -= where
+# windows can overlap, so they don't cancel each other.
 #
 #net_reminder = tail_messages+=net_tonight tail_every=5
 #net_running  = id=07 link=off timeout=600 hang=1 ct_link_on_message=net_ct ct_link_off_message=net_ct
@@ -108,7 +108,8 @@ default_cw    = cw: {call}/R
 [schedule]
 # When to execute macros. A window executes its macro when it opens and reverts it when
 # it closes; a restart in the middle picks it back up. A one-shot, marked by once, only
-# executes it.
+# executes it. Don't overlap windows that change the same setting: each close sets it to
+# the value in this file. Use two one-shots instead. See MANUAL.md 7.1.
 #
 #     name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
 #     name = {producer.field} [macro] [announce=message]

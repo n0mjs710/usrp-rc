@@ -77,8 +77,7 @@ typedef struct {
     stats_t  *stats;
     uint64_t  stats_deadline;
 
-    config_t        base;     /* as loaded; cfg is this with the macros that are on applied */
-    bool     macro_on[CFG_MAX_MACROS];   /* executed, and has settings or link= to revert */
+    config_t        base;     /* as loaded; cfg is the running copy that macros change */
     bool     window_open[CFG_MAX_SCHEDULE];
     long     once_minute;       /* the last minute one-shots ran for: each runs once */
     bool     started;           /* the port has started: the schedule can announce */
@@ -483,13 +482,12 @@ static bool load_repeater_down(const app_t *a)
     return down;
 }
 
-/* Does everything in the macro, whether or not it's already on. announce is a message or
+/* Writes everything in the macro to the running settings. announce is a message or
  * empty: the macro's own by command, the schedule entry's otherwise. */
 static void macro_execute(app_t *a, const config_macro_t *m, const char *announce, const char *why)
 {
     LOGI("macro: '%s' EXECUTED %s%s%s\n", m->name, why, announce[0] ? ", ANNOUNCE " : "", announce);
-    a->macro_on[m - a->base.macros] = config_macro_reverts(m);
-    macros_apply(&a->base, a->macro_on, &a->cfg);
+    config_execute_macro(&a->cfg, m);
     if (m->link >= 0 && a->cfg.link.enabled) {
         char by[CFG_NAME_STR + 16];
         snprintf(by, sizeof(by), "by macro '%s'", m->name);
@@ -505,21 +503,15 @@ static void macro_execute(app_t *a, const config_macro_t *m, const char *announc
     }
 }
 
+/* Writes the config file's values back, for what the macro names and nothing else. */
 static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
 {
-    bool *on = &a->macro_on[m - a->base.macros];
-    if (!*on) {
-        LOGI("macro: '%s' already reverted\n", m->name);
-        return;
-    }
     LOGI("macro: '%s' REVERTED %s\n", m->name, why);
-    *on = false;
-    macros_apply(&a->base, a->macro_on, &a->cfg);
-    /* The opposite, whatever the link was before: if it's already there, nothing happens. */
-    if (m->link >= 0 && a->cfg.link.enabled && a->link_up == (m->link == 1)) {
+    config_revert_macro(&a->cfg, &a->base, m);
+    if (m->link >= 0 && a->cfg.link.enabled && a->link_up != a->base.link.start_on) {
         char by[CFG_NAME_STR + 32];
         snprintf(by, sizeof(by), "by macro '%s' revert", m->name);
-        set_link(a, m->link == 0, by);
+        set_link(a, a->base.link.start_on, by);
     }
 }
 
@@ -934,19 +926,10 @@ static void schedule_execute(app_t *a, const config_schedule_t *e)
         reply_with_message(a, e->announce);
 }
 
-/* Another window that's open with the same macro keeps it on. */
-static bool macro_held(const app_t *a, int macro)
-{
-    for (int i = 0; i < a->base.nschedule; i++)
-        if (a->window_open[i] && a->base.schedule[i].macro == macro)
-            return true;
-    return false;
-}
-
 /* Runs once a minute, on the minute. Windows work from the wall clock each time, so a clock
  * step or a daylight saving change sorts itself out by the next run; a one-shot is an event,
- * and one whose minute is missed is gone. Closes come first and opens last, so what starts
- * in a minute has the final say over what ends in it. */
+ * and one whose minute is missed is gone. Closes come first, so one window's close can't undo
+ * the next one's open; the rest goes in file order. */
 static void schedule_tick(app_t *a, uint64_t now)
 {
     time_t t = time(NULL);
@@ -968,24 +951,23 @@ static void schedule_tick(app_t *a, uint64_t now)
         if (!closed[i])
             continue;
         LOGI("schedule: '%s' closed\n", e->name);
-        if (e->macro >= 0 && config_macro_reverts(&a->base.macros[e->macro]) && !macro_held(a, e->macro)) {
+        if (e->macro >= 0 && config_macro_reverts(&a->base.macros[e->macro])) {
             char why[CFG_NAME_STR + 16];
             snprintf(why, sizeof(why), "by schedule '%s'", e->name);
             macro_revert(a, &a->base.macros[e->macro], why);
         }
     }
     long minute = (long)(t / 60);
-    for (int i = 0; i < a->base.nschedule && a->started && minute != a->once_minute; i++)
-        if (schedule_once_due(&a->base.schedule[i], &when)) {
-            LOGI("schedule: '%s' due\n", a->base.schedule[i].name);
-            schedule_execute(a, &a->base.schedule[i]);
-        }
+    bool once = a->started && minute != a->once_minute;
     a->once_minute = minute;
-    for (int i = 0; i < a->base.nschedule; i++)
-        if (opened[i]) {
-            LOGI("schedule: '%s' opened\n", a->base.schedule[i].name);
-            schedule_execute(a, &a->base.schedule[i]);
-        }
+    for (int i = 0; i < a->base.nschedule; i++) {
+        const config_schedule_t *e = &a->base.schedule[i];
+        bool due = once && schedule_once_due(e, &when);
+        if (!due && !opened[i])
+            continue;
+        LOGI("schedule: '%s' %s\n", e->name, due ? "due" : "opened");
+        schedule_execute(a, e);
+    }
 }
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */
