@@ -282,7 +282,7 @@ typedef struct {
 } config_override_t;
 
 /* [macros]: a named set of changes to the running settings. Executing it writes them all;
- * reverting it writes the config file's values back for what it names. Nothing keeps
+ * reverting it loads the config file's values for what it names. Nothing keeps
  * track of either: the last write wins. */
 typedef struct {
     char              name[CFG_NAME_STR];

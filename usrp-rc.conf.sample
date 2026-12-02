@@ -91,8 +91,8 @@ default_cw    = cw: {call}/R
 # value turns a setting off. A new timer value applies the next time that timer starts.
 #
 # A macro changes the running repeater, never this file, and the last change wins.
-# Reverting a macro sets what it names back to the values in this file, and the link to
-# link.start_on. stats=reset zeroes the usage figures and can't be reverted.
+# Reverting a macro loads the values of what it names from this file, and puts the link
+# in the state of link.start_on. stats=reset zeroes the usage figures and can't be reverted.
 #
 # id=NN lets a control operator execute (prefix 19 NN 1) and revert (prefix 19 NN 0) a
 # macro. One with no settings and no link= is just prefix 19 NN. announce= here plays
@@ -108,8 +108,8 @@ default_cw    = cw: {call}/R
 [schedule]
 # When to execute macros. A window executes its macro when it opens and reverts it when
 # it closes; a restart in the middle picks it back up. A one-shot, marked by once, only
-# executes it. Don't overlap windows that change the same setting: each close sets it to
-# the value in this file. Use two one-shots instead. See MANUAL.md 7.1.
+# executes it. Don't overlap windows that change the same setting: each close loads its
+# value from this file. Use two one-shots instead. See MANUAL.md 7.1.
 #
 #     name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
 #     name = {producer.field} [macro] [announce=message]

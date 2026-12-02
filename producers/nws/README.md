@@ -148,7 +148,7 @@ alert = {nws.alerts} alert_tail announce=weather_alert
   the next tail message says the new alerts. The window does not open again, thus
   `announce=` does not play again.
 - Do not use another window that changes `tail_every` or `tail_min_interval` at the same
-  time. When one window closes, these settings go to their values in the configuration file.
+  time. When one window closes, these settings load from the configuration file.
 
 Then examine the configuration and restart:
 

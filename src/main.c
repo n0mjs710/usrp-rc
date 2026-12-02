@@ -503,7 +503,7 @@ static void macro_execute(app_t *a, const config_macro_t *m, const char *announc
     }
 }
 
-/* Writes the config file's values back, for what the macro names and nothing else. */
+/* Loads the config file's values, for what the macro names and nothing else. */
 static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
 {
     LOGI("macro: '%s' REVERTED %s\n", m->name, why);

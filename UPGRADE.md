@@ -52,7 +52,7 @@ These changes apply when you update from 1.2.
    ```
 
    Examine windows that overlap and change the same setting. The close of each window now
-   sets the value in the configuration file, also if another window is open. See
+   loads the value from the configuration file, also if another window is open. See
    MANUAL.md 7.1.
 
 3. To reset the usage count each day, add this. Without a reset, the count is never reset.

@@ -810,10 +810,10 @@ types of schedule entry:
 
 | Type | Function | Use it for |
 | --- | --- | --- |
-| One-shot | Executes a macro one time | A change with no end, or a change that must not go back to the configuration file |
+| One-shot | Executes a macro one time | A change with no end, or a change that must not go back to the value from the configuration file |
 | Window | Executes a macro when it opens, and reverts the macro when it closes | A change with a start and an end, or a producer field |
 
-To revert a macro is to put the items that it changed back to their values in the
+To revert a macro is to load the values of the items that it changed from the
 configuration file.
 
 The last change has priority. `usrp-rc` does not keep a record of earlier changes.
@@ -856,9 +856,9 @@ Do not let two windows that change the same item overlap. `usrp-rc` permits it, 
 result can be different from what you expect.
 
 With one-shots, only macros change an item. To find its value, find the last macro that
-changed it. With windows, the configuration file also changes it: each close acts as a
-one-shot that sets the values in the configuration file. The close does not go back to the
-value before the window opened, and it does not examine other open windows.
+changed it. With windows, values also come from the configuration file: each close acts as
+a one-shot that loads them. The close does not go back to the value before the window
+opened, and it does not examine other open windows.
 
 In this example, the configuration file has `timeout = 180`. Window A has `timeout=300`
 and window B has `timeout=600`:
@@ -881,11 +881,11 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 
 | Part | Execute | Revert |
 | --- | --- | --- |
-| `setting=value` | Sets the value. See [7.3](#73-settings). | Sets the value in the configuration file |
-| `list=a,b` | Sets the list. See [7.4](#74-list-operators). | Sets the list in the configuration file |
+| `setting=value` | Sets the value. See [7.3](#73-settings). | Loads the value from the configuration file |
+| `list=a,b` | Sets the list. See [7.4](#74-list-operators). | Loads the list from the configuration file |
 | `list+=a` | Adds `a` | Removes `a`, if the list in the configuration file does not contain it |
 | `list-=a` | Removes `a` | Adds `a`, if the list in the configuration file contains it |
-| `link=on`, `link=off` | Turns the link on or off | Sets the link to `link.start_on` |
+| `link=on`, `link=off` | Turns the link on or off | Turns the link on or off, as `link.start_on` in the configuration file |
 | `stats=reset` | Sets the usage count to zero. See [10.2](#102-reset). | Nothing |
 | `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
@@ -899,7 +899,7 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 #### Link on and off
 
 - `72`, `73` and auto-off operate as usual at all times. The last change has priority.
-- A revert sets the link to `link.start_on`. If the link is already in that state, nothing
+- A revert puts the link in the state of `link.start_on`. If the link is already in that state, nothing
   happens.
 - When a macro turns the link on, the auto-off timer starts again. See
   [8.1](#81-link-state).
