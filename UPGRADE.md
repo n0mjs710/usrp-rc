@@ -100,9 +100,9 @@ These changes apply when you update from 1.1. No configuration change is necessa
 | Function | Setting | MANUAL.md |
 | --- | --- | --- |
 | Link auto-off: turn the link off after a time with no traffic, or after a time on | `[link]` `auto_off_min`, `auto_off_mode` | 8.1 |
-| A schedule window turns the link on or off | `link=on`, `link=off` in a `[schedule]` line | 7.5 |
-| Start and stop a window by command: prefix + `19` + id + `1` or `0` | `id=NN` in a `[schedule]` line | 7.10 |
-| A window that opens only by command, for example a severe weather net | `id=NN` and no days, times or field | 7.10 |
+| A schedule window turns the link on or off | `link=on`, `link=off` in a `[schedule]` line | 7.2 |
+| Start and stop a window by command: prefix + `19` + id + `1` or `0` | `id=NN` in a `[schedule]` line | 7.5 |
+| A window that opens only by command, for example a severe weather net | `id=NN` and no days, times or field | 7.5 |
 
 ### Changes in operation
 
@@ -159,7 +159,7 @@ These changes apply when you update from 1.0.
 | Words from a producer, a separate program, for example a weather report | `[external]`, `{producer.field}` | 5.7, Appendix C |
 | DTMF keys in a message, for example to page a radio | `dtmf:` parts | 5.4 |
 | A schedule window that a producer field opens | `{producer.field}` in a `[schedule]` line | 7.9 |
-| A message that keys the repeater when a window opens | `announce=` in a `[schedule]` line | 7.9 |
+| A message that keys the repeater when a window opens | `announce=` in a `[schedule]` line | 7.8 |
 | Control terminal: DTMF entries, the live log and the repeater state, on the host | `usrp-crx`; `[crx]` `socket` | 9.9 |
 
 A sample METAR weather producer is in `producers/metar/`. Its README gives the

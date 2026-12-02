@@ -37,8 +37,8 @@ This manual applies to `usrp-rc` version 1.2. To see the installed version, ente
 ### 1.1 Scope
 
 `usrp-rc` is a repeater controller for an MMDVM-Host FM repeater with one network link.
-It controls IDs, courtesy tones, the time-out timer, messages, a schedule and DTMF
-commands.
+It controls IDs, courtesy tones, the time-out timer, messages, macros, a schedule and
+DTMF commands.
 
 The operator programs `usrp-rc` with a text configuration file. DTMF programming is not
 used. Speech and sound effects are WAV clips and text definitions.
@@ -591,9 +591,9 @@ exists. This includes the built-in replies.
 ### 5.11 Unused messages
 
 After validation, `usrp-rc` keeps only the messages that an `[events]` setting, a
-macro, a schedule entry, a `read_NN` setting, a producer fallback or a `{msg:}` reference names.
-Unused messages and unused catalog tones use no memory. At start
-and at `--check`, `usrp-rc` shows the two quantities:
+macro, a schedule entry, a `read_NN` setting, a producer fallback or a `{msg:}` reference
+names. Unused messages and unused catalog tones use no memory. At start and at `--check`,
+`usrp-rc` shows the two quantities:
 
 ```text
 usrp-rc: 34 messages defined, 9 in use
@@ -890,19 +890,22 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 | `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
 
-- A change to a value that already applies does nothing.
-- The sequence of the parts has no effect. The announcement plays before the reset. Thus
-  it can speak the usage before the reset.
+- A change to a value that already applies does nothing. The announcement and
+  `stats=reset` occur each time that the macro executes.
+- If two settings in one macro change the same item, the last one has priority. The
+  sequence of the other parts has no effect.
+- The announcement plays the usage from before the reset.
 - The sequence of the lines in `[macros]` has no effect.
 - If nothing can execute a macro, `--check` shows a warning.
 
 #### Link on and off
 
 - `72`, `73` and auto-off operate as usual at all times. The last change has priority.
-- A revert puts the link in the state of `link.start_on`. If the link is already in that state, nothing
-  happens.
-- When a macro turns the link on, the auto-off timer starts again. See
-  [8.1](#81-link-state).
+- A revert puts the link in the state of `link.start_on`. If the link is already in that
+  state, nothing happens.
+- The auto-off timer starts again when a macro executes with `link=on`, also if the link is
+  already on, and when a revert turns the link on. See [8.1](#81-link-state).
+- If `link.enabled = false`, `link=` does nothing. `--check` shows a warning.
 - The log shows `link: turned OFF by macro 'net'`.
 
 ### 7.3 Settings
@@ -1007,9 +1010,16 @@ stats_zero = id=08 stats=reset
 | `123` `19` `07` `0` | `wx_net` reverts. |
 | `123` `19` `08` | `stats_zero` executes. |
 
-A window and a command can use the same macro. For example, a control operator enters `0`
-to end a net early. When the window closes, the values are already those in the
-configuration file. Thus nothing changes.
+A window and a command can use the same macro:
+
+- If a control operator executes the macro before the window opens, the macro executes
+  again when the window opens.
+- If a control operator enters `0` to end a net early, the values load from the
+  configuration file. When the window closes, they load again, and nothing changes unless
+  another change occurred after the `0`.
+
+An entry that does not agree with the macro is rejected: `1` or `0` for a macro with
+nothing to revert, or no `1` or `0` for a macro that can revert. See [9.6](#96-log).
 
 The log shows `macro: 'wx_net' EXECUTED by command`.
 
@@ -1065,8 +1075,8 @@ An entry has a macro, an `announce=`, or both. It has no more than one macro.
 
 To play the same message for a command and for the schedule, put `announce=` on both lines.
 
-If the repeater is idle, the transmitter keys for the message. The repeater then owes an
-ID, as after any transmission. No courtesy tone and no hang follow. If a station
+If the repeater is idle, the transmitter keys for the message. An ID is then necessary,
+as after any transmission. No courtesy tone and no hang follow. If a station
 transmits, the message plays after the station unkeys, before the courtesy tone.
 
 ### 7.9 Producer windows
@@ -1104,6 +1114,9 @@ nws   = daily 07:00-22:00 {nws.alert} alert_tail announce=wx_alert
   computer correct.
 - If `usrp-rc` does not operate at the time of a one-shot, the one-shot does not execute
   until its next time.
+- When the clock goes forward for daylight saving time, a one-shot in the skipped hour does
+  not execute. When the clock goes back, a one-shot in the repeated hour executes two
+  times.
 
 After a restart, the configuration file applies. Then each open window executes its macro
 and plays its announcement again, without `stats=reset`. One-shots and commands do not
@@ -1127,14 +1140,16 @@ execute again.
 3. Monitor the log. At `log.level = info`, the log shows these lines:
 
 ```text
-schedule: 'reminder' opened
-macro: 'net_reminder' EXECUTED by schedule 'reminder'
-tail: 'net_tonight'
-schedule: 'reminder' closed
-macro: 'net_reminder' REVERTED by schedule 'reminder'
+schedule: 'net' opened
+macro: 'net' EXECUTED by schedule 'net'
+link: turned OFF by macro 'net'
+schedule: 'net' closed
+macro: 'net' REVERTED by schedule 'net'
+link: turned ON by macro 'net' revert
 ```
 
-For a one-shot, the first line is `schedule: 'stats_reset' due`.
+This is the window in [7.1](#71-function). For a one-shot, the first line is
+`schedule: 'net_start' due`.
 
 ### 7.13 Functions not available
 
@@ -1158,7 +1173,7 @@ A macro can also turn the link on or off. See [Link on and off](#link-on-and-off
 - When the link is off, `usrp-rc` sends nothing to the link. It ignores all audio from
   the link.
 - `usrp-rc` does not keep the link state after a restart. At each start, the link state
-  is the value of `start_on`.
+  is the value of `start_on`, unless an open window changes it.
 - To hear the link state without a change, use the link-status command, `70`.
 - To show the link state with each courtesy tone, set different messages in
   `ct_link_on_message` and `ct_link_off_message`. See [6.2](#62-courtesy-tones).
@@ -1210,8 +1225,8 @@ auto_off_mode = idle
 | `idle` | `auto_off_min` minutes after the last link traffic, in either direction. The timer starts again with each transmission, so it cannot expire during one. |
 | `absolute` | `auto_off_min` minutes after the link turns on, also during traffic. Use this mode for a link with no carrier detect, for example an HF radio with no COR, where the link is never idle. |
 
-- The timer starts again each time the link turns on: at startup, with `72`, and when a
-  macro turns it on, also when the link is already on.
+- The timer starts again each time the link turns on: at startup, with `72` or a macro
+  with `link=on`, also when the link is already on, and when a revert turns it on.
 - When the timer expires, the repeater plays `link_off_message`, as for `73`. The log
   shows `link: turned OFF by auto-off`.
 
@@ -1326,6 +1341,9 @@ dtmf: '38': ACCEPTED command = usage
 | | A link command on a repeater with no link. The reply is "No link service". | `'70': ERROR command = link status, no link service` |
 | | A read number with no message. No reply plays. | `'417': ERROR no message 17` |
 | | A forced ID of a type that is not set. No ID plays. | `'123330': ERROR no initial ID 0` |
+| | An id that no macro has. Nothing executes. | `'12319991': ERROR no macro for 991` |
+| | A macro that needs `1` or `0`. Nothing executes. | `'1231907': ERROR not execute 1 or revert 0: 07` |
+| | A macro with nothing to revert. Nothing executes. | `'12319081': ERROR nothing to revert, takes no 1 or 0: 081` |
 | `ABANDONED` | The entry stopped before it was complete. | `'12#': ABANDONED user terminated` |
 
 An `ABANDONED` line also names the timer that expired, if a timer expired. At
@@ -1357,8 +1375,8 @@ controllers. Thus, the commands operate on a new installation without more setup
 | `123` `19` NN | Execute the macro with `id=NN`, if it has nothing to revert | The macro's `announce=`, if set |
 
 The codes `00`, `01` and `33` are ACC codes. Where ACC has a code for the same function,
-`usrp-rc` uses that code. ACC has no code to execute a macro in this way. `19` is an ACC autopatch
-code, a function that `usrp-rc` does not have. For macros, see
+`usrp-rc` uses that code. ACC has no code to execute a macro in this way. `19` is an ACC
+autopatch code, a function that `usrp-rc` does not have. For macros, see
 [7.5](#75-execute-and-revert-by-command).
 
 - After the prefix, a code can use the same digits as a user code. No user code can start
@@ -1618,7 +1636,7 @@ the ports to agree with `MMDVM-Host.ini`. For the procedure, see
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true`, `false` | The repeater has a link |
-| `start_on` | `true` | `true`, `false` | The link is on at start |
+| `start_on` | `true` | `true`, `false` | The link is on at start, and after a macro with `link=` reverts |
 | `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [8.1](#81-link-state). |
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
@@ -1906,8 +1924,8 @@ journalctl -u usrp-rc -f
 ```
 
 At `log.level = info`, the log shows state changes, IDs, tail messages, macros, the
-schedule and DTMF entries. The log names each message that plays. Use the log first to find the
-cause of a problem.
+schedule and DTMF entries. The log names each message that plays. Use the log first to
+find the cause of a problem.
 
 ### 13.2 Troubleshooting
 
@@ -1928,9 +1946,12 @@ cause of a problem.
 | A producer variable plays nothing or the fallback | The file is empty, stale, missing or dropped. | Read the `external:` line for that variable. See [Appendix C](#appendix-c-producer-interface). |
 | `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
 | A window opens at the wrong time | The clock or the time zone is wrong. | Examine the clock and time zone with `timedatectl`. |
+| A one-shot did not execute | `usrp-rc` did not operate at that minute, or the clock is wrong. | Look for `schedule: 'name' due` in the log. |
+| A setting does not have the value in the configuration file, or in an open window | A macro changed it, or a window closed. | Look for the last `EXECUTED` or `REVERTED` in the log that changed it. See [Windows that overlap](#windows-that-overlap). |
+| The usage count does not reset | No macro with `stats=reset` executes. | Add a one-shot. See [10.2](#102-reset). |
 | Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
-| No audio from the link | The link is off. | Look for `73` in the log, or for `start_on = false`. |
-| The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the repeater code + `1`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
+| No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_on = false`. |
+| The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
 ---
 
