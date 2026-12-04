@@ -28,6 +28,42 @@ typedef struct {
 
 static const test_case_t CASES[] = {
     {"minimal config",            BASE, NULL},
+
+    /* [codec]: each combination the manual lists as an error, and the valid extremes. */
+#define CODEC "[radio]\ninterface = codec\n[codec]\nptt_gpio = PA6\n"
+    {"codec: radio does everything", BASE CODEC
+        "rx_audio = processed\nrx_carrier = cos\ncos_gpio = PG11\ntx_audio = processed\n", NULL},
+    {"codec: usrp-rc does everything", BASE CODEC
+        "rx_audio = discriminator\nrx_carrier = noise\nrx_tone = decode\nrx_tone_hz = 100\n"
+        "tx_audio = flat\ntx_tone = generate\ntx_tone_hz = 100\ntx_ste = reverse\n", NULL},
+    {"codec: chicken burst by GPIO", BASE CODEC
+        "rx_audio = processed\nrx_carrier = cos\ncos_gpio = PG11\ntx_audio = processed\n"
+        "tx_tone = gpio\ntx_tone_gpio = PG8\ntx_ste = chicken\n", NULL},
+    {"codec: no rx_audio", BASE CODEC "rx_carrier = cos\ncos_gpio = PG11\ntx_audio = flat\n",
+        "codec.rx_audio is required"},
+    {"codec: noise squelch on processed audio", BASE CODEC
+        "rx_audio = processed\nrx_carrier = noise\ntx_audio = flat\n",
+        "codec.rx_carrier = noise needs rx_audio = discriminator"},
+    {"codec: decode on processed audio", BASE CODEC
+        "rx_audio = processed\nrx_carrier = cos\ncos_gpio = PG11\nrx_tone = decode\nrx_tone_hz = 100\ntx_audio = flat\n",
+        "codec.rx_tone = decode needs rx_audio = discriminator"},
+    {"codec: not a CTCSS tone", BASE CODEC
+        "rx_audio = discriminator\nrx_carrier = noise\nrx_tone = decode\nrx_tone_hz = 101\ntx_audio = flat\n",
+        "codec.rx_tone_hz: 101.0 is not a CTCSS tone"},
+    {"codec: generated tone on processed audio", BASE CODEC
+        "rx_audio = discriminator\nrx_carrier = noise\ntx_audio = processed\ntx_tone = generate\ntx_tone_hz = 100\n",
+        "codec.tx_tone = generate needs tx_audio = flat"},
+    {"codec: burst with no tone", BASE CODEC
+        "rx_audio = discriminator\nrx_carrier = noise\ntx_audio = flat\ntx_ste = chicken\n",
+        "codec.tx_ste needs a tone that usrp-rc controls"},
+    {"codec: reverse burst by GPIO", BASE CODEC
+        "rx_audio = discriminator\nrx_carrier = noise\ntx_audio = flat\ntx_tone = gpio\ntx_tone_gpio = PG8\ntx_ste = reverse\n",
+        "codec.tx_ste = reverse needs tx_tone = generate"},
+    {"codec: COS with no line", BASE CODEC "rx_audio = processed\nrx_carrier = cos\ntx_audio = flat\n",
+        "codec.cos_gpio is required with rx_carrier = cos"},
+    {"codec: no PTT line", BASE "[radio]\ninterface = codec\n[codec]\n"
+        "rx_audio = discriminator\nrx_carrier = noise\ntx_audio = flat\n", "codec.ptt_gpio is required"},
+    {"codec: settings ignored with mmdvm", BASE "[codec]\nrx_audio = processed\nrx_carrier = noise\n", NULL},
     {"integer accepted for float", BASE "[timers]\nhang = 9\n", NULL},
     {"empty event = turned off",  BASE "[events]\nct_link_on_message =\n", NULL},
     {"comment after a value",     BASE "[timers]\nhang = 9   # seconds\n", NULL},
