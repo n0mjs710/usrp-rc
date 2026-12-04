@@ -18,18 +18,23 @@
 /* The chip whose label starts with `label`, as an open fd; -1 if none. */
 static int open_chip_by_label(const char *label)
 {
+    int err = ENOENT;
     for (int n = 0; n < 16; n++) {
         char path[32];
         snprintf(path, sizeof(path), "/dev/gpiochip%d", n);
         int fd = open(path, O_RDWR | O_CLOEXEC);
-        if (fd < 0)
+        if (fd < 0) {
+            if (errno != ENOENT)
+                err = errno;   /* report "Permission denied", not the last missing chip */
             continue;
+        }
         struct gpiochip_info ci;
         if (ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, &ci) == 0
             && strncmp(ci.label, label, strlen(label)) == 0)
             return fd;
         close(fd);
     }
+    errno = err;
     return -1;
 }
 
@@ -52,6 +57,7 @@ static int resolve(const char *spec, int *chip_fd, unsigned *line)
             *line = pin;
             *chip_fd = open_chip_by_label("1f02c00");
         } else {
+            errno = EINVAL;
             return -1;
         }
         return *chip_fd < 0 ? -1 : 0;
@@ -66,8 +72,11 @@ int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
     int chip;
     unsigned line;
     if (resolve(spec, &chip, &line) < 0) {
-        LOGE("codec: %s GPIO '%s': %s (use a pin name such as PA6, or gpiochipN:LINE)\n",
-             what, spec, errno ? strerror(errno) : "not found");
+        if (errno == EINVAL)
+            LOGE("codec: %s GPIO '%s': not a pin name such as PA6, or gpiochipN:LINE\n",
+                 what, spec);
+        else
+            LOGE("codec: %s GPIO '%s': %s\n", what, spec, strerror(errno));
         return -1;
     }
 

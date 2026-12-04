@@ -74,6 +74,7 @@ These changes apply when you update from 1.2.
 | Many schedule entries for one macro | `[schedule]` | 7.6 |
 | Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 10.2 |
 | Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 5.5 |
+| Radio direct through the audio codec and GPIO lines, with no MMDVM. Existing configurations are not changed: the default is `mmdvm`. | `[radio] interface = codec`, `[codec]` | 14 |
 
 ### Changes in operation
 
