@@ -18,6 +18,8 @@ LDLIBS  += $(shell pkg-config --libs opus) -lm
 BUILDDIR  = build
 
 SRCS = src/main.c \
+       src/radio_mmdvm.c \
+       src/net.c \
        src/config.c \
        src/usrp_protocol.c \
        src/fm_protocol.c \

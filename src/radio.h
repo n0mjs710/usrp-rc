@@ -1,0 +1,41 @@
+#pragma once
+
+/* The radio port: where the repeater's receiver audio comes from and its transmitter
+ * audio goes. Two interfaces, chosen by [radio] interface:
+ *
+ *   mmdvm  MMDVM-Host's FM Network protocol over UDP (radio_mmdvm.c)
+ *   codec  the computer's audio codec and GPIO lines (radio_codec.c)
+ *
+ * Both deliver 160-sample 8 kHz frames and key edges, and take 160-sample frames.
+ * The repeater logic in main.c does not know which one it has. */
+
+#include "config.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct {
+    /* The receiver keyed (true) or unkeyed (false). Only on a change. */
+    void (*rx_key)(void *arg, bool keyed, uint64_t now);
+    /* One frame of receiver audio, between rx_key(true) and rx_key(false). */
+    void (*rx_frame)(void *arg, const int16_t frame[160], uint64_t now);
+    /* The transmitter is on: called once each 20 ms while set_ptt() is on. Answer with
+     * send(), or not at all when the repeat path already sends each received frame. */
+    void (*tx_tick)(void *arg, uint64_t now);
+    void *arg;
+} radio_events_t;
+
+typedef struct radio radio_t;
+
+typedef struct {
+    int      (*create)(radio_t **r, const config_t *cfg, int epfd, const radio_events_t *ev);
+    bool     (*handle)(radio_t *r, int fd);   /* false: not this radio's fd */
+    void     (*send)(radio_t *r, const int16_t frame[160]);
+    void     (*set_ptt)(radio_t *r, bool on, uint64_t now);
+    uint64_t (*next_deadline)(const radio_t *r);   /* 0 = none */
+    void     (*tick)(radio_t *r, uint64_t now);
+    void     (*describe)(const radio_t *r, char *buf, size_t len);
+    void     (*destroy)(radio_t *r);
+} radio_ops_t;
+
+extern const radio_ops_t radio_mmdvm_ops;
+extern const radio_ops_t radio_codec_ops;
