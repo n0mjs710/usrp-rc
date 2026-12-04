@@ -20,7 +20,8 @@ typedef struct { double b0, b1, b2, a1, a2, x1, x2, y1, y2; } fm_biquad_t;
 #define FM_MAX_SECTIONS 6
 typedef struct { fm_biquad_t s[FM_MAX_SECTIONS]; int n; } fm_filter_t;
 
-/* Chebyshev type I, `order` even, 0.5 dB ripple, edge fc Hz at FM_RATE, 0 dB at 1 kHz. */
+/* Chebyshev type I, `order` even, 0.5 dB ripple, edge fc Hz at FM_RATE; 0 dB at 1 kHz
+ * when 1 kHz is in the passband. */
 void   fm_cheby_lowpass(fm_filter_t *f, int order, double fc);
 void   fm_cheby_highpass(fm_filter_t *f, int order, double fc);
 double fm_filter_run(fm_filter_t *f, double x);

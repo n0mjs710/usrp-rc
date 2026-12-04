@@ -77,6 +77,20 @@ static double tx_response(const fm_tx_config_t *c, double hz, double amp, double
     return 20.0 * log10(sqrt(sum / n) / (amp * 32767.0 / sqrt(2.0)) + 1e-12);
 }
 
+static void test_filter_design(void)
+{
+    printf("filter design\n");
+    fm_filter_t f;
+    fm_cheby_highpass(&f, 4, 5000.0);
+    double hp = 20 * log10(fm_filter_gain(&f, 7000.0)), hs = 20 * log10(fm_filter_gain(&f, 2500.0));
+    fm_cheby_lowpass(&f, 4, 300.0);
+    double lp = 20 * log10(fm_filter_gain(&f, 150.0)), ls = 20 * log10(fm_filter_gain(&f, 1000.0));
+    printf("    high-pass 5 kHz: 7 kHz %.1f, 2.5 kHz %.1f dB; low-pass 300 Hz: 150 Hz %.1f, 1 kHz %.1f dB\n",
+           hp, hs, lp, ls);
+    check(fabs(hp) < 0.6 && hs < -30, "a high-pass above 1 kHz has 0 dB in its passband");
+    check(fabs(lp) < 0.6 && ls < -30, "a low-pass below 1 kHz has 0 dB in its passband");
+}
+
 static void test_rx_filters(void)
 {
     printf("receive filters, discriminator audio\n");
@@ -355,6 +369,7 @@ static void test_cpu(void)
 
 int main(void)
 {
+    test_filter_design();
     test_rx_filters();
     test_tx_filters();
     test_tx_tone();

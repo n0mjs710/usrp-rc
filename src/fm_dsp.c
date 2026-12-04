@@ -47,9 +47,11 @@ static void cheby(fm_filter_t *f, int order, double fc, bool high)
         else
             bilinear(&f->s[k], 0, 0, wc * wc * m2, -2.0 * re * wc, wc * wc * m2);
     }
-    /* 0 dB at 1 kHz, so the ripple of filters in series does not add up there and a
-     * 1 kHz test tone gives the true level. */
-    double g = 1.0 / fm_filter_gain(f, 1000.0);
+    /* 0 dB at 1 kHz when 1 kHz is in the passband, so the ripple of filters in series
+     * does not add up there and a 1 kHz test tone gives the true level. Otherwise the
+     * passband peaks are 0 dB, and DC (or Nyquist) is at -ripple. */
+    bool in_band = high ? fc < 1000.0 : fc > 1000.0;
+    double g = in_band ? 1.0 / fm_filter_gain(f, 1000.0) : 1.0 / sqrt(1.0 + eps * eps);
     f->s[0].b0 *= g; f->s[0].b1 *= g; f->s[0].b2 *= g;
 }
 

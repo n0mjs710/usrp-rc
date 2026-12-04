@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <strings.h>
 #include <stddef.h>
 #include <stdarg.h>
@@ -21,6 +22,28 @@ void config_defaults(config_t *cfg)
     cfg->mmdvm.local_port = 4810;
     strncpy(cfg->mmdvm.rpt_address, "127.0.0.1", sizeof(cfg->mmdvm.rpt_address) - 1);
     cfg->mmdvm.rpt_port = 3810;
+
+    cfg->radio.interface = RADIO_MMDVM;
+    strncpy(cfg->codec.device, "hw:0,0", sizeof(cfg->codec.device) - 1);
+    cfg->codec.rx_audio         = -1;
+    cfg->codec.rx_carrier       = -1;
+    cfg->codec.rx_tone          = RX_TONE_NONE;
+    cfg->codec.rx_noise_open    = 8.0;
+    cfg->codec.rx_noise_close   = 6.0;
+    cfg->codec.rx_noise_strong  = 20.0;
+    cfg->codec.rx_noise_tail_ms = 200;
+    cfg->codec.rx_tone_open     = 0.3;
+    cfg->codec.rx_tone_close    = 0.15;
+    cfg->codec.rx_gain          = 1.0;
+    cfg->codec.tx_audio         = -1;
+    cfg->codec.tx_tone          = TX_TONE_NONE;
+    cfg->codec.tx_tone_level    = 0.1;
+    cfg->codec.tx_ste           = TX_STE_NONE;
+    cfg->codec.tx_preemphasis   = true;
+    cfg->codec.tx_limiter       = true;
+    cfg->codec.tx_limit         = 0.5;
+    cfg->codec.tx_gain          = 1.0;
+    cfg->codec.gpio_debounce_ms = 20;
 
     cfg->link.enabled       = true;
     cfg->link.remote_port  = 34001;
@@ -133,6 +156,14 @@ typedef struct {
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
+static const char *const INTERFACE_CHOICES[] = {"mmdvm", "codec", NULL};
+static const char *const RX_AUDIO_CHOICES[]  = {"discriminator", "processed", NULL};
+static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
+static const char *const RX_TONE_CHOICES[]   = {"none", "gpio", "decode", NULL};
+static const char *const TX_AUDIO_CHOICES[]  = {"flat", "processed", NULL};
+static const char *const TX_TONE_CHOICES[]   = {"none", "gpio", "generate", NULL};
+static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", NULL};
+static const char *const POLARITY_CHOICES[]  = {"active_high", "active_low", NULL};
 
 #define MEMBER_SIZE(type, m) sizeof(((type *)0)->m)
 #define FIELD(sec, k, ft, m, lo, hi) \
@@ -151,6 +182,40 @@ static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", N
 static const field_t FIELDS[] = {
     STR("",       "callsign",    callsign),
     CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES),
+
+    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
+
+    STR("codec",  "device",           codec.device),
+    CHOICE("codec", "rx_audio",   FT_ENUM, codec.rx_audio,   RX_AUDIO_CHOICES),
+    CHOICE("codec", "rx_carrier", FT_ENUM, codec.rx_carrier, RX_CARRIER_CHOICES),
+    CHOICE("codec", "rx_tone",    FT_ENUM, codec.rx_tone,    RX_TONE_CHOICES),
+    DBL("codec",  "rx_tone_hz",       codec.rx_tone_hz, 0, 300),
+    DBL("codec",  "rx_noise_ref",     codec.rx_noise_ref, -120, 0),
+    DBL("codec",  "rx_noise_open",    codec.rx_noise_open, 0, 60),
+    DBL("codec",  "rx_noise_close",   codec.rx_noise_close, 0, 60),
+    DBL("codec",  "rx_noise_strong",  codec.rx_noise_strong, 0, 60),
+    INT("codec",  "rx_noise_tail_ms", codec.rx_noise_tail_ms, 0, 2000),
+    DBL("codec",  "rx_tone_open",     codec.rx_tone_open, 0, 1),
+    DBL("codec",  "rx_tone_close",    codec.rx_tone_close, 0, 1),
+    DBL("codec",  "rx_gain",          codec.rx_gain, 0, 100),
+    CHOICE("codec", "tx_audio",   FT_ENUM, codec.tx_audio,   TX_AUDIO_CHOICES),
+    CHOICE("codec", "tx_tone",    FT_ENUM, codec.tx_tone,    TX_TONE_CHOICES),
+    DBL("codec",  "tx_tone_hz",       codec.tx_tone_hz, 0, 300),
+    DBL("codec",  "tx_tone_level",    codec.tx_tone_level, 0, 1),
+    CHOICE("codec", "tx_ste",     FT_ENUM, codec.tx_ste,     TX_STE_CHOICES),
+    BOOL("codec", "tx_preemphasis",   codec.tx_preemphasis),
+    BOOL("codec", "tx_limiter",       codec.tx_limiter),
+    DBL("codec",  "tx_limit",         codec.tx_limit, 0.01, 1),
+    DBL("codec",  "tx_gain",          codec.tx_gain, 0, 100),
+    STR("codec",  "ptt_gpio",         codec.ptt_gpio),
+    STR("codec",  "cos_gpio",         codec.cos_gpio),
+    STR("codec",  "tone_gpio",        codec.tone_gpio),
+    STR("codec",  "tx_tone_gpio",     codec.tx_tone_gpio),
+    CHOICE("codec", "ptt_polarity",     FT_ENUM, codec.ptt_polarity,     POLARITY_CHOICES),
+    CHOICE("codec", "cos_polarity",     FT_ENUM, codec.cos_polarity,     POLARITY_CHOICES),
+    CHOICE("codec", "tone_polarity",    FT_ENUM, codec.tone_polarity,    POLARITY_CHOICES),
+    CHOICE("codec", "tx_tone_polarity", FT_ENUM, codec.tx_tone_polarity, POLARITY_CHOICES),
+    INT("codec",  "gpio_debounce_ms", codec.gpio_debounce_ms, 0, 500),
 
     STR("mmdvm",  "local_address", mmdvm.local_address),
     PORT("mmdvm", "local_port",    mmdvm.local_port),
@@ -253,7 +318,7 @@ static const field_t FIELDS[] = {
 #define EXTERNAL_SECTION "external"
 
 static const char *const SECTIONS[] = {
-    "log", "mmdvm", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
+    "log", "radio", "mmdvm", "codec", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
     MACROS_SECTION, SCHEDULE_SECTION,
     EXTERNAL_SECTION, NULL,
 };
@@ -1453,7 +1518,7 @@ static bool parse_window(const char *text, int *start, int *end)
 /* Why a setting can't go in a macro, or NULL if it can. */
 static const char *not_in_macro(const field_t *f)
 {
-    static const char *const STARTUP_SECTIONS[] = {"", "log", "mmdvm", "link", "stats", "state", "crx", NULL};
+    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "codec", "link", "stats", "state", "crx", NULL};
     static const char *const STARTUP_KEYS[] = {
         "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_tone_hz", "dtmf.cover_tone_on_ms",
         "dtmf.cover_tone_off_ms", "dtmf.local_cover_tone", "dtmf.link_cover_tone",
@@ -2258,9 +2323,68 @@ static bool check_ref(void *arg, const char *section, const char *key, const cha
     return false;
 }
 
+/* The 50 EIA CTCSS tones. */
+static bool ctcss_tone(double hz)
+{
+    static const double T[] = {
+        67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
+        103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 150.0,
+        151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2,
+        189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8,
+        250.3, 254.1,
+    };
+    for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++)
+        if (fabs(hz - T[i]) < 0.05)
+            return true;
+    return false;
+}
+
+/* The combinations in the manual, Radio interface: each error is one that cannot work. */
+static void validate_codec(const config_codec_t *c)
+{
+    if (c->rx_audio < 0)
+        cfg_err("codec.rx_audio is required: discriminator or processed\n");
+    if (c->rx_carrier < 0)
+        cfg_err("codec.rx_carrier is required: cos or noise\n");
+    if (c->tx_audio < 0)
+        cfg_err("codec.tx_audio is required: flat or processed\n");
+
+    if (c->rx_audio == RX_AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
+        cfg_err("codec.rx_carrier = noise needs rx_audio = discriminator: processed audio has no noise\n");
+    if (c->rx_audio == RX_AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
+        cfg_err("codec.rx_tone = decode needs rx_audio = discriminator: processed audio has no tone\n");
+    if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))
+        cfg_err("codec.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
+    if (c->rx_noise_close > c->rx_noise_open)
+        cfg_err("codec.rx_noise_close must not be above rx_noise_open\n");
+    if (c->rx_tone_close > c->rx_tone_open)
+        cfg_err("codec.rx_tone_close must not be above rx_tone_open\n");
+
+    if (c->tx_tone == TX_TONE_GENERATE && c->tx_audio == TX_AUDIO_PROCESSED)
+        cfg_err("codec.tx_tone = generate needs tx_audio = flat: a microphone input removes the tone\n");
+    if (c->tx_tone == TX_TONE_GENERATE && !ctcss_tone(c->tx_tone_hz))
+        cfg_err("codec.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
+    if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
+        cfg_err("codec.tx_ste needs a tone that usrp-rc controls: tx_tone = gpio or generate\n");
+    if (c->tx_ste == TX_STE_REVERSE && c->tx_tone != TX_TONE_GENERATE)
+        cfg_err("codec.tx_ste = reverse needs tx_tone = generate\n");
+
+    if (!c->ptt_gpio[0])
+        cfg_err("codec.ptt_gpio is required\n");
+    if (c->rx_carrier == RX_CARRIER_COS && !c->cos_gpio[0])
+        cfg_err("codec.cos_gpio is required with rx_carrier = cos\n");
+    if (c->rx_tone == RX_TONE_GPIO && !c->tone_gpio[0])
+        cfg_err("codec.tone_gpio is required with rx_tone = gpio\n");
+    if (c->tx_tone == TX_TONE_GPIO && !c->tx_tone_gpio[0])
+        cfg_err("codec.tx_tone_gpio is required with tx_tone = gpio\n");
+}
+
 static void validate(const entries_t *es, const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
+
+    if (cfg->radio.interface == RADIO_CODEC)
+        validate_codec(&cfg->codec);
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
