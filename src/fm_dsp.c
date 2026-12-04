@@ -1,0 +1,299 @@
+/* FM radio audio processing at 24000 Hz. See fm_dsp.h.
+ *
+ * Filters are Chebyshev type I with 0.5 dB ripple, designed here at startup from the
+ * analog prototype and the bilinear transform, the same family as MMDVM-Host's voice
+ * filter. Emphasis is first order at 750 us (6 dB per octave above 212 Hz), set to 0 dB
+ * at 1 kHz so that it does not change the level of a 1 kHz test tone. */
+
+#include "fm_dsp.h"
+#include <math.h>
+#include <string.h>
+
+#define RIPPLE_DB    0.5
+#define EMPH_TAU     750e-6
+#define EMPH_TOP_HZ  8000.0   /* pre-emphasis stops rising here */
+#define NOISE_TAU    0.003    /* noise power smoothing */
+#define OPEN_MS      3        /* quieting above open_db this long opens the squelch */
+#define STRONG_SKIP  10       /* ms before the close not used by the strong test */
+#define TONE_TAU     0.1      /* CTCSS decode smoothing, each of two stages */
+
+/* ── filters ─────────────────────────────────────────────────────────────── */
+
+/* Analog section (B0 s^2 + B1 s + B2) / (s^2 + A1 s + A2) to digital, s = K (1-z)/(1+z). */
+static void bilinear(fm_biquad_t *q, double B0, double B1, double B2, double A1, double A2)
+{
+    double K = 2.0 * FM_RATE, K2 = K * K;
+    double a0 = K2 + A1 * K + A2;
+    memset(q, 0, sizeof(*q));
+    q->b0 = (B0 * K2 + B1 * K + B2) / a0;
+    q->b1 = 2.0 * (B2 - B0 * K2) / a0;
+    q->b2 = (B0 * K2 - B1 * K + B2) / a0;
+    q->a1 = 2.0 * (A2 - K2) / a0;
+    q->a2 = (K2 - A1 * K + A2) / a0;
+}
+
+static void cheby(fm_filter_t *f, int order, double fc, bool high)
+{
+    double eps = sqrt(pow(10.0, RIPPLE_DB / 10.0) - 1.0);
+    double v0  = asinh(1.0 / eps) / order;
+    double wc  = 2.0 * FM_RATE * tan(M_PI * fc / FM_RATE);   /* prewarped edge */
+    f->n = order / 2;
+    for (int k = 0; k < f->n; k++) {
+        double th = M_PI * (2 * k + 1) / (2.0 * order);
+        double re = -sinh(v0) * sin(th), im = cosh(v0) * cos(th);
+        double m2 = re * re + im * im;   /* |p|^2 of the normalized prototype pole */
+        if (high)
+            bilinear(&f->s[k], 1, 0, 0, -2.0 * re * wc / m2, wc * wc / m2);
+        else
+            bilinear(&f->s[k], 0, 0, wc * wc * m2, -2.0 * re * wc, wc * wc * m2);
+    }
+    /* 0 dB at 1 kHz, so the ripple of filters in series does not add up there and a
+     * 1 kHz test tone gives the true level. */
+    double g = 1.0 / fm_filter_gain(f, 1000.0);
+    f->s[0].b0 *= g; f->s[0].b1 *= g; f->s[0].b2 *= g;
+}
+
+double fm_filter_gain(const fm_filter_t *f, double hz)
+{
+    double w = 2.0 * M_PI * hz / FM_RATE, g = 1.0;
+    for (int i = 0; i < f->n; i++) {
+        const fm_biquad_t *q = &f->s[i];
+        double nr = q->b0 + q->b1 * cos(w) + q->b2 * cos(2 * w);
+        double ni = -q->b1 * sin(w) - q->b2 * sin(2 * w);
+        double dr = 1.0 + q->a1 * cos(w) + q->a2 * cos(2 * w);
+        double di = -q->a1 * sin(w) - q->a2 * sin(2 * w);
+        g *= sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+    }
+    return g;
+}
+
+void fm_cheby_lowpass(fm_filter_t *f, int order, double fc)  { cheby(f, order, fc, false); }
+void fm_cheby_highpass(fm_filter_t *f, int order, double fc) { cheby(f, order, fc, true); }
+
+double fm_filter_run(fm_filter_t *f, double x)
+{
+    for (int i = 0; i < f->n; i++) {
+        fm_biquad_t *q = &f->s[i];
+        double y = q->b0 * x + q->b1 * q->x1 + q->b2 * q->x2 - q->a1 * q->y1 - q->a2 * q->y2;
+        q->x2 = q->x1; q->x1 = x;
+        q->y2 = q->y1; q->y1 = y;
+        x = y;
+    }
+    return x;
+}
+
+void fm_filter_reset(fm_filter_t *f)
+{
+    for (int i = 0; i < f->n; i++)
+        f->s[i].x1 = f->s[i].x2 = f->s[i].y1 = f->s[i].y2 = 0;
+}
+
+/* First order (b0 + b1 z^-1) / (1 + a1 z^-1), magnitude at hz. */
+static double first_order_gain(double b0, double b1, double a1, double hz)
+{
+    double w = 2.0 * M_PI * hz / FM_RATE;
+    double nr = b0 + b1 * cos(w), ni = -b1 * sin(w);
+    double dr = 1.0 + a1 * cos(w), di = -a1 * sin(w);
+    return sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+}
+
+static int16_t sat16(double x)
+{
+    if (x > 32767.0)  return 32767;
+    if (x < -32768.0) return -32768;
+    return (int16_t)lrint(x);
+}
+
+/* ── receive ─────────────────────────────────────────────────────────────── */
+
+void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
+{
+    memset(r, 0, sizeof(*r));
+    r->c = *c;
+    fm_cheby_highpass(&r->hpf, 10, 300.0);
+    fm_cheby_lowpass(&r->aa, 8, 3000.0);
+    fm_cheby_highpass(&r->nbp_hi, 4, 5000.0);
+    fm_cheby_lowpass(&r->nbp_lo, 4, 9000.0);
+    fm_cheby_lowpass(&r->sub, 4, 300.0);
+
+    double K = 2.0 * FM_RATE * EMPH_TAU;
+    r->de_b0 = r->de_b1 = 1.0 / (1.0 + K);
+    r->de_a1 = (1.0 - K) / (1.0 + K);
+    double g = first_order_gain(r->de_b0, r->de_b1, r->de_a1, 1000.0);
+    r->de_b0 /= g; r->de_b1 /= g;
+
+    r->sq = FM_SQ_CLOSED;
+    for (int i = 0; i < 100; i++)
+        r->hist[i] = -100.0;
+    r->tone_w = 2.0 * M_PI * c->tone_hz / FM_RATE;
+}
+
+/* One 1 ms squelch decision. Returns the state after it. */
+static fm_sq_state_t squelch_step(fm_rx_t *r)
+{
+    double level = 10.0 * log10(r->npow + 1e-20);
+    double q = r->c.noise_ref_db - level;
+    r->quieting_db = q;
+    r->hist[r->hist_pos] = q;
+    r->hist_pos = (r->hist_pos + 1) % 100;
+
+    switch (r->sq) {
+    case FM_SQ_CLOSED:
+        r->open_count = q >= r->c.open_db ? r->open_count + 1 : 0;
+        if (r->open_count >= OPEN_MS)
+            r->sq = FM_SQ_OPEN;
+        break;
+    case FM_SQ_OPEN:
+        if (q < r->c.close_db) {
+            /* Strong: the quieting stayed at strong_db or more for the 100 ms before the
+             * drop. The last STRONG_SKIP ms are the drop itself. */
+            double min = 1e9;
+            for (int i = STRONG_SKIP; i < 100; i++) {
+                double h = r->hist[(r->hist_pos + 99 - i) % 100];
+                if (h < min)
+                    min = h;
+            }
+            if (min >= r->c.strong_db) {
+                r->sq = FM_SQ_CLOSED;
+            } else {
+                r->sq = FM_SQ_TAIL;
+                r->tail_left_ms = r->c.weak_tail_ms;
+            }
+            r->open_count = 0;
+        }
+        break;
+    case FM_SQ_TAIL:
+        if (q >= r->c.open_db)
+            r->sq = FM_SQ_OPEN;
+        else if (--r->tail_left_ms <= 0)
+            r->sq = FM_SQ_CLOSED;
+        break;
+    }
+    return r->sq;
+}
+
+void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],
+                   fm_rx_status_t *st)
+{
+    const double na = 1.0 - exp(-1.0 / (FM_RATE * NOISE_TAU));
+    const double ta = 1.0 - exp(-1.0 / (FM_RATE * TONE_TAU));
+    bool squelch = r->c.discriminator && r->c.noise_squelch;
+    bool decode  = r->c.discriminator && r->c.tone_hz > 0;
+    bool open[FM_BLOCK / FM_SQ_STEP];
+    int  o = 0;
+
+    for (int i = 0; i < FM_BLOCK; i++) {
+        double x = in[i];
+
+        if (squelch) {
+            double n = fm_filter_run(&r->nbp_lo, fm_filter_run(&r->nbp_hi, x / 32768.0));
+            r->npow += na * (n * n - r->npow);
+            if (++r->step_n == FM_SQ_STEP) {
+                r->step_n = 0;
+                open[i / FM_SQ_STEP] = squelch_step(r) != FM_SQ_CLOSED;
+            }
+        }
+
+        if (decode) {
+            double s = fm_filter_run(&r->sub, x / 32768.0);
+            r->ti  += ta * (s * cos(r->tone_ph) - r->ti);
+            r->tq  += ta * (s * sin(r->tone_ph) - r->tq);
+            r->ti2 += ta * (r->ti - r->ti2);
+            r->tq2 += ta * (r->tq - r->tq2);
+            r->tpow += ta * (s * s - r->tpow);
+            r->tone_ph += r->tone_w;
+            if (r->tone_ph > 2.0 * M_PI)
+                r->tone_ph -= 2.0 * M_PI;
+        }
+
+        double v = x;
+        if (r->c.discriminator) {
+            v = fm_filter_run(&r->hpf, v);
+            double y = r->de_b0 * v + r->de_b1 * r->de_x1 - r->de_a1 * r->de_y1;
+            r->de_x1 = v; r->de_y1 = y;
+            v = y;
+        }
+        v = fm_filter_run(&r->aa, v);
+        if (++r->phase == 3) {
+            r->phase = 0;
+            out[o++] = sat16(v * r->c.gain);
+        }
+    }
+
+    st->carrier = true;
+    st->close_at = -1;
+    if (squelch) {
+        /* Mute each 1 ms step with the squelch closed: the open part of the block goes
+         * on, so a fast close cuts the noise inside the frame. */
+        for (int j = 0; j < FM_FRAME; j++)
+            if (!open[j / 8])
+                out[j] = 0;
+        st->carrier = r->sq != FM_SQ_CLOSED;
+    }
+
+    st->tone = true;
+    if (decode) {
+        double tp = 2.0 * (r->ti2 * r->ti2 + r->tq2 * r->tq2);
+        r->tone_frac = r->tpow > 1e-12 ? tp / r->tpow : 0.0;
+        r->tone = r->tone_frac >= (r->tone ? r->c.tone_close : r->c.tone_open);
+        st->tone = r->tone;
+    }
+}
+
+/* ── transmit ────────────────────────────────────────────────────────────── */
+
+void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c)
+{
+    memset(t, 0, sizeof(*t));
+    t->c = *c;
+    fm_cheby_lowpass(&t->interp, 8, 3000.0);
+    fm_cheby_highpass(&t->hpf, 8, 300.0);
+    fm_cheby_lowpass(&t->splatter, 6, 3000.0);
+
+    double K = 2.0 * FM_RATE, tz = EMPH_TAU, tp = 1.0 / (2.0 * M_PI * EMPH_TOP_HZ);
+    t->pe_b0 = (1.0 + K * tz) / (1.0 + K * tp);
+    t->pe_b1 = (1.0 - K * tz) / (1.0 + K * tp);
+    t->pe_a1 = (1.0 - K * tp) / (1.0 + K * tp);
+    double g = first_order_gain(t->pe_b0, t->pe_b1, t->pe_a1, 1000.0);
+    t->pe_b0 /= g; t->pe_b1 /= g;
+
+    t->tone_dph = 2.0 * M_PI * c->tone_hz / FM_RATE;
+}
+
+void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
+                   int16_t out[FM_BLOCK])
+{
+    /* A reverse burst is one phase step at its start. A return to normal keeps the
+     * phase as it is: a second step would look like another burst. */
+    if (mode == FM_TONE_REVERSE && t->mode != FM_TONE_REVERSE)
+        t->tone_ph += t->c.reverse_deg * M_PI / 180.0;
+    t->mode = mode;
+    double limit = t->c.limit * 32767.0;
+
+    for (int i = 0; i < FM_BLOCK; i++) {
+        /* Zero-stuffed, so the interpolator needs a gain of 3. */
+        double v = (i % 3 == 0 && frame) ? 3.0 * frame[i / 3] : 0.0;
+        v = fm_filter_run(&t->interp, v) * t->c.gain;
+
+        if (t->c.flat) {
+            v = fm_filter_run(&t->hpf, v);
+            if (t->c.preemphasis) {
+                double y = t->pe_b0 * v + t->pe_b1 * t->pe_x1 - t->pe_a1 * t->pe_y1;
+                t->pe_x1 = v; t->pe_y1 = y;
+                v = y;
+            }
+            if (t->c.limiter) {
+                if (v > limit)  v = limit;
+                if (v < -limit) v = -limit;
+                v = fm_filter_run(&t->splatter, v);
+            }
+        }
+
+        if (t->c.tone_hz > 0 && mode != FM_TONE_OFF) {
+            v += t->c.tone_level * 32767.0 * sin(t->tone_ph);
+            t->tone_ph += t->tone_dph;
+            t->tone_ph = fmod(t->tone_ph + 2.0 * M_PI, 2.0 * M_PI);
+        }
+        out[i] = sat16(v);
+    }
+}

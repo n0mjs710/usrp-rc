@@ -19,6 +19,7 @@ BUILDDIR  = build
 
 SRCS = src/main.c \
        src/radio_mmdvm.c \
+       src/fm_dsp.c \
        src/net.c \
        src/config.c \
        src/usrp_protocol.c \
@@ -110,13 +111,19 @@ CONFIG_TEST_OBJS = $(filter-out $(BUILDDIR)/src/port.o,$(HARNESS_OBJS))
 $(CONFIG_TEST): $(BUILDDIR)/tests/config_test.o $(CONFIG_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
+FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
+
+$(FM_DSP_TEST): $(BUILDDIR)/tests/fm_dsp_test.o $(BUILDDIR)/src/fm_dsp.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST)
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FM_DSP_TEST)
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
 
 -include $(DEPFILES)

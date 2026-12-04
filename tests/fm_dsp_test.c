@@ -1,0 +1,370 @@
+/* Measures src/fm_dsp.c: filter responses with sine waves, the noise squelch with
+ * synthetic discriminator noise, CTCSS decode and generation, and the reverse burst. */
+
+#include "../src/fm_dsp.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <time.h>
+
+static int failures;
+
+static void check(bool ok, const char *what)
+{
+    printf("  %s - %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok)
+        failures++;
+}
+
+static uint32_t rng = 12345;
+static double noise(void)   /* uniform, -1..1 */
+{
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    return (double)rng / 2147483648.0 - 1.0;
+}
+
+static const fm_rx_config_t RX_FLAT_DISC = {
+    .discriminator = true, .gain = 1.0,
+};
+
+/* Sine at hz, amplitude amp (fraction of full scale), through rx; output RMS in dB
+ * relative to the input RMS, after 0.5 s to settle. */
+static double rx_response(const fm_rx_config_t *c, double hz, double amp)
+{
+    fm_rx_t r;
+    fm_rx_init(&r, c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double ph = 0, sum = 0;
+    int n = 0;
+    for (int b = 0; b < 100; b++) {
+        for (int i = 0; i < FM_BLOCK; i++) {
+            in[i] = (int16_t)lrint(amp * 32767.0 * sin(ph));
+            ph += 2 * M_PI * hz / FM_RATE;
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 25)
+            for (int j = 0; j < FM_FRAME; j++, n++)
+                sum += (double)out[j] * out[j];
+    }
+    double rms_in = amp * 32767.0 / sqrt(2.0);
+    return 20.0 * log10(sqrt(sum / n) / rms_in + 1e-12);
+}
+
+static double tx_response(const fm_tx_config_t *c, double hz, double amp, double *peak)
+{
+    fm_tx_t t;
+    fm_tx_init(&t, c);
+    int16_t in[FM_FRAME], out[FM_BLOCK];
+    double ph = 0, sum = 0, pk = 0;
+    int n = 0;
+    for (int b = 0; b < 100; b++) {
+        for (int j = 0; j < FM_FRAME; j++) {
+            in[j] = (int16_t)lrint(amp * 32767.0 * sin(ph));
+            ph += 2 * M_PI * hz / 8000.0;
+        }
+        fm_tx_process(&t, in, FM_TONE_ON, out);
+        if (b >= 25)
+            for (int i = 0; i < FM_BLOCK; i++, n++) {
+                sum += (double)out[i] * out[i];
+                if (abs(out[i]) > pk)
+                    pk = abs(out[i]);
+            }
+    }
+    if (peak)
+        *peak = pk / 32767.0;
+    return 20.0 * log10(sqrt(sum / n) / (amp * 32767.0 / sqrt(2.0)) + 1e-12);
+}
+
+static void test_rx_filters(void)
+{
+    printf("receive filters, discriminator audio\n");
+    double r1k = rx_response(&RX_FLAT_DISC, 1000, 0.3);
+    double r500 = rx_response(&RX_FLAT_DISC, 500, 0.3);
+    double r2k = rx_response(&RX_FLAT_DISC, 2000, 0.3);
+    double r250 = rx_response(&RX_FLAT_DISC, 250, 0.3);
+    double r150 = rx_response(&RX_FLAT_DISC, 150, 0.3);
+    double r4k2 = rx_response(&RX_FLAT_DISC, 4200, 0.3);
+    double r5k = rx_response(&RX_FLAT_DISC, 5000, 0.3);
+    printf("    1k %.1f  500 %.1f  2k %.1f  250 %.1f  150 %.1f  4k2 %.1f  5k %.1f dB\n",
+           r1k, r500, r2k, r250, r150, r4k2, r5k);
+    check(fabs(r1k) < 0.6, "1 kHz passes at 0 dB");
+    check(fabs(r500 - r1k - 6.0) < 1.5, "de-emphasis: 500 Hz is about +6 dB");
+    check(fabs(r2k - r1k + 6.0) < 1.5, "de-emphasis: 2 kHz is about -6 dB");
+    check(r250 < -25.0, "CTCSS high-pass: 250 Hz is below -25 dB");
+    check(r150 < -60.0, "CTCSS high-pass: 150 Hz is below -60 dB");
+    check(r4k2 < -40.0, "anti-alias: 4.2 kHz is below -40 dB");
+    check(r5k < -45.0, "anti-alias: 5 kHz is below -45 dB");
+
+    printf("receive filters, processed audio\n");
+    fm_rx_config_t p = {.discriminator = false, .gain = 1.0};
+    double p1k = rx_response(&p, 1000, 0.3), p2k = rx_response(&p, 2000, 0.3);
+    double p300 = rx_response(&p, 300, 0.3), p4k2 = rx_response(&p, 4200, 0.3);
+    printf("    1k %.1f  2k %.1f  300 %.1f  4k2 %.1f dB\n", p1k, p2k, p300, p4k2);
+    check(fabs(p1k) < 0.6 && fabs(p2k) < 0.6 && fabs(p300) < 0.6, "flat 300-2000 Hz");
+    check(p4k2 < -40.0, "anti-alias: 4.2 kHz is below -40 dB");
+}
+
+static void test_tx_filters(void)
+{
+    printf("transmit, flat audio\n");
+    fm_tx_config_t c = {.flat = true, .preemphasis = true, .gain = 1.0};
+    double t1k = tx_response(&c, 1000, 0.2, NULL), t2k = tx_response(&c, 2000, 0.2, NULL);
+    double t500 = tx_response(&c, 500, 0.2, NULL), t150 = tx_response(&c, 150, 0.2, NULL);
+    printf("    1k %.1f  500 %.1f  2k %.1f  150 %.1f dB\n", t1k, t500, t2k, t150);
+    check(fabs(t1k) < 0.6, "1 kHz passes at 0 dB");
+    check(fabs(t2k - t1k - 6.0) < 1.5, "pre-emphasis: 2 kHz is about +6 dB");
+    check(fabs(t500 - t1k + 6.0) < 1.5, "pre-emphasis: 500 Hz is about -6 dB");
+    check(t150 < -50.0, "voice high-pass: 150 Hz is below -50 dB");
+
+    c.preemphasis = false;
+    double n2k = tx_response(&c, 2000, 0.2, NULL);
+    check(fabs(n2k) < 0.6, "pre-emphasis off: 2 kHz at 0 dB");
+
+    c.preemphasis = true;
+    c.limiter = true;
+    c.limit = 0.3;
+    double pk;
+    tx_response(&c, 2500, 0.5, &pk);
+    printf("    limiter at 0.30, 2.5 kHz at 0.5 in: peak %.3f\n", pk);
+    /* Clipped hard, a tone becomes a square wave; the splatter filter leaves its
+     * fundamental, 4/pi of the clip level. */
+    check(pk < 0.3 * 4.0 / M_PI * 1.05, "limiter: peak within 4/pi of the limit");
+}
+
+/* Complex correlation of the output with the tone, block by block: amplitude and phase. */
+static void tone_measure(const int16_t *x, int n, double hz, long start, double *amp, double *ph)
+{
+    double re = 0, im = 0;
+    for (int i = 0; i < n; i++) {
+        double w = 2 * M_PI * hz * (double)(start + i) / FM_RATE;
+        re += x[i] * cos(w);
+        im -= x[i] * sin(w);
+    }
+    *amp = 2.0 * sqrt(re * re + im * im) / n / 32767.0;
+    *ph = atan2(im, re) * 180.0 / M_PI;
+}
+
+static void test_tx_tone(void)
+{
+    printf("transmit CTCSS\n");
+    fm_tx_config_t c = {.flat = true, .tone_hz = 100.0, .tone_level = 0.1,
+                        .reverse_deg = -120.0, .gain = 1.0};
+    fm_tx_t t;
+    fm_tx_init(&t, &c);
+    int16_t out[FM_BLOCK];
+    double a, p1, p2;
+    long s = 0;
+    for (int b = 0; b < 10; b++, s += FM_BLOCK)
+        fm_tx_process(&t, NULL, FM_TONE_ON, out);
+    tone_measure(out, FM_BLOCK, 100.0, s - FM_BLOCK, &a, &p1);
+    printf("    100 Hz level %.3f\n", a);
+    check(fabs(a - 0.1) < 0.01, "tone level 0.1");
+
+    fm_tx_process(&t, NULL, FM_TONE_REVERSE, out);
+    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p2);
+    double d = fmod(p2 - p1 + 540.0, 360.0) - 180.0;
+    printf("    reverse burst: phase step %.1f deg\n", d);
+    check(fabs(d + 120.0) < 3.0, "reverse burst shifts the phase -120 deg");
+    s += FM_BLOCK;
+
+    fm_tx_process(&t, NULL, FM_TONE_REVERSE, out);
+    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p1);
+    d = fmod(p1 - p2 + 540.0, 360.0) - 180.0;
+    check(fabs(d) < 3.0, "the burst is one step, then the tone continues");
+    s += FM_BLOCK;
+
+    fm_tx_process(&t, NULL, FM_TONE_OFF, out);
+    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p1);
+    check(a < 0.001, "chicken burst: no tone");
+}
+
+/* ── noise squelch ───────────────────────────────────────────────────────── */
+
+#define NOISE_AMP 0.5
+
+/* One block of synthetic discriminator audio: a 1 kHz tone at 0.3 and noise reduced by
+ * `quieting` dB (0 = no signal: noise only). */
+static void disc_block(int16_t *in, double quieting, bool carrier, double *ph)
+{
+    double na = NOISE_AMP * pow(10.0, -quieting / 20.0);
+    for (int i = 0; i < FM_BLOCK; i++) {
+        double v = na * noise();
+        if (carrier)
+            v += 0.3 * sin(*ph);
+        *ph += 2 * M_PI * 1000.0 / FM_RATE;
+        in[i] = (int16_t)lrint(v * 32767.0);
+    }
+}
+
+static double noise_ref_db(void)
+{
+    fm_rx_config_t c = {.discriminator = true, .noise_squelch = true, .open_db = 99,
+                        .close_db = 99, .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double ph = 0, sum = 0;
+    for (int b = 0; b < 50; b++) {
+        disc_block(in, 0, false, &ph);
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 10)
+            sum += -r.quieting_db;
+    }
+    return sum / 40.0;
+}
+
+typedef struct { int open_ms, close_ms; bool chopped; } sq_result_t;
+
+/* Carrier at `quieting` from 200 ms to 1200 ms, noise only after it. With `flutter`,
+ * the carrier fades out for 30 ms each 150 ms. Times in ms from the start, -1 = never. */
+static sq_result_t run_squelch(fm_rx_config_t *c, double quieting, bool flutter)
+{
+    fm_rx_t r;
+    fm_rx_init(&r, c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double ph = 0;
+    sq_result_t res = {-1, -1, false};
+    bool was = false;
+    for (int b = 0; b < 100; b++) {
+        int ms = b * 20;
+        bool on = ms >= 200 && ms < 1200;
+        bool fade = flutter && on && ms > 300 && (ms % 150) < 30;
+        disc_block(in, on && !fade ? quieting : 0, on && !fade, &ph);
+        fm_rx_process(&r, in, out, &st);
+        if (st.carrier && !was && res.open_ms < 0)
+            res.open_ms = ms;
+        if (!st.carrier && was) {
+            if (ms < 1200)
+                res.chopped = true;
+            int k = FM_FRAME;
+            while (k > 0 && out[k - 1] == 0)
+                k--;
+            res.close_ms = ms + k / 8;   /* the first muted 1 ms step */
+        }
+        was = st.carrier;
+    }
+    return res;
+}
+
+static void test_noise_squelch(void)
+{
+    printf("noise squelch\n");
+    double ref = noise_ref_db();
+    printf("    no-signal noise level %.1f dBFS\n", ref);
+    fm_rx_config_t c = {.discriminator = true, .noise_squelch = true, .noise_ref_db = ref,
+                        .open_db = 8, .close_db = 6, .strong_db = 20, .weak_tail_ms = 200,
+                        .gain = 1.0};
+
+    sq_result_t none = run_squelch(&c, 0, false);
+    check(none.open_ms < 0, "noise only: stays closed");
+
+    sq_result_t s = run_squelch(&c, 30, false);
+    printf("    strong (30 dB): open at %d ms, close at %d ms\n", s.open_ms, s.close_ms);
+    check(s.open_ms >= 200 && s.open_ms <= 220, "strong: opens in the first frame");
+    check(s.close_ms >= 1200 && s.close_ms <= 1210, "strong: closes in 10 ms, no tail");
+
+    sq_result_t w = run_squelch(&c, 12, false);
+    printf("    weak (12 dB): open at %d ms, close at %d ms\n", w.open_ms, w.close_ms);
+    check(w.open_ms >= 200 && w.open_ms <= 220, "weak: opens in the first frame");
+    check(w.close_ms >= 1390 && w.close_ms <= 1420, "weak: closes after the 200 ms tail");
+
+    sq_result_t f = run_squelch(&c, 12, true);
+    printf("    weak with flutter: close at %d ms, chopped %s\n", f.close_ms,
+           f.chopped ? "yes" : "no");
+    check(!f.chopped, "weak with flutter: the tail bridges each fade");
+
+    sq_result_t fs = run_squelch(&c, 30, true);
+    printf("    strong with flutter: chopped %s\n", fs.chopped ? "yes" : "no");
+    check(fs.chopped, "strong signal fades are not bridged (Micor fast close)");
+}
+
+/* ── CTCSS decode ────────────────────────────────────────────────────────── */
+
+/* Returns ms to detect, or -1 within 2 s. Voice at 1 kHz 0.3, tone at tone_amp. */
+static int run_decode(double decode_hz, double tone_hz, double tone_amp, double *frac)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = decode_hz, .tone_open = 0.3,
+                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double ph = 0, tph = 0;
+    int found = -1;
+    for (int b = 0; b < 100; b++) {
+        for (int i = 0; i < FM_BLOCK; i++) {
+            double v = 0.3 * sin(ph) + tone_amp * sin(tph) + 0.02 * noise();
+            ph += 2 * M_PI * 1000.0 / FM_RATE;
+            tph += 2 * M_PI * tone_hz / FM_RATE;
+            in[i] = (int16_t)lrint(v * 32767.0);
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (st.tone && found < 0)
+            found = (b + 1) * 20;
+    }
+    *frac = r.tone_frac;
+    return found;
+}
+
+static void test_decode(void)
+{
+    printf("CTCSS decode\n");
+    double f;
+    int t = run_decode(100.0, 100.0, 0.05, &f);
+    printf("    100.0 Hz tone: detected at %d ms, fraction %.2f\n", t, f);
+    check(t > 0 && t <= 400, "detects its tone in 400 ms");
+    t = run_decode(100.0, 103.5, 0.05, &f);
+    printf("    103.5 Hz tone: %d, fraction %.2f\n", t, f);
+    check(t < 0, "ignores the next tone up (103.5 Hz)");
+    t = run_decode(100.0, 97.4, 0.05, &f);
+    check(t < 0, "ignores the next tone down (97.4 Hz)");
+    t = run_decode(100.0, 100.0, 0.0, &f);
+    printf("    no tone: fraction %.2f\n", f);
+    check(t < 0, "no tone: not detected");
+}
+
+static void test_cpu(void)
+{
+    fm_rx_config_t rc = {.discriminator = true, .noise_squelch = true, .noise_ref_db = 0,
+                         .open_db = 8, .close_db = 6, .strong_db = 20, .weak_tail_ms = 200,
+                         .tone_hz = 100.0, .tone_open = 0.3, .tone_close = 0.15, .gain = 1.0};
+    fm_tx_config_t tc = {.flat = true, .preemphasis = true, .limiter = true, .limit = 0.5,
+                         .tone_hz = 100.0, .tone_level = 0.1, .reverse_deg = -120, .gain = 1.0};
+    fm_rx_t r;
+    fm_tx_t t;
+    fm_rx_init(&r, &rc);
+    fm_tx_init(&t, &tc);
+    int16_t in[FM_BLOCK] = {0}, out8[FM_FRAME], out[FM_BLOCK];
+    fm_rx_status_t st;
+    double ph = 0;
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (int i = 0; i < 500; i++) {   /* 10 s of audio */
+        disc_block(in, 20, true, &ph);
+        fm_rx_process(&r, in, out8, &st);
+        fm_tx_process(&t, out8, FM_TONE_ON, out);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    double s = (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) / 1e9;
+    printf("cpu: 10 s of receive + transmit in %.3f s (%.1f%% of one core)\n", s, s * 10.0);
+}
+
+int main(void)
+{
+    test_rx_filters();
+    test_tx_filters();
+    test_tx_tone();
+    test_noise_squelch();
+    test_decode();
+    test_cpu();
+    if (failures) {
+        printf("==== %d FAILED ====\n", failures);
+        return 1;
+    }
+    printf("==== all fm_dsp checks passed ====\n");
+    return 0;
+}
