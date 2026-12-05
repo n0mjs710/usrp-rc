@@ -16,9 +16,9 @@
 #define RIPPLE_DB    0.5
 #define EMPH_TAU     750e-6
 #define EMPH_TOP_HZ  8000.0   /* pre-emphasis stops rising here */
-#define NOISE_TAU    0.003    /* noise power smoothing */
-#define OPEN_MS      3        /* quieting above open_db this long opens the squelch */
-#define STRONG_SKIP  10       /* ms before the close not used by the strong test */
+#define NOISE_TAU    0.020    /* noise envelope: the RC after the rectifier */
+#define STRONG_FROM  30       /* the strong test averages the envelope from this many ms */
+#define STRONG_TO    100      /* ... to this many ms before the close: clear of the drop */
 #define TONE_TAU     0.04     /* CTCSS decode smoothing, each of two stages */
 #define TONE_GATE    0.8      /* frequency gate: this part of half the way to the next tone */
 #define TONE_HOLD    1.5      /* the gate widens this much while the tone is decoded */
@@ -145,6 +145,8 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     r->de_b0 /= g; r->de_b1 /= g;
 
     r->sq = FM_SQ_CLOSED;
+    /* The envelope starts at the no-signal noise, closed, as a charged capacitor would. */
+    r->nenv = pow(10.0, c->noise_ref_db / 20.0) / sqrt(M_PI / 2.0);
     for (int i = 0; i < 100; i++)
         r->hist[i] = -100.0;
 
@@ -166,7 +168,9 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
 /* One 1 ms squelch decision. Returns the state after it. */
 static fm_sq_state_t squelch_step(fm_rx_t *r)
 {
-    double level = 10.0 * log10(r->npow + 1e-20);
+    /* For noise, the mean of |x| is sqrt(2/pi) of its RMS: scaled back, the level reads
+     * as power, the same as the measured rx_noise_ref. */
+    double level = 20.0 * log10(r->nenv * sqrt(M_PI / 2.0) + 1e-20);
     double q = r->c.noise_ref_db - level;
     r->quieting_db = q;
     r->hist[r->hist_pos] = q;
@@ -174,27 +178,23 @@ static fm_sq_state_t squelch_step(fm_rx_t *r)
 
     switch (r->sq) {
     case FM_SQ_CLOSED:
-        r->open_count = q >= r->c.open_db ? r->open_count + 1 : 0;
-        if (r->open_count >= OPEN_MS)
+        if (q >= r->c.open_db)
             r->sq = FM_SQ_OPEN;
         break;
     case FM_SQ_OPEN:
         if (q < r->c.close_db) {
-            /* Strong: the quieting stayed at strong_db or more for the 100 ms before the
-             * drop. The last STRONG_SKIP ms are the drop itself. */
-            double min = 1e9;
-            for (int i = STRONG_SKIP; i < 100; i++) {
-                double h = r->hist[(r->hist_pos + 99 - i) % 100];
-                if (h < min)
-                    min = h;
-            }
-            if (min >= r->c.strong_db) {
+            /* Strong: the average quieting from STRONG_TO to STRONG_FROM ms before the
+             * close is at strong_db or more. The envelope takes about 15 ms to fall
+             * through the drop, so the window stays clear of it. */
+            double sum = 0.0;
+            for (int i = STRONG_FROM; i < STRONG_TO; i++)
+                sum += r->hist[(r->hist_pos + 99 - i) % 100];
+            if (sum / (STRONG_TO - STRONG_FROM) >= r->c.strong_db) {
                 r->sq = FM_SQ_CLOSED;
             } else {
                 r->sq = FM_SQ_TAIL;
                 r->tail_left_ms = r->c.weak_tail_ms;
             }
-            r->open_count = 0;
         }
         break;
     case FM_SQ_TAIL:
@@ -254,7 +254,7 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
 
         if (squelch) {
             double n = fm_filter_run(&r->nbp_lo, fm_filter_run(&r->nbp_hi, x / 32768.0));
-            r->npow += na * (n * n - r->npow);
+            r->nenv += na * (fabs(n) - r->nenv);
             if (++r->step_n == FM_SQ_STEP) {
                 r->step_n = 0;
                 open[i / FM_SQ_STEP] = squelch_step(r) != FM_SQ_CLOSED;

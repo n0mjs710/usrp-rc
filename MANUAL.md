@@ -2115,8 +2115,8 @@ audio. Because it is 0 dB at 300 Hz, a 1 kHz tone comes out approximately 9 dB b
 its level at the codec input.
 
 With `cos`, the frame in which COS goes inactive passes in full: up to 20 ms of squelch
-tail. To remove it, set `[audio] ste_delay_ms` to 20 or more. The noise squelch mutes in
-steps of 1 ms and does not need this.
+tail. With `noise`, approximately 15 ms of noise passes before the envelope closes the
+squelch. To remove either tail, set `[audio] ste_delay_ms` to 20 or more.
 
 ### 14.4 Noise squelch
 
@@ -2124,20 +2124,30 @@ The noise squelch measures the noise from 5 to 9 kHz in the discriminator audio.
 signal decreases this noise ("quieting"). The settings are in dB of quieting, relative to
 the noise with no signal, `rx_noise_ref`.
 
-The noise power is averaged with a time constant of 3 ms. The squelch makes a decision
-each 1 ms.
+The squelch operates as an analog noise squelch does:
+
+| Stage | Function |
+| --- | --- |
+| Band-pass filter, 5 to 9 kHz | Keeps the noise above the voice band |
+| Rectifier | Full-wave, ideal |
+| Envelope, 20 ms | Smooths the rectified noise, as an RC filter does |
+| Comparator | Opens at `rx_noise_open`, closes below `rx_noise_close`. The difference is the hysteresis. |
+
+The comparator makes a decision each 1 ms. The envelope sets the speed: with a strong
+signal, the squelch opens in approximately 20 ms and closes approximately 15 ms after
+the carrier stops.
 
 The squelch closes as a Motorola MICOR squelch does:
 
 | Signal | Close | Function |
 | --- | --- | --- |
-| Strong: quieting at `rx_noise_strong` or more from 100 ms to 10 ms before the drop | At once, with no tail | No squelch tail on a strong signal |
+| Strong: average quieting at `rx_noise_strong` or more from 100 ms to 30 ms before the close | At once, with no tail | No squelch tail on a strong signal |
 | Weak: below `rx_noise_strong` | After `rx_noise_tail_ms`. If the quieting goes above `rx_noise_open` again in this time, the squelch stays open. | A weak or fluttering signal is not chopped |
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Measure it, see the procedure. |
-| `rx_noise_open` | 8 | Quieting that opens the squelch. It must stay above this for 3 ms. |
+| `rx_noise_open` | 8 | Quieting that opens the squelch |
 | `rx_noise_close` | 6 | Quieting below which the squelch closes, or starts the tail |
 | `rx_noise_strong` | 20 | Quieting of a strong signal |
 | `rx_noise_tail_ms` | 200 | The tail after a weak signal |

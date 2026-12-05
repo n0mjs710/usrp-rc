@@ -306,7 +306,7 @@ static void test_noise_squelch(void)
     sq_result_t s = run_squelch(&c, 30, false);
     printf("    strong (30 dB): open at %d ms, close at %d ms\n", s.open_ms, s.close_ms);
     check(s.open_ms >= 200 && s.open_ms <= 220, "strong: opens in the first frame");
-    check(s.close_ms >= 1200 && s.close_ms <= 1210, "strong: closes in 10 ms, no tail");
+    check(s.close_ms >= 1200 && s.close_ms <= 1220, "strong: closes in 20 ms, no tail");
 
     sq_result_t w = run_squelch(&c, 12, false);
     printf("    weak (12 dB): open at %d ms, close at %d ms\n", w.open_ms, w.close_ms);

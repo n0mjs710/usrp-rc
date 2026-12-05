@@ -62,10 +62,9 @@ typedef struct {
     double de_b0, de_b1, de_a1, de_x1, de_y1;   /* de-emphasis, 750 us */
     int    phase;           /* decimation phase, 0..2 */
     /* noise squelch */
-    double npow;            /* smoothed noise power */
+    double nenv;            /* noise envelope: rectified, then smoothed */
     int    step_n;
     fm_sq_state_t sq;
-    int    open_count;      /* ms above open_db, while closed */
     int    tail_left_ms;
     double hist[100];       /* quieting each ms, for the strong test */
     int    hist_pos;
