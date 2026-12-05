@@ -57,7 +57,7 @@ typedef struct {
     fm_rx_config_t c;
     fm_filter_t hpf;        /* CTCSS out of the voice, 300 Hz */
     fm_filter_t aa;         /* anti-alias for 24 kHz -> 8 kHz */
-    fm_filter_t nbp_hi, nbp_lo;   /* noise band, 5-9 kHz */
+    fm_filter_t nbp_hi, nbp_lo;   /* noise band, 4-5 kHz */
     fm_filter_t sub;        /* sub-audible band for CTCSS decode */
     double de_b0, de_b1, de_a1, de_x1, de_y1;   /* de-emphasis, 750 us */
     int    phase;           /* decimation phase, 0..2 */

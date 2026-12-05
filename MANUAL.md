@@ -2120,7 +2120,7 @@ squelch. To remove either tail, set `[audio] ste_delay_ms` to 20 or more.
 
 ### 14.4 Noise squelch
 
-The noise squelch measures the noise from 5 to 9 kHz in the discriminator audio. A
+The noise squelch measures the noise from 4 to 5 kHz in the discriminator audio. A
 signal decreases this noise ("quieting"). The settings are in dB of quieting, relative to
 the noise with no signal, `rx_noise_ref`.
 
@@ -2128,7 +2128,7 @@ The squelch operates as an analog noise squelch does:
 
 | Stage | Function |
 | --- | --- |
-| Band-pass filter, 5 to 9 kHz | Keeps the noise above the voice band |
+| Band-pass filter, 4 to 5 kHz | Keeps the noise above the voice band. Near the threshold of the receiver, the noise quiets first at low frequencies, so a low band detects a weak signal sooner. Above 4 kHz, the 3 kHz audio filter of the transmitter keeps voice out. |
 | Rectifier | Full-wave, ideal |
 | Envelope, 20 ms | Smooths the rectified noise, as an RC filter does |
 | Comparator | Opens at `rx_noise_open`, closes below `rx_noise_close`. The difference is the hysteresis. |

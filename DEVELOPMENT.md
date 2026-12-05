@@ -206,6 +206,11 @@ that writes to disk during normal running. It saves on a timer rather than per k
 go easy on SD cards, plus once at a reset so a power failure can't bring the old figures
 back, and uses a temp file and rename so a power failure can't corrupt it.
 
+## rb-nano bench tests
+
+Methods, analysis tools and results for the noise squelch and CTCSS decode, and the
+checklist for the reference receiver: [tests/bench/README.md](tests/bench/README.md).
+
 ## Target platform
 
 Developed on a Raspberry Pi 3B+ (similar architecture/OS to the production

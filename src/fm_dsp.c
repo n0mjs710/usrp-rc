@@ -134,8 +134,11 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     r->c = *c;
     fm_cheby_highpass(&r->hpf, 10, 300.0);
     fm_cheby_lowpass(&r->aa, 8, 3000.0);
-    fm_cheby_highpass(&r->nbp_hi, 4, 5000.0);
-    fm_cheby_lowpass(&r->nbp_lo, 4, 9000.0);
+    /* 4-5 kHz: near threshold, the noise quiets from the bottom up, so a low band sees a
+     * weak carrier first; above 4 kHz, the transmitter's 3 kHz audio filter keeps voice
+     * out. SA818 bench captures, 2026-12-05. */
+    fm_cheby_highpass(&r->nbp_hi, 4, 4000.0);
+    fm_cheby_lowpass(&r->nbp_lo, 4, 5000.0);
     fm_cheby_lowpass(&r->sub, 8, 300.0);
 
     double K = 2.0 * FM_RATE * EMPH_TAU;
