@@ -38,8 +38,8 @@ This manual applies to `usrp-rc` version 1.2. To see the installed version, ente
 ### 1.1 Scope
 
 `usrp-rc` is a repeater controller for an FM repeater with one network link. It connects
-to the radio through MMDVM-Host, or directly through the audio codec and GPIO lines of
-the computer. See [section 14](#14-radio-interface). It controls IDs, courtesy tones, the time-out timer, messages, macros, a schedule and
+to the radio through MMDVM-Host, or directly through the rb-nano interface board on a
+NanoPi NEO. See [section 14](#14-radio-interface). It controls IDs, courtesy tones, the time-out timer, messages, macros, a schedule and
 DTMF commands.
 
 The operator programs `usrp-rc` with a text configuration file. DTMF programming is not
@@ -53,7 +53,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | 3 to 10 | Functions and their configuration | Repeater operators |
 | 11 | All settings, with defaults and ranges | Repeater operators |
 | 12 and 13 | Examples, log messages and fault isolation | Repeater operators |
-| 14 | The radio interface: MMDVM-Host, or the codec and GPIO lines | Repeater builders |
+| 14 | The radio interface: MMDVM-Host, or rb-nano | Repeater builders |
 | Appendix C | The producer interface | Producer authors, and operators who use a producer |
 
 ### 1.3 Terms
@@ -1781,15 +1781,15 @@ See [section 5](#5-messages) and [section 7](#7-macros-and-schedule).
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `interface` | `mmdvm` | `mmdvm`, `codec` | The connection to the radio. See [14.1](#141-function). |
+| `interface` | `mmdvm` | `mmdvm`, `rb-nano` | The connection to the radio. See [14.1](#141-function). |
 
-### 11.15 `[codec]`
+### 11.15 `[rb-nano]`
 
-Applies when `[radio] interface = codec`. See [section 14](#14-radio-interface).
+Applies when `[radio] interface = rb-nano`. See [section 14](#14-radio-interface). The
+board sets the pins and the codec device: they have no settings.
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `device` | `hw:0,0` | | ALSA hardware device, `hw:CARD,DEVICE` |
 | `rx_audio` | None | `discriminator`, `processed` | Necessary. See [14.3](#143-receiver-connection). |
 | `rx_carrier` | None | `cos`, `noise` | Necessary |
 | `rx_tone` | `none` | `none`, `gpio`, `decode` | |
@@ -1801,28 +1801,17 @@ Applies when `[radio] interface = codec`. See [section 14](#14-radio-interface).
 | `rx_noise_tail_ms` | `200` | 0-2000 | Tail after a weak signal |
 | `rx_tone_open` | `0.3` | 0-1 | See [14.5](#145-ctcss-decode) |
 | `rx_tone_close` | `0.15` | 0-1 | Not above `rx_tone_open` |
-| `rx_gain` | `1.0` | 0-100 | See [14.9](#149-levels-and-timing) |
-| `tx_audio` | None | `flat`, `processed` | Necessary. See [14.6](#146-transmitter-connection). |
-| `tx_tone` | `none` | `none`, `gpio`, `generate` | |
-| `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone = generate` |
+| `rx_gain` | `1.0` | 0-10 | See [14.8](#148-levels-and-timing) |
+| `tx_tone` | `none` | `none`, `main`, `aux` | See [14.6](#146-transmitter-connection) |
+| `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0-1 | |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [14.7](#147-squelch-tail-elimination) |
-| `tx_preemphasis` | `true` | `true`, `false` | Applies when `tx_audio = flat` |
-| `tx_limiter` | `true` | `true`, `false` | Applies when `tx_audio = flat`. Set `false` when the radio limits its direct input. |
-| `tx_limit` | `0.5` | 0.01-1 | |
-| `tx_gain` | `1.0` | 0-100 | |
-| `ptt_gpio` | None | | Necessary. See [14.8](#148-gpio-lines). |
-| `ptt_polarity` | `active_high` | `active_high`, `active_low` | |
-| `cos_gpio` | None | | Necessary when `rx_carrier = cos` |
-| `cos_polarity` | `active_high` | `active_high`, `active_low` | |
-| `tone_gpio` | None | | Necessary when `rx_tone = gpio` |
-| `tone_polarity` | `active_high` | `active_high`, `active_low` | |
-| `tx_tone_gpio` | None | | Necessary when `tx_tone = gpio` |
-| `tx_tone_polarity` | `active_high` | `active_high`, `active_low` | |
-| `gpio_debounce_ms` | `20` | 0-500 | |
+| `tx_preemphasis` | `true` | `true`, `false` | Must be `true` when `tx_tone = main` |
+| `tx_limit` | `0.5` | 0, or 0.01-1 | 0 = no limiter, with a warning |
+| `tx_level_db` | `-10` | -30 to 0 | Line Out gain, dB |
 
-`rx_audio`, `rx_carrier` and `tx_audio` have no defaults. The radio wiring decides them,
-and a wrong default gives audio that operates but is incorrect.
+`rx_audio` and `rx_carrier` have no defaults. The radio wiring decides them, and a wrong
+default gives audio that operates but is incorrect.
 
 > **Note:** `[audio] ste_delay_ms` is a different function. It delays received audio to
 > remove the squelch tail of the repeater receiver. `tx_ste` removes the squelch tail in
@@ -2005,13 +1994,15 @@ find the cause of a problem.
 | The usage count does not reset | No macro with `stats=reset` executes. | Add a one-shot. See [10.2](#102-reset). |
 | Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
 | No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_on = false`. |
-| `codec: rx_noise_ref is not set` | The noise squelch has no reference. It stays closed. | Measure the reference. See [14.4](#144-noise-squelch). |
-| `codec: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
-| `codec: hw:0,0 ... Invalid argument` at start | The codec cannot operate at 24000 Hz, one channel, or the device is wrong. | Examine `aplay -l`. Set `device`. |
-| `codec: ... GPIO ...: Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |
-| `codec: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
-| `codec: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
-| The squelch does not open with a signal | No discriminator audio, or the capture switch is off. | Look at the quieting in `codec: RX started`. Examine the `amixer` settings. See [README.md](README.md#codec-interface-setup). |
+| `rb-nano: rx_noise_ref is not set` | The noise squelch has no reference. It stays closed. | Measure the reference. See [14.4](#144-noise-squelch). |
+| `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
+| `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
+| `gpio: ... Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |
+| `gpio: ctcss GPIO 'PG6' ...` at start | The `uart1` overlay uses `PG6`. | Remove `uart1` from `overlays=`. See [README.md](README.md#rb-nano-setup). |
+| `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
+| `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
+| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the board. |
+| The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. With no board, the inputs of the NanoPi NEO can float low. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
 ## 14. Radio interface
@@ -2023,22 +2014,48 @@ find the cause of a problem.
 | `[radio] interface` | Connection | Settings |
 | --- | --- | --- |
 | `mmdvm` (default) | MMDVM-Host on the same computer, FM Network protocol | `[mmdvm]` |
-| `codec` | The audio codec and GPIO lines of the computer, direct to the radio. No MMDVM. | `[codec]` |
+| `rb-nano` | The rb-nano interface board on a NanoPi NEO, direct to the radio. No MMDVM. | `[rb-nano]` |
 
-The repeater functions are the same with both interfaces. With `codec`, `usrp-rc` also
-does the receiver and transmitter audio processing that the MMDVM modem and MMDVM-Host
-do with `mmdvm`.
+The repeater functions are the same with both interfaces. With `rb-nano`, `usrp-rc`
+also does the receiver and transmitter audio processing that the MMDVM modem and
+MMDVM-Host do with `mmdvm`.
 
-The `codec` interface supports one radio port.
+The `rb-nano` interface supports one radio port.
 
-### 14.2 Supported hardware
+### 14.2 rb-nano hardware
 
 | Item | Requirement |
 | --- | --- |
-| Computer | NanoPi NEO (Allwinner H3) with Armbian, `analog-codec` overlay enabled. For the setup, see [README.md](README.md#codec-interface-setup). |
-| Codec | The H3 internal codec, 24000 Hz, one channel. `usrp-rc` sets this rate on the hardware device. It does not resample. |
-| COS, tone detect | GPIO inputs, 3.3 V logic, through the interface board |
-| PTT, tone enable | GPIO outputs, through the interface board |
+| Computer | NanoPi NEO (Allwinner H3) with Armbian. `analog-codec` overlay on, `uart1` overlay off. For the setup, see [README.md](README.md#rb-nano-setup). |
+| Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. It does not resample. |
+| Interface board | rb-nano |
+
+The board sets the connections. They have no settings.
+
+| Signal | Codec or GPIO | Direction | Active |
+| --- | --- | --- | --- |
+| Receive audio | MIC1, single-ended, through the level control on the board | Input | |
+| MAIN TX audio | Line Out, left | Output | |
+| AUX TX audio | Line Out, right, through the CTCSS low-pass filter on the board | Output | |
+| PTT | `PA6` | Output | High |
+| ~COS | `PG11` | Input | Low |
+| ~CTCSS (tone detect) | `PG6` | Input | Low |
+
+The kernel debounces the inputs: an input must be stable for 20 ms before a change is
+accepted. PTT is inactive at start and at stop.
+
+The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
+~CTCSS line and does not start.
+
+`usrp-rc` sets the codec controls at start, and overwrites the values set with `amixer`:
+
+| Control | Value |
+| --- | --- |
+| Capture source | MIC1 only |
+| `Mic1 Boost` | 0 (0 dB) |
+| `ADC Gain` | 0 dB |
+| `DAC` | 0 dB. The DAC output goes to Line Out only. |
+| `Line Out` | On, at `tx_level_db`. See [14.8](#148-levels-and-timing). |
 
 ### 14.3 Receiver connection
 
@@ -2049,10 +2066,10 @@ do.
 | --- | --- | --- |
 | `rx_audio` | `discriminator` | Unfiltered audio from the discriminator. It contains the CTCSS tone, the noise above the voice band, and pre-emphasized voice. |
 | | `processed` | Speaker or line audio. The radio has removed the CTCSS tone and applied de-emphasis. The audio can be squelch-gated. |
-| `rx_carrier` | `cos` | A GPIO input shows carrier |
+| `rx_carrier` | `cos` | The ~COS input shows carrier |
 | | `noise` | `usrp-rc` detects carrier from the noise in the audio (noise squelch). See [14.4](#144-noise-squelch). |
 | `rx_tone` | `none` | No CTCSS is necessary |
-| | `gpio` | A GPIO input shows the correct CTCSS tone |
+| | `gpio` | The ~CTCSS input shows the correct CTCSS tone |
 | | `decode` | `usrp-rc` decodes the CTCSS tone from the audio. See [14.5](#145-ctcss-decode). |
 
 Noise squelch and CTCSS decode need discriminator audio. Processed audio does not
@@ -2064,7 +2081,7 @@ contain the noise or the tone.
 | `processed` | `cos` | `decode` | **Error** |
 | `processed` | `noise` | any | **Error** |
 | `discriminator` | `cos` | `none`, `gpio`, `decode` | Valid |
-| `discriminator` | `noise` | `none`, `gpio`, `decode` | Valid. With `none` or `decode`, no GPIO input is necessary. |
+| `discriminator` | `noise` | `none`, `gpio`, `decode` | Valid. With `none` or `decode`, no GPIO input is used. |
 
 `usrp-rc --check` shows an error for each invalid combination, and `usrp-rc` does not
 start.
@@ -2080,11 +2097,14 @@ is present. The active receiver is the carrier for all timers and events. See
 | Noise squelch, from the audio before the filters | When `rx_carrier = noise` | No |
 | CTCSS decode, from the audio before the filters | When `rx_tone = decode` | No |
 | CTCSS high-pass filter, 300 Hz | Yes | No |
-| De-emphasis, 6 dB per octave (750 µs) | Yes | No |
+| De-emphasis, 6 dB per octave (750 µs), 0 dB at 300 Hz | Yes | No |
 | Low-pass filter 3000 Hz, and conversion to 8000 Hz | Yes | Yes |
 | `rx_gain` | Yes | Yes |
 
-The filters are 0 dB at 1 kHz. De-emphasis is always on with `discriminator` audio.
+No filter has gain: each one is 0 dB at its highest point. Thus the processing cannot
+clip audio that the codec did not clip. De-emphasis is always on with `discriminator`
+audio. Because it is 0 dB at 300 Hz, a 1 kHz tone comes out approximately 9 dB below
+its level at the codec input.
 
 With `cos`, the frame in which COS goes inactive passes in full: up to 20 ms of squelch
 tail. To remove it, set `[audio] ste_delay_ms` to 20 or more. The noise squelch mutes in
@@ -2096,11 +2116,14 @@ The noise squelch measures the noise from 5 to 9 kHz in the discriminator audio.
 signal decreases this noise ("quieting"). The settings are in dB of quieting, relative to
 the noise with no signal, `rx_noise_ref`.
 
+The noise power is averaged with a time constant of 3 ms. The squelch makes a decision
+each 1 ms.
+
 The squelch closes as a Motorola MICOR squelch does:
 
 | Signal | Close | Function |
 | --- | --- | --- |
-| Strong: quieting at `rx_noise_strong` or more for the 100 ms before the drop | At once, with no tail | No squelch tail on a strong signal |
+| Strong: quieting at `rx_noise_strong` or more from 100 ms to 10 ms before the drop | At once, with no tail | No squelch tail on a strong signal |
 | Weak: below `rx_noise_strong` | After `rx_noise_tail_ms`. If the quieting goes above `rx_noise_open` again in this time, the squelch stays open. | A weak or fluttering signal is not chopped |
 
 | Setting | Default | Function |
@@ -2115,10 +2138,10 @@ Procedure: measure `rx_noise_ref`
 
 1. Set `rx_carrier = noise` and do not set `rx_noise_ref`.
 2. Start `usrp-rc` with no signal on the receiver frequency. The squelch stays closed.
-3. Read the `codec: noise level` lines in the log. One line comes each 5 s.
+3. Read the `rb-nano: noise level` lines in the log. One line comes each 5 s.
 4. Set `rx_noise_ref` to that level, for example `rx_noise_ref = -32.5`.
-5. Restart `usrp-rc`. The log line `codec: RX started  quieting=N dB` shows the quieting
-   of each signal.
+5. Restart `usrp-rc`. The log line `rb-nano: RX started  quieting=N dB` shows the
+   quieting of each signal.
 
 ### 14.5 CTCSS decode
 
@@ -2133,55 +2156,63 @@ tone, and near 0.01 with no tone.
 | `rx_tone_close` | 0.15 | Fraction below which the tone is lost |
 
 The decoder detects a tone at a normal level in approximately 200 ms. A weak tone takes
-longer: at 42 dB below full scale, approximately 500 ms. It ignores the adjacent tones,
-for example 97.4 Hz and 103.5 Hz when it decodes 100.0 Hz.
+longer. It ignores the adjacent tones, for example 97.4 Hz and 103.5 Hz when it decodes
+100.0 Hz.
 
 ### 14.6 Transmitter connection
 
+The MAIN output carries the voice. The AUX output carries only the CTCSS tone, through
+the low-pass filter on the board.
+
 | Setting | Value | Meaning |
 | --- | --- | --- |
-| `tx_audio` | `flat` | Audio goes direct to the modulator. `usrp-rc` applies the voice high-pass filter, and pre-emphasis and the limiter if they are set. |
-| | `processed` | Audio goes to the microphone or line input. The radio applies pre-emphasis and its own filters. |
-| `tx_tone` | `none` | `usrp-rc` does not control a tone. The radio can have a tone encoder that is always on. |
-| | `gpio` | The tone encoder of the radio sends the tone while a GPIO output is active |
-| | `generate` | `usrp-rc` generates the CTCSS tone and adds it to the audio |
+| `tx_tone` | `none` | `usrp-rc` sends no tone. The radio can have a tone encoder that is always on. |
+| | `main` | `usrp-rc` adds the CTCSS tone to the voice on MAIN. MAIN must go to a modulator input. |
+| | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
+| `tx_preemphasis` | `true` | Pre-emphasis on MAIN. For a modulator input. |
+| | `false` | No pre-emphasis. For a microphone or line input, where the radio applies its own. |
 | `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [14.7](#147-squelch-tail-elimination). |
 
-The microphone input of a radio removes low frequencies, so a generated tone needs
-`flat` audio. A chicken burst stops the tone: with `gpio`, the GPIO output goes
-inactive; with `generate`, `usrp-rc` stops the tone. A reverse burst changes the phase
-of the tone, so it needs a generated tone.
+A microphone input removes low frequencies, so a tone on MAIN needs a modulator input,
+and a modulator input needs pre-emphasis. Squelch tail elimination changes the tone, so
+it needs a tone from `usrp-rc`.
 
-| `tx_audio` | `tx_tone` | `tx_ste` | Result |
+| `tx_tone` | `tx_preemphasis` | `tx_ste` | Result |
 | --- | --- | --- | --- |
-| any | `none` | `none` | Valid. With `processed`, `usrp-rc` operates PTT only. |
-| any | `none` | `chicken`, `reverse` | **Error**. `usrp-rc` cannot change the tone. |
-| any | `gpio` | `none`, `chicken` | Valid |
-| any | `gpio` | `reverse` | **Error** |
-| `processed` | `generate` | any | **Error** |
-| `flat` | `generate` | `none`, `chicken`, `reverse` | Valid |
+| `none` | `true`, `false` | `none` | Valid |
+| `none` | any | `chicken`, `reverse` | **Error**. There is no tone to change. |
+| `main` | `true` | any | Valid |
+| `main` | `false` | any | **Error** |
+| `aux` | `true`, `false` | any | Valid |
 
 #### Transmit processing
 
-| Step | `flat` | `processed` |
-| --- | --- | --- |
-| Conversion to 24000 Hz, low-pass filter 3000 Hz | Yes | Yes |
-| `tx_gain` | Yes | Yes |
-| Voice high-pass filter, 300 Hz | Yes | No |
-| Pre-emphasis, 6 dB per octave (750 µs) | When `tx_preemphasis = true` | No |
-| Peak limiter at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limiter = true` | No |
-| CTCSS tone at `tx_tone_level` | When `tx_tone = generate` | When `tx_tone = generate` |
+| Step | When |
+| --- | --- |
+| Conversion to 24000 Hz, low-pass filter 3000 Hz | Always |
+| Voice high-pass filter, 300 Hz | When `tx_tone` is `main` or `aux` |
+| Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_preemphasis = true` |
+| Peak limiter at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
+| CTCSS tone at `tx_tone_level`, added to MAIN | When `tx_tone = main` |
+| CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |
+| Line Out gain, `tx_level_db` (analog) | Always |
 
-The voice high-pass filter keeps voice out of the CTCSS band. The tone is added last, so
-the limiter does not change the tone level.
+The voice high-pass filter keeps voice out of the CTCSS band. The tone is added after
+the limiter, so the limiter does not change the tone level.
 
 The limiter clips at `tx_limit`. The low-pass filter after it removes the harmonics of
 the clipping. A tone that is clipped hard becomes a square wave, and the fundamental of a
 square wave is 4/π (1.27) times the clip level. Thus the peak after the filter can be up
 to 1.27 × `tx_limit`. Set `tx_limit` with a deviation meter and loud, high-pitched audio.
 
-Many radios also limit their direct modulator input, for example the Motorola MTR2000.
-For these radios, set `tx_limiter = false`. Two limiters in series give no improvement.
+`usrp-rc --check` shows an error if the limiter output can clip at full scale:
+
+> 1.27 × `tx_limit` + `tx_tone_level` (when `tx_tone = main`) must be 1 or less.
+
+`tx_limit = 0` turns the limiter off. A modulator input with no limiter is not good
+practice. Use `tx_limit = 0` only when the radio limits its own modulator input, for
+example the Motorola MTR2000, or the audio levels are set with care. `usrp-rc --check`
+shows a warning.
 
 ### 14.7 Squelch tail elimination
 
@@ -2191,8 +2222,8 @@ carrier stops. Users then do not hear a noise burst at the end of each transmiss
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
 | `none` | The transmitter stops. | 0 ms |
-| `chicken` | The tone stops: the `tx_tone` GPIO output goes inactive, or the generated tone stops. The transmitter stays on with no tone, then stops. | 200 ms |
-| `reverse` | The phase of the generated tone shifts −120°. The transmitter stays on, then stops. | 180 ms |
+| `chicken` | The tone stops. The transmitter stays on with no tone, then stops. | 200 ms |
+| `reverse` | The phase of the tone shifts −120°. The transmitter stays on, then stops. | 180 ms |
 
 The reverse burst follows the Motorola convention. Other manufacturers use 180° for
 150 ms.
@@ -2205,34 +2236,33 @@ During the burst, the transmitter sends no audio. The burst time is not included
 A key-up during the burst stops the burst. The tone returns to normal and the repeater
 operates as for a key-up during the hang.
 
-### 14.8 GPIO lines
+### 14.8 Levels and timing
 
-| Line | Direction | Necessary when |
-| --- | --- | --- |
-| `ptt_gpio` | Output | Always |
-| `cos_gpio` | Input | `rx_carrier = cos` |
-| `tone_gpio` | Input | `rx_tone = gpio` |
-| `tx_tone_gpio` | Output | `tx_tone = gpio`. Active with PTT, except during a chicken burst. |
+> **Note:** The level procedures are written after the bench tests.
 
-Give a line by its pin name, for example `PA6` or `PG11`, or as `gpiochipN:LINE`. Each
-line has a polarity setting: `active_high` or `active_low`. The kernel debounces the
-inputs: a COS or tone input must be stable for `gpio_debounce_ms` before a change is
-accepted. Outputs are inactive at start and at stop.
+#### Receive level
 
-### 14.9 Levels and timing
-
-The receive and transmit filters are 0 dB at 1 kHz. Use a 1 kHz test tone to set the
-levels.
+The level control on the board sets the receive level. With discriminator audio, the
+noise with no signal is much louder than voice. A small quantity of clipping on full
+noise is acceptable.
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `rx_gain` | 1.0 | Multiplier on the received audio |
-| `tx_gain` | 1.0 | Multiplier on the transmitted voice, before the limiter |
-| `tx_limit` | 0.5 | Clip level of the limiter, fraction of full scale |
-| `tx_tone_level` | 0.1 | Level of the generated CTCSS tone, fraction of full scale |
+| `rx_gain` | 1.0 | Multiplier on the received audio, after the filters |
 
-The codec has its own analog gain controls. Set them one time with `amixer`, and keep
-them with `alsactl store`. See [README.md](README.md#codec-interface-setup).
+#### Transmit level
+
+The digital audio keeps its full resolution. `tx_level_db` sets the analog gain of the
+codec Line Out, in steps of 1.5 dB. The range stops at −30 dB, so that the audio stays
+well above the output noise of the codec.
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| `tx_level_db` | −10 | Line Out gain, −30 to 0 dB. Both outputs. |
+| `tx_limit` | 0.5 | Clip level of the limiter, fraction of full scale. 0 = off. |
+| `tx_tone_level` | 0.1 | Level of the CTCSS tone, fraction of full scale |
+
+#### Timing
 
 | Timing | Value |
 | --- | --- |

@@ -1,8 +1,8 @@
 # usrp-rc
 
 > [!WARNING]
-> **Development branch `codec-radio`: NOT ready for use.** This branch adds the codec
-> radio interface (`[radio] interface = codec`, NanoPi NEO). It has not been tested with
+> **Development branch `codec-radio`: NOT ready for use.** This branch adds the rb-nano
+> radio interface (`[radio] interface = rb-nano`, NanoPi NEO). It has not been tested with
 > a radio, and its settings and documentation will change. For a repeater in service,
 > use `main`.
 
@@ -54,7 +54,7 @@ Version: 1.2. To update from 1.1 or an earlier `main`, see [UPGRADE.md](UPGRADE.
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [MMDVM-Host integration](#mmdvm-host-integration)
-- [Codec interface setup](#codec-interface-setup)
+- [rb-nano setup](#rb-nano-setup)
 - [Configuration](#configuration)
 - [Operation](#operation)
 - [Voice clips](#voice-clips)
@@ -154,9 +154,9 @@ frame timing.
 
 | Item | Requirement |
 | --- | --- |
-| Computer | The Linux computer that operates MMDVM-Host. For the codec interface: a NanoPi NEO, see [Codec interface setup](#codec-interface-setup). |
+| Computer | The Linux computer that operates MMDVM-Host. For rb-nano: a NanoPi NEO, see [rb-nano setup](#rb-nano-setup). |
 | Operating system | Linux with systemd |
-| MMDVM-Host | Not used with the codec interface. A version with the FM Network protocol (2026 or later). For the full FM audio quality, commit `10a6c78` or later. |
+| MMDVM-Host | Not used with rb-nano. A version with the FM Network protocol (2026 or later). For the full FM audio quality, commit `10a6c78` or later. |
 | MMDVM firmware | For the full FM audio quality, commit `1a3b2ec` or later |
 | Packages | `build-essential`, `pkg-config`, `libopus-dev` |
 
@@ -297,82 +297,73 @@ the ports to agree with `MMDVM-Host.ini`.
 > **Note:** In `MMDVM-Host.ini`, `[FM Network]` `TXAudioGain` also changes the level of
 > controller audio. `PreEmphasis=1` increases high frequencies to the transmitter.
 
-## Codec interface setup
+## rb-nano setup
 
-With `[radio] interface = codec`, `usrp-rc` connects to the radio through the audio
-codec and GPIO lines of a NanoPi NEO, with no MMDVM. For the functions and the settings,
-see [MANUAL.md](MANUAL.md#14-radio-interface) section 14.
+With `[radio] interface = rb-nano`, `usrp-rc` connects to the radio through the rb-nano
+interface board on a NanoPi NEO, with no MMDVM. For the functions and the settings, see
+[MANUAL.md](MANUAL.md#14-radio-interface) section 14.
 
 | Item | Requirement |
 | --- | --- |
-| Computer | NanoPi NEO, Armbian (Debian), with the `analog-codec` overlay |
-| Interface board | Radio audio to the codec input, codec output to the radio, COS and PTT to GPIO |
+| Computer | NanoPi NEO, Armbian (Debian) |
+| Interface board | rb-nano |
 
 ### Procedure
 
-1. Enable the codec and reboot, if `overlays=` does not already include `analog-codec`:
+1. Enable the codec, disable `uart1` (it uses the ~CTCSS pin, `PG6`), and reboot:
 
    ```bash
-   grep -q '^overlays=.*analog-codec' /boot/armbianEnv.txt || \
-     sudo sed -i '/^overlays=/ s/$/ analog-codec/' /boot/armbianEnv.txt
+   grep -q '^overlays=' /boot/armbianEnv.txt || echo 'overlays=' | sudo tee -a /boot/armbianEnv.txt
+   sudo sed -i '/^overlays=/ { s/\buart1\b//; /analog-codec/! s/$/ analog-codec/; s/  */ /g; s/= /=/; s/ $// }' /boot/armbianEnv.txt
+   grep '^overlays=' /boot/armbianEnv.txt
    sudo reboot
    ```
 
 2. Make sure that the codec is present. `aplay -l` shows `H3 Audio Codec`.
 3. Install the program. See [Installation](#installation).
-4. Set the codec input and output, and keep the settings. The input is MIC1. Set
-   `Mic1 Boost` and `ADC Gain` for the receive level, and `DAC` and `Line Out` for the
-   transmit level, on the bench:
-
-   ```bash
-   amixer -c0 sset 'Mic1' cap
-   amixer -c0 sset 'Mixer' nocap
-   amixer -c0 sset 'Line Out' on
-   amixer -c0 sset 'DAC' on
-   sudo alsactl store
-   ```
-
-5. Set the interface, the wiring and the PTT pin. Replace the values with those of the
-   radio:
+4. Set the interface and the radio wiring. Replace the values with those of the radio:
 
    ```bash
    sudo tee -a /etc/usrp-rc/usrp-rc.conf <<'CONF'
 
    [radio]
-   interface = codec
+   interface = rb-nano
 
-   [codec]
+   [rb-nano]
    rx_audio   = discriminator
    rx_carrier = noise
-   tx_audio   = flat
-   ptt_gpio   = PA6
+   tx_tone    = main
+   tx_tone_hz = 100.0
+   tx_ste     = reverse
    CONF
    usrp-rc --check /etc/usrp-rc/usrp-rc.conf
    ```
 
-6. With `rx_carrier = noise`, measure the noise reference. See
+5. With `rx_carrier = noise`, measure the noise reference. See
    [MANUAL.md](MANUAL.md#144-noise-squelch) 14.4.
-7. Start the service:
+6. Start the service:
 
    ```bash
    sudo systemctl enable --now usrp-rc
    ```
 
+`usrp-rc` sets the codec controls at start. Do not set them with `amixer`.
+
 > **Note:** The GPIO lines need root. The installed service runs as root.
 
 ### Loop test
 
-`codec-loop` sends a 1 kHz tone and a 100 Hz CTCSS tone through the transmit
+`rbnano-loop` sends a 1 kHz tone and a 100 Hz CTCSS tone through the transmit
 processing and the codec, and reads them back through the receive processing. It shows
 the CTCSS decode, the level of the 1 kHz tone, the phase step of a reverse burst and the
-codec overruns. Use it to examine the codec without a radio. Stop `usrp-rc` first.
+codec overruns. It connects the codec output to its input inside the codec, so no radio
+or cable is necessary. At the end, it sets the input back to MIC1.
 
 ```bash
 sudo systemctl stop usrp-rc
-make codec-loop
-amixer -c0 sset 'Mic1' nocap && amixer -c0 sset 'Mixer' cap   # codec output to its input
-build/tests/codec_loop
-sudo alsactl restore                                          # back to the stored settings
+make rbnano-loop
+sudo build/tests/rbnano_loop
+sudo systemctl start usrp-rc
 ```
 
 ## Configuration

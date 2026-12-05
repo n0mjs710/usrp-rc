@@ -84,7 +84,7 @@ default_cw    = cw: {call}/R
 #     name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...]
 #
 # Any setting can change, except the ones that only take effect at startup: the top
-# of the file, [log], [radio], [mmdvm], [codec], [link], [stats], [state], [crx], dtmf.enabled,
+# of the file, [log], [radio], [mmdvm], [rb-nano], [link], [stats], [state], [crx], dtmf.enabled,
 # dtmf.min_tone_ms, the dtmf cover tone and regen_ settings,
 # audio.ste_delay_ms, audio.lead_trim_ms and events.startup_message. Write a setting by
 # its name, or as section.name. A list like mandatory_ids takes no spaces here. An empty
@@ -140,8 +140,8 @@ default_cw    = cw: {call}/R
 #level = info          # error, warn, info, or debug
 
 #[radio]
-#interface = mmdvm     # mmdvm: through MMDVM-Host, [mmdvm]. codec: the audio codec and
-                       # GPIO lines direct to the radio, no MMDVM, [codec]. MANUAL 14.
+#interface = mmdvm     # mmdvm: through MMDVM-Host, [mmdvm]. rb-nano: the rb-nano board
+                       # on a NanoPi NEO, direct to the radio, no MMDVM, [rb-nano]. MANUAL 14.
 
 #[mmdvm]
 # Loopback link to MMDVM-Host's native FM Network protocol. usrp-rc takes the
@@ -156,13 +156,13 @@ default_cw    = cw: {call}/R
 #rpt_address   = 127.0.0.1
 #rpt_port      = 3810
 
-#[codec]
-# Used when [radio] interface = codec (NanoPi NEO). MANUAL 14 lists each combination.
-# rx_audio, rx_carrier, tx_audio and ptt_gpio have no default: the wiring decides them.
-#device           = hw:0,0
+#[rb-nano]
+# Used when [radio] interface = rb-nano (NanoPi NEO). The board fixes the pins
+# (PTT PA6, ~COS PG11, ~CTCSS PG6) and the outputs (MAIN left, AUX right). MANUAL 14.
+# rx_audio and rx_carrier have no default: the wiring decides them.
 #rx_audio         =          # discriminator (unfiltered) or processed (speaker/line)
-#rx_carrier       =          # cos (GPIO input) or noise (noise squelch, discriminator only)
-#rx_tone          = none     # none, gpio (GPIO input), or decode (discriminator only)
+#rx_carrier       =          # cos (~COS input) or noise (noise squelch, discriminator only)
+#rx_tone          = none     # none, gpio (~CTCSS input), or decode (discriminator only)
 #rx_tone_hz       =          # with decode: an EIA CTCSS tone, e.g. 100.0
 #rx_noise_ref     =          # noise with no signal, dBFS: leave out once, read it in the log
 #rx_noise_open    = 8        # dB of quieting
@@ -172,21 +172,13 @@ default_cw    = cw: {call}/R
 #rx_tone_open     = 0.3      # decode: fraction of the sub-audible audio in the tone
 #rx_tone_close    = 0.15
 #rx_gain          = 1.0
-#tx_audio         =          # flat (direct to the modulator) or processed (mic/line input)
-#tx_tone          = none     # none, gpio (GPIO output keys the radio's encoder), generate
-#tx_tone_hz       =          # with generate: an EIA CTCSS tone
+#tx_tone          = none     # none, main (added to the voice), or aux (own output)
+#tx_tone_hz       =          # with main or aux: an EIA CTCSS tone
 #tx_tone_level    = 0.1
 #tx_ste           = none     # none, chicken (no tone 200 ms), reverse (-120 deg, 180 ms)
-#tx_preemphasis   = true     # flat only
-#tx_limiter       = true     # flat only; false if the radio limits its direct input
-#tx_limit         = 0.5
-#tx_gain          = 1.0
-#ptt_gpio         =          # pin name such as PA6, or gpiochipN:LINE
-#cos_gpio         =
-#tone_gpio        =
-#tx_tone_gpio     =
-#ptt_polarity     = active_high   # or active_low; also cos_, tone_, tx_tone_polarity
-#gpio_debounce_ms = 20
+#tx_preemphasis   = true     # must be true with tx_tone = main
+#tx_limit         = 0.5      # 0 = no limiter (warning): only if the radio limits its input
+#tx_level_db      = -10      # codec Line Out gain, -30 to 0 dB
 
 #[audio]
 # master_gain is a final multiplier on ALL generated controller audio: set it
