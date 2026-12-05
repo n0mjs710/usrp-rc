@@ -1790,7 +1790,7 @@ board sets the pins and the codec device: they have no settings.
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `rx_audio` | None | `discriminator`, `processed` | Necessary. See [14.3](#143-receiver-connection). |
+| `rx_audio` | None | `flat`, `processed` | Necessary. See [14.3](#143-receiver-connection). |
 | `rx_carrier` | None | `cos`, `noise` | Necessary |
 | `rx_tone` | `none` | `none`, `gpio`, `decode` | |
 | `rx_tone_hz` | None | EIA CTCSS tones | Necessary when `rx_tone = decode` |
@@ -1806,11 +1806,11 @@ board sets the pins and the codec device: they have no settings.
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0-1 | |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [14.7](#147-squelch-tail-elimination) |
-| `tx_preemphasis` | `true` | `true`, `false` | Must be `true` when `tx_tone = main` |
+| `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [14.6](#146-transmitter-connection). |
 | `tx_limit` | `0.5` | 0, or 0.01-1 | 0 = no limiter, with a warning |
 | `tx_level_db` | `-10` | -30 to 0 | Line Out gain, dB |
 
-`rx_audio` and `rx_carrier` have no defaults. The radio wiring decides them, and a wrong
+`rx_audio`, `rx_carrier` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
 default gives audio that operates but is incorrect.
 
 > **Note:** `[audio] ste_delay_ms` is a different function. It delays received audio to
@@ -2060,12 +2060,19 @@ The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
 
 ### 14.3 Receiver connection
 
+`rx_audio` and `tx_audio` use the same two values:
+
+| Value | Audio path of the radio | Emphasis and filters |
+| --- | --- | --- |
+| `flat` | Bypassed: discriminator output, modulator input | `usrp-rc` |
+| `processed` | Used: speaker or line output, microphone or line input | The radio |
+
 Three settings describe the receiver: what the radio supplies, and what `usrp-rc` must
 do.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
-| `rx_audio` | `discriminator` | Unfiltered audio from the discriminator. It contains the CTCSS tone, the noise above the voice band, and pre-emphasized voice. |
+| `rx_audio` | `flat` | Unfiltered audio from the discriminator. It contains the CTCSS tone, the noise above the voice band, and pre-emphasized voice. |
 | | `processed` | Speaker or line audio. The radio has removed the CTCSS tone and applied de-emphasis. The audio can be squelch-gated. |
 | `rx_carrier` | `cos` | The ~COS input shows carrier |
 | | `noise` | `usrp-rc` detects carrier from the noise in the audio (noise squelch). See [14.4](#144-noise-squelch). |
@@ -2073,16 +2080,16 @@ do.
 | | `gpio` | The ~CTCSS input shows the correct CTCSS tone |
 | | `decode` | `usrp-rc` decodes the CTCSS tone from the audio. See [14.5](#145-ctcss-decode). |
 
-Noise squelch and CTCSS decode need discriminator audio. Processed audio does not
-contain the noise or the tone.
+Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
+noise or the tone.
 
 | `rx_audio` | `rx_carrier` | `rx_tone` | Result |
 | --- | --- | --- | --- |
 | `processed` | `cos` | `none`, `gpio` | Valid. With `none`, the radio does all processing. This also applies to a radio with one COR line that includes the CTCSS. |
 | `processed` | `cos` | `decode` | **Error** |
 | `processed` | `noise` | any | **Error** |
-| `discriminator` | `cos` | `none`, `gpio`, `decode` | Valid |
-| `discriminator` | `noise` | `none`, `gpio`, `decode` | Valid. With `none` or `decode`, no GPIO input is used. |
+| `flat` | `cos` | `none`, `gpio`, `decode` | Valid |
+| `flat` | `noise` | `none`, `gpio`, `decode` | Valid. With `none` or `decode`, no GPIO input is used. |
 
 `usrp-rc --check` shows an error for each invalid combination, and `usrp-rc` does not
 start.
@@ -2093,7 +2100,7 @@ is present. The active receiver is the carrier for all timers and events. See
 
 #### Receive processing
 
-| Step | `discriminator` | `processed` |
+| Step | `flat` | `processed` |
 | --- | --- | --- |
 | Noise squelch, from the audio before the filters | When `rx_carrier = noise` | No |
 | CTCSS decode, from the audio before the filters | When `rx_tone = decode` | No |
@@ -2103,7 +2110,7 @@ is present. The active receiver is the carrier for all timers and events. See
 | `rx_gain` | Yes | Yes |
 
 No filter has gain: each one is 0 dB at its highest point. Thus the processing cannot
-clip audio that the codec did not clip. De-emphasis is always on with `discriminator`
+clip audio that the codec did not clip. De-emphasis is always on with `flat`
 audio. Because it is 0 dB at 300 Hz, a 1 kHz tone comes out approximately 9 dB below
 its level at the codec input.
 
@@ -2180,21 +2187,20 @@ the low-pass filter on the board.
 | `tx_tone` | `none` | `usrp-rc` sends no tone. The radio can have a tone encoder that is always on. |
 | | `main` | `usrp-rc` adds the CTCSS tone to the voice on MAIN. MAIN must go to a modulator input. |
 | | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
-| `tx_preemphasis` | `true` | Pre-emphasis on MAIN. For a modulator input. |
-| | `false` | No pre-emphasis. For a microphone or line input, where the radio applies its own. |
+| `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
+| | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [14.7](#147-squelch-tail-elimination). |
 
-A microphone input removes low frequencies, so a tone on MAIN needs a modulator input,
-and a modulator input needs pre-emphasis. Squelch tail elimination changes the tone, so
+A microphone input removes low frequencies, so a tone on MAIN needs `tx_audio = flat`. Squelch tail elimination changes the tone, so
 it needs a tone from `usrp-rc`.
 
-| `tx_tone` | `tx_preemphasis` | `tx_ste` | Result |
+| `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
-| `none` | `true`, `false` | `none` | Valid |
+| `none` | `flat`, `processed` | `none` | Valid |
 | `none` | any | `chicken`, `reverse` | **Error**. There is no tone to change. |
-| `main` | `true` | any | Valid |
-| `main` | `false` | any | **Error** |
-| `aux` | `true`, `false` | any | Valid |
+| `main` | `flat` | any | Valid |
+| `main` | `processed` | any | **Error** |
+| `aux` | `flat`, `processed` | any | Valid |
 
 #### Transmit processing
 
@@ -2202,7 +2208,7 @@ it needs a tone from `usrp-rc`.
 | --- | --- |
 | Conversion to 24000 Hz, low-pass filter 3000 Hz | Always |
 | Voice high-pass filter, 300 Hz | When `tx_tone` is `main` or `aux` |
-| Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_preemphasis = true` |
+| Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_audio = flat` |
 | Peak limiter at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
 | CTCSS tone at `tx_tone_level`, added to MAIN | When `tx_tone = main` |
 | CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |

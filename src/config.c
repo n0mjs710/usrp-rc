@@ -38,7 +38,7 @@ void config_defaults(config_t *cfg)
     cfg->rbnano.tx_tone          = TX_TONE_NONE;
     cfg->rbnano.tx_tone_level    = 0.1;
     cfg->rbnano.tx_ste           = TX_STE_NONE;
-    cfg->rbnano.tx_preemphasis   = true;
+    cfg->rbnano.tx_audio         = -1;
     cfg->rbnano.tx_limit         = 0.5;
     cfg->rbnano.tx_level_db      = -10.0;
 
@@ -154,7 +154,7 @@ static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
 static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
-static const char *const RX_AUDIO_CHOICES[]  = {"discriminator", "processed", NULL};
+static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
 static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
 static const char *const RX_TONE_CHOICES[]   = {"none", "gpio", "decode", NULL};
 static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
@@ -180,7 +180,7 @@ static const field_t FIELDS[] = {
 
     CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
 
-    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   RX_AUDIO_CHOICES),
+    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES),
     CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES),
     CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES),
     DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
@@ -196,7 +196,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
     DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0, 1),
     CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
-    BOOL("rb-nano", "tx_preemphasis",  rbnano.tx_preemphasis),
+    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
     DBL("rb-nano", "tx_limit",         rbnano.tx_limit, 0, 1),
     DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
 
@@ -2315,14 +2315,14 @@ static bool ctcss_tone(double hz)
 static void validate_rbnano(const config_rbnano_t *c)
 {
     if (c->rx_audio < 0)
-        cfg_err("rb-nano.rx_audio is required: discriminator or processed\n");
+        cfg_err("rb-nano.rx_audio is required: flat or processed\n");
     if (c->rx_carrier < 0)
         cfg_err("rb-nano.rx_carrier is required: cos or noise\n");
 
-    if (c->rx_audio == RX_AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
-        cfg_err("rb-nano.rx_carrier = noise needs rx_audio = discriminator: processed audio has no noise\n");
-    if (c->rx_audio == RX_AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
-        cfg_err("rb-nano.rx_tone = decode needs rx_audio = discriminator: processed audio has no tone\n");
+    if (c->rx_audio == AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
+        cfg_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
+    if (c->rx_audio == AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
+        cfg_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
     if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))
         cfg_err("rb-nano.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
     if (c->rx_noise_close > c->rx_noise_open)
@@ -2332,8 +2332,10 @@ static void validate_rbnano(const config_rbnano_t *c)
 
     if (c->tx_tone != TX_TONE_NONE && !ctcss_tone(c->tx_tone_hz))
         cfg_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
-    if (c->tx_tone == TX_TONE_MAIN && !c->tx_preemphasis)
-        cfg_err("rb-nano.tx_tone = main needs tx_preemphasis = true: the tone goes to a modulator input\n");
+    if (c->tx_audio < 0)
+        cfg_err("rb-nano.tx_audio is required: flat or processed\n");
+    if (c->tx_tone == TX_TONE_MAIN && c->tx_audio == AUDIO_PROCESSED)
+        cfg_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         cfg_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
     if (c->tx_limit > 0 && c->tx_limit < 0.01)

@@ -117,7 +117,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
     r->ptt_fd = r->cos_fd = r->ctcss_fd = -1;
 
     fm_rx_config_t rc = {
-        .discriminator = c->rx_audio == RX_AUDIO_DISCRIMINATOR,
+        .discriminator = c->rx_audio == AUDIO_FLAT,
         .noise_squelch = c->rx_carrier == RX_CARRIER_NOISE,
         .noise_ref_db  = c->rx_noise_ref,
         .open_db = c->rx_noise_open, .close_db = c->rx_noise_close,
@@ -127,7 +127,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         .gain = c->rx_gain,
     };
     fm_tx_config_t tc = {
-        .preemphasis = c->tx_preemphasis, .limit = c->tx_limit,
+        .preemphasis = c->tx_audio == AUDIO_FLAT, .limit = c->tx_limit,
         .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
         .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
         .reverse_deg = REVERSE_DEG,
@@ -314,16 +314,15 @@ static void rbnano_tick(radio_t *r, uint64_t now)
 
 static void rbnano_describe(const radio_t *r, char *buf, size_t len)
 {
-    static const char *const RXA[] = {"discriminator", "processed"};
+    static const char *const AUD[] = {"flat", "processed"};
     static const char *const RXC[] = {"cos", "noise"};
     static const char *const RXT[] = {"none", "gpio", "decode"};
     static const char *const TXT[] = {"none", "main", "aux"};
     static const char *const STE[] = {"none", "chicken", "reverse"};
     const config_rbnano_t *c = r->c;
-    snprintf(buf, len, "rb-nano  rx %s/%s/%s  tx tone %s, ste %s, pre-emphasis %s, "
-             "limit %.2f, level %.1f dB", RXA[c->rx_audio], RXC[c->rx_carrier],
-             RXT[c->rx_tone], TXT[c->tx_tone], STE[c->tx_ste],
-             c->tx_preemphasis ? "on" : "off", c->tx_limit, c->tx_level_db);
+    snprintf(buf, len, "rb-nano  rx %s/%s/%s  tx %s, tone %s, ste %s, "
+             "limit %.2f, level %.1f dB", AUD[c->rx_audio], RXC[c->rx_carrier],
+             RXT[c->rx_tone], AUD[c->tx_audio], TXT[c->tx_tone], STE[c->tx_ste], c->tx_limit, c->tx_level_db);
 }
 
 static void rbnano_destroy(radio_t *r)

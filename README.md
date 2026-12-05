@@ -330,8 +330,9 @@ interface board on a NanoPi NEO, with no MMDVM. For the functions and the settin
    interface = rb-nano
 
    [rb-nano]
-   rx_audio   = discriminator
+   rx_audio   = flat
    rx_carrier = noise
+   tx_audio   = flat
    tx_tone    = main
    tx_tone_hz = 100.0
    tx_ste     = reverse

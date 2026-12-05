@@ -104,16 +104,17 @@ typedef struct {
 } config_radio_t;
 
 /* [rb-nano]: the rb-nano interface board for the NanoPi NEO. Its pins and audio device
- * are fixed by the board, not settings. rx_audio and rx_carrier have no default: -1
- * until set. */
-typedef enum { RX_AUDIO_DISCRIMINATOR, RX_AUDIO_PROCESSED } rx_audio_t;
+ * are fixed by the board, not settings. rx_audio, rx_carrier and tx_audio have no
+ * default: -1 until set. flat = the radio's audio path is bypassed (discriminator out,
+ * modulator in); processed = the radio's own audio path (speaker or line out, mic in). */
+typedef enum { AUDIO_FLAT, AUDIO_PROCESSED } audio_path_t;
 typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
 typedef enum { RX_TONE_NONE, RX_TONE_GPIO, RX_TONE_DECODE } rx_tone_t;
 typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
 typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE } tx_ste_t;
 
 typedef struct {
-    int    rx_audio;           /* rx_audio_t */
+    int    rx_audio;           /* audio_path_t */
     int    rx_carrier;         /* rx_carrier_t */
     int    rx_tone;            /* rx_tone_t */
     double rx_tone_hz;
@@ -129,7 +130,7 @@ typedef struct {
     double tx_tone_hz;
     double tx_tone_level;
     int    tx_ste;             /* tx_ste_t */
-    bool   tx_preemphasis;
+    int    tx_audio;           /* audio_path_t */
     double tx_limit;           /* 0 = no limiter */
     double tx_level_db;        /* the codec's analog line output */
 } config_rbnano_t;
