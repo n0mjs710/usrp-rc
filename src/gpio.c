@@ -88,6 +88,10 @@ int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
     req.config.flags = output ? GPIO_V2_LINE_FLAG_OUTPUT : GPIO_V2_LINE_FLAG_INPUT;
     if (active_low)
         req.config.flags |= GPIO_V2_LINE_FLAG_ACTIVE_LOW;
+    /* An input with nothing connected reads inactive: no carrier keys the transmitter. */
+    if (!output)
+        req.config.flags |= active_low ? GPIO_V2_LINE_FLAG_BIAS_PULL_UP
+                                       : GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN;
     if (output) {
         /* Inactive from the start: the transmitter stays off. */
         req.config.attrs[0].attr.id = GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES;

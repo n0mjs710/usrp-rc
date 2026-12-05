@@ -2,7 +2,7 @@
 
 /* GPIO lines through the kernel character device (uAPI v2), no library. The kernel
  * applies the polarity and the input debounce, so values here are logical: true is
- * active. */
+ * active. An input is pulled to its inactive level, so an open input is inactive. */
 
 #include <stdbool.h>
 

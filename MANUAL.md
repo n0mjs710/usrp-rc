@@ -2002,7 +2002,7 @@ find the cause of a problem.
 | `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
 | `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
 | The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the board. |
-| The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. With no board, the inputs of the NanoPi NEO can float low. |
+| The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
 ## 14. Radio interface
@@ -2042,7 +2042,8 @@ The board sets the connections. They have no settings.
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
 
 The kernel debounces the inputs: an input must be stable for 20 ms before a change is
-accepted. PTT is inactive at start and at stop.
+accepted. `usrp-rc` turns on the internal pull-up of each input, so an input with
+nothing connected is inactive. PTT is inactive at start and at stop.
 
 The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
 ~CTCSS line and does not start.
