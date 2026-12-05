@@ -68,8 +68,8 @@ and voice, against the MMDVM method (Goertzel over 250 ms) as the reference.
 ## Results: SA818S (RDA1846S), 2026-12-05
 
 The RDA1846S demodulates in its DSP and drives its audio output from a DAC, after
-filters that `AT+SETFILTER` sets (emphasis, high-pass, low-pass). Its "discriminator"
-audio is that DSP output.
+filters that `AT+SETFILTER` sets (emphasis, high-pass, low-pass). For these captures all
+three were bypassed, so the noise shape below is that of the DSP and its DAC.
 
 - The noise falls off above about 8 kHz: −25 dBFS per 500 Hz to 4 kHz, −41 at 11 kHz.
 - Near threshold the noise quiets from the bottom up and moves up in frequency. At
@@ -108,8 +108,3 @@ The envelope time: 3 ms moved ±2 dB near threshold (chatter); 20 ms holds ±1 d
    back to the MMDVM method.
 7. Levels: the MIC1 full-scale voltage, the receive pot procedure, the transmit tone
    level (SA818: `tx_tone_level = 0.07` gave about ±0.7 kHz).
-
-## Open
-
-- Which `AT+SETFILTER` setting the SA818 had for these captures (emphasis, high-pass,
-  low-pass bypassed or not).
