@@ -4,7 +4,7 @@
  * audio goes. Two interfaces, chosen by [radio] interface:
  *
  *   mmdvm  MMDVM-Host's FM Network protocol over UDP (radio_mmdvm.c)
- *   codec  the computer's audio codec and GPIO lines (radio_codec.c)
+ *   rb-nano the rb-nano board on a NanoPi NEO: its codec and GPIO lines (radio_rbnano.c)
  *
  * Both deliver 160-sample 8 kHz frames and key edges, and take 160-sample frames.
  * The repeater logic in main.c does not know which one it has. */
@@ -38,4 +38,4 @@ typedef struct {
 } radio_ops_t;
 
 extern const radio_ops_t radio_mmdvm_ops;
-extern const radio_ops_t radio_codec_ops;
+extern const radio_ops_t radio_rbnano_ops;

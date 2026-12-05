@@ -73,10 +73,10 @@ int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
     unsigned line;
     if (resolve(spec, &chip, &line) < 0) {
         if (errno == EINVAL)
-            LOGE("codec: %s GPIO '%s': not a pin name such as PA6, or gpiochipN:LINE\n",
+            LOGE("gpio: %s GPIO '%s': not a pin name such as PA6, or gpiochipN:LINE\n",
                  what, spec);
         else
-            LOGE("codec: %s GPIO '%s': %s\n", what, spec, strerror(errno));
+            LOGE("gpio: %s GPIO '%s': %s\n", what, spec, strerror(errno));
         return -1;
     }
 
@@ -104,7 +104,7 @@ int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
     int err = errno;
     close(chip);
     if (rc < 0) {
-        LOGE("codec: %s GPIO '%s' (line %u): %s\n", what, spec, line, strerror(err));
+        LOGE("gpio: %s GPIO '%s' (line %u): %s\n", what, spec, line, strerror(err));
         return -1;
     }
     return req.fd;

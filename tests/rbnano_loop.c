@@ -1,15 +1,17 @@
-/* Hardware loop test for the codec interface, not part of `make check`.
+/* Hardware loop test for the rb-nano interface, not part of `make check`. Stop usrp-rc
+ * first.
  *
- * Plays a 1 kHz tone and a generated 100 Hz CTCSS tone through the transmit chain to
- * the codec, and reads the codec input back through the receive chain with CTCSS
- * decode. Set the codec's input to its own output first (H3: amixer sset Mixer cap,
- * Mic1 nocap), or connect output to input with a cable. Then a reverse burst, and the
- * 100 Hz phase of the raw input block by block, to see the -120 degree step.
+ * Connects the H3 codec's output to its own input inside the codec, plays a 1 kHz tone
+ * and a generated 100 Hz CTCSS tone on main through the transmit chain, and reads them
+ * back through the receive chain with CTCSS decode. Then a reverse burst, and the
+ * 100 Hz phase of the raw input block by block, to see the -120 degree step. At the end,
+ * the input is MIC1 again.
  *
- *   build/tests/codec_loop [hw:0,0] */
+ *   build/tests/rbnano_loop */
 
 #include "../src/fm_dsp.h"
 #include "../src/pcm.h"
+#include "../src/mixer.h"
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -27,16 +29,26 @@ static double tone_phase(const int16_t *x, int n, double hz, long start, double 
     return atan2(im, re) * 180.0 / M_PI;
 }
 
-int main(int argc, char **argv)
+static const mixer_setting_t LOOP[] = {
+    {"Mic1 Capture Switch", 0}, {"Mixer Capture Switch", 1},
+    {"DAC Playback Switch", 1}, {"DAC Playback Volume", 63},
+    {"Line Out Playback Volume", 17}, {"ADC Gain Capture Volume", 3},
+};
+static const mixer_setting_t MIC1[] = {
+    {"Mixer Capture Switch", 0}, {"Mic1 Capture Switch", 1},
+};
+
+int main(void)
 {
-    const char *dev = argc > 1 ? argv[1] : "hw:0,0";
+    if (mixer_apply(0, LOOP, (int)(sizeof(LOOP) / sizeof(LOOP[0]))) < 0)
+        return 1;
     pcm_t cap, play;
-    if (pcm_open(&cap, dev, true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
-        pcm_open(&play, dev, false, FM_RATE, 1, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
+    if (pcm_open(&cap, "hw:0,0", true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
+        pcm_open(&play, "hw:0,0", false, FM_RATE, 2, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
         return 1;
 
-    fm_tx_config_t tc = {.flat = true, .preemphasis = false, .tone_hz = 100.0,
-                         .tone_level = 0.1, .reverse_deg = -120.0, .gain = 1.0};
+    fm_tx_config_t tc = {.preemphasis = true, .tone_hz = 100.0,
+                         .tone_level = 0.1, .reverse_deg = -120.0};
     fm_rx_config_t rc = {.discriminator = true, .tone_hz = 100.0, .tone_open = 0.3,
                          .tone_close = 0.15, .gain = 1.0};
     fm_tx_t tx;
@@ -44,7 +56,7 @@ int main(int argc, char **argv)
     fm_tx_init(&tx, &tc);
     fm_rx_init(&rx, &rc);
 
-    int16_t in[FM_BLOCK], out[FM_BLOCK], frame[FM_FRAME], voice[FM_FRAME];
+    int16_t in[FM_BLOCK], out[2 * FM_BLOCK], frame[FM_FRAME], voice[FM_FRAME];
     double ph = 0, prev = 0;
     long t = 0;
     int fill = 0, block = 0, detected = -1;
@@ -87,9 +99,11 @@ int main(int argc, char **argv)
     }
     double voice_db = 20 * log10(sqrt(vsum / vn) / (0.3 * 32767.0 / sqrt(2.0)));
     printf("CTCSS 100.0 Hz decoded at %d ms, fraction %.2f\n", detected, rx.tone_frac);
-    printf("1 kHz through the loop: %.1f dB\n", voice_db);
+    printf("1 kHz through the loop: %.1f dB (line out at -21 dB, receive de-emphasis -9 dB)\n",
+           voice_db);
     printf("xruns: capture %u, playback %u\n", cap.xruns, play.xruns);
     pcm_close(&cap);
     pcm_close(&play);
+    mixer_apply(0, MIC1, (int)(sizeof(MIC1) / sizeof(MIC1[0])));
     return 0;
 }

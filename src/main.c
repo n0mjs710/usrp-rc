@@ -1012,7 +1012,7 @@ int main(int argc, char *argv[])
     const radio_events_t rev = {
         .rx_key = radio_rx_key, .rx_frame = radio_rx_frame, .tx_tick = radio_tx_tick, .arg = a,
     };
-    a->radio_ops = a->cfg.radio.interface == RADIO_CODEC ? &radio_codec_ops : &radio_mmdvm_ops;
+    a->radio_ops = a->cfg.radio.interface == RADIO_RBNANO ? &radio_rbnano_ops : &radio_mmdvm_ops;
     if (a->radio_ops->create(&a->radio, &a->cfg, a->epfd, &rev) != 0)
         return 1;
 

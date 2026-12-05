@@ -1,4 +1,13 @@
-/* The codec radio interface: the computer's audio codec at 24000 Hz and GPIO lines.
+/* The rb-nano radio interface: the rb-nano board on a NanoPi NEO. The H3 codec at
+ * 24000 Hz carries the audio, and GPIO lines carry PTT, COS and CTCSS detect.
+ *
+ * Fixed by the board, not settings:
+ *   PTT            PA6,  active high
+ *   COS            PG11, active low
+ *   CTCSS detect   PG6,  active low (the uart1 overlay must be off)
+ *   Receive audio  MIC1, the codec's one input
+ *   Main TX audio  line out left
+ *   AUX TX audio   line out right, through the board's low-pass filter, for CTCSS
  *
  * The capture clock drives everything. Each 20 ms capture block is processed (fm_dsp),
  * delivered as one 8 kHz frame, and answered with one 20 ms playback block. Capture and
@@ -7,11 +16,15 @@
  * PTT on is immediate: the transmitter is on before its first audio. PTT off and the
  * squelch tail elimination burst follow the audio: the release is counted in blocks
  * from the moment the controller releases, against the playback delay at that moment,
- * so the transmitter drops when its last audio has left the codec. */
+ * so the transmitter drops when its last audio has left the codec.
+ *
+ * The digital transmit chain runs near full scale. The transmit level is set in the
+ * codec's analog line output, which costs no resolution. */
 
 #include "radio.h"
 #include "fm_dsp.h"
 #include "gpio.h"
+#include "mixer.h"
 #include "pcm.h"
 #include "util.h"
 #include "log.h"
@@ -19,6 +32,12 @@
 #include <string.h>
 #include <sys/epoll.h>
 
+#define CARD             0
+#define DEVICE           "hw:0,0"
+#define PIN_PTT          "PA6"
+#define PIN_COS          "PG11"
+#define PIN_CTCSS        "PG6"
+#define DEBOUNCE_MS      20
 #define PERIODS          4    /* capture and playback buffers, 80 ms */
 #define PREFILL_BLOCKS   2    /* playback queue, 40 ms */
 #define CHICKEN_BLOCKS   10   /* 200 ms */
@@ -26,15 +45,16 @@
 #define REVERSE_DEG      -120.0
 #define NOISE_LOG_BLOCKS 250  /* 5 s */
 #define STALL_MS         1000
+#define LINE_OUT_MAX     31   /* 0 dB; 1.5 dB a step */
 
 struct radio {
     const config_t *cfg;
-    const config_codec_t *c;
+    const config_rbnano_t *c;
     radio_events_t ev;
     pcm_t cap, play;
     fm_rx_t rx;
     fm_tx_t tx;
-    int ptt_fd, cos_fd, tone_fd, tx_tone_fd;
+    int ptt_fd, cos_fd, ctcss_fd;
 
     int16_t capbuf[FM_BLOCK];
     int     capfill;
@@ -59,16 +79,42 @@ static bool noise_measuring(const radio_t *r)
     return r->c->rx_carrier == RX_CARRIER_NOISE && r->c->rx_noise_ref == 0;
 }
 
-static int codec_create(radio_t **out, const config_t *cfg, int epfd, const radio_events_t *ev)
+/* The codec's analog path. MIC1 is the only input; nothing of the input reaches the
+ * output in analog. Gains are at 0 dB, except the line output, the transmit level. */
+static int setup_codec(const config_rbnano_t *c)
+{
+    long line_out = LINE_OUT_MAX + lround(c->tx_level_db / 1.5);
+    const mixer_setting_t S[] = {
+        {"Mic1 Capture Switch",            1},
+        {"Mic2 Capture Switch",            0},
+        {"Line In Capture Switch",         0},
+        {"Mixer Capture Switch",           0},
+        {"Mixer Reversed Capture Switch",  0},
+        {"Mic1 Boost Volume",              0},
+        {"ADC Gain Capture Volume",        3},    /* 0 dB */
+        {"Mic1 Playback Switch",           0},
+        {"Mic2 Playback Switch",           0},
+        {"Line In Playback Switch",        0},
+        {"DAC Playback Switch",            1},
+        {"DAC Reversed Playback Switch",   0},
+        {"DAC Playback Volume",            63},   /* 0 dB */
+        {"Line Out Source Playback Route", 0},    /* stereo */
+        {"Line Out Playback Switch",       1},
+        {"Line Out Playback Volume",       line_out},
+    };
+    return mixer_apply(CARD, S, (int)(sizeof(S) / sizeof(S[0])));
+}
+
+static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const radio_events_t *ev)
 {
     radio_t *r = calloc(1, sizeof(*r));
     if (!r)
         return -1;
-    const config_codec_t *c = &cfg->codec;
+    const config_rbnano_t *c = &cfg->rbnano;
     r->cfg = cfg;
     r->c = c;
     r->ev = *ev;
-    r->ptt_fd = r->cos_fd = r->tone_fd = r->tx_tone_fd = -1;
+    r->ptt_fd = r->cos_fd = r->ctcss_fd = -1;
 
     fm_rx_config_t rc = {
         .discriminator = c->rx_audio == RX_AUDIO_DISCRIMINATOR,
@@ -81,35 +127,30 @@ static int codec_create(radio_t **out, const config_t *cfg, int epfd, const radi
         .gain = c->rx_gain,
     };
     fm_tx_config_t tc = {
-        .flat = c->tx_audio == TX_AUDIO_FLAT,
-        .preemphasis = c->tx_preemphasis, .limiter = c->tx_limiter, .limit = c->tx_limit,
-        .tone_hz = c->tx_tone == TX_TONE_GENERATE ? c->tx_tone_hz : 0,
-        .tone_level = c->tx_tone_level, .reverse_deg = REVERSE_DEG, .gain = c->tx_gain,
+        .preemphasis = c->tx_preemphasis, .limit = c->tx_limit,
+        .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
+        .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
+        .reverse_deg = REVERSE_DEG,
     };
     fm_rx_init(&r->rx, &rc);
     fm_tx_init(&r->tx, &tc);
     r->burst_blocks = c->tx_ste == TX_STE_CHICKEN ? CHICKEN_BLOCKS
                     : c->tx_ste == TX_STE_REVERSE ? REVERSE_BLOCKS : 0;
 
-    r->ptt_fd = gpio_open(c->ptt_gpio, true, c->ptt_polarity == GPIO_ACTIVE_LOW, 0, "ptt");
-    if (r->ptt_fd < 0)
+    if ((r->ptt_fd = gpio_open(PIN_PTT, true, false, 0, "ptt")) < 0)
         goto fail;
     if (c->rx_carrier == RX_CARRIER_COS
-        && (r->cos_fd = gpio_open(c->cos_gpio, false, c->cos_polarity == GPIO_ACTIVE_LOW,
-                                  c->gpio_debounce_ms, "cos")) < 0)
+        && (r->cos_fd = gpio_open(PIN_COS, false, true, DEBOUNCE_MS, "cos")) < 0)
         goto fail;
     if (c->rx_tone == RX_TONE_GPIO
-        && (r->tone_fd = gpio_open(c->tone_gpio, false, c->tone_polarity == GPIO_ACTIVE_LOW,
-                                   c->gpio_debounce_ms, "tone")) < 0)
-        goto fail;
-    if (c->tx_tone == TX_TONE_GPIO
-        && (r->tx_tone_fd = gpio_open(c->tx_tone_gpio, true,
-                                      c->tx_tone_polarity == GPIO_ACTIVE_LOW, 0, "tx_tone")) < 0)
+        && (r->ctcss_fd = gpio_open(PIN_CTCSS, false, true, DEBOUNCE_MS, "ctcss")) < 0)
         goto fail;
 
-    if (pcm_open(&r->cap, c->device, true, FM_RATE, 1, FM_BLOCK, PERIODS, 0) < 0)
+    if (setup_codec(c) < 0)
         goto fail;
-    if (pcm_open(&r->play, c->device, false, FM_RATE, 1, FM_BLOCK, PERIODS,
+    if (pcm_open(&r->cap, DEVICE, true, FM_RATE, 1, FM_BLOCK, PERIODS, 0) < 0)
+        goto fail;
+    if (pcm_open(&r->play, DEVICE, false, FM_RATE, 2, FM_BLOCK, PERIODS,
                  PREFILL_BLOCKS * FM_BLOCK) < 0)
         goto fail;
 
@@ -117,7 +158,7 @@ static int codec_create(radio_t **out, const config_t *cfg, int epfd, const radi
     epoll_ctl(epfd, EPOLL_CTL_ADD, r->cap.fd, &e);
     r->stall_deadline = monotonic_ms() + STALL_MS;
     if (noise_measuring(r))
-        LOGW("codec: rx_noise_ref is not set: the squelch stays CLOSED and the noise level "
+        LOGW("rb-nano: rx_noise_ref is not set: the squelch stays CLOSED and the noise level "
              "is logged each 5 s; set rx_noise_ref to it with no signal\n");
     *out = r;
     return 0;
@@ -127,25 +168,18 @@ fail:
     pcm_close(&r->play);
     gpio_close(r->ptt_fd);
     gpio_close(r->cos_fd);
-    gpio_close(r->tone_fd);
-    gpio_close(r->tx_tone_fd);
+    gpio_close(r->ctcss_fd);
     free(r);
     return -1;
 }
 
-static void codec_send(radio_t *r, const int16_t frame[160])
+static void rbnano_send(radio_t *r, const int16_t frame[160])
 {
     memcpy(r->txframe, frame, sizeof(r->txframe));
     r->have_tx = true;
 }
 
-static void set_tx_tone_line(radio_t *r, bool on)
-{
-    if (r->tx_tone_fd >= 0)
-        gpio_set(r->tx_tone_fd, on);
-}
-
-static void codec_set_ptt(radio_t *r, bool on, uint64_t now)
+static void rbnano_set_ptt(radio_t *r, bool on, uint64_t now)
 {
     (void)now;
     if (on == r->ptt)
@@ -155,7 +189,6 @@ static void codec_set_ptt(radio_t *r, bool on, uint64_t now)
         /* Also a key-up during a burst: the burst stops and the tone is normal again. */
         r->releasing = false;
         gpio_set(r->ptt_fd, true);
-        set_tx_tone_line(r, true);
         return;
     }
     int d = pcm_delay(&r->play);
@@ -168,17 +201,17 @@ static void log_xruns(radio_t *r)
 {
     if (r->cap.xruns != r->cap_xruns) {
         r->cap_xruns = r->cap.xruns;
-        LOGW("codec: capture OVERRUN, %u in all\n", r->cap_xruns);
+        LOGW("rb-nano: capture OVERRUN, %u in all\n", r->cap_xruns);
     }
     if (r->play.xruns != r->play_xruns) {
         r->play_xruns = r->play.xruns;
-        LOGW("codec: playback UNDERRUN, %u in all\n", r->play_xruns);
+        LOGW("rb-nano: playback UNDERRUN, %u in all\n", r->play_xruns);
     }
 }
 
 static void process_block(radio_t *r, uint64_t now)
 {
-    const config_codec_t *c = r->c;
+    const config_rbnano_t *c = r->c;
     int16_t frame[FM_FRAME];
     fm_rx_status_t st;
     fm_rx_process(&r->rx, r->capbuf, frame, &st);
@@ -188,9 +221,9 @@ static void process_block(radio_t *r, uint64_t now)
     if (noise_measuring(r)) {
         carrier = false;
         if (r->blocks % NOISE_LOG_BLOCKS == 0)
-            LOGI("codec: noise level %.1f dBFS\n", -r->rx.quieting_db);
+            LOGI("rb-nano: noise level %.1f dBFS\n", -r->rx.quieting_db);
     }
-    bool tone = c->rx_tone == RX_TONE_GPIO   ? gpio_get(r->tone_fd) == 1
+    bool tone = c->rx_tone == RX_TONE_GPIO   ? gpio_get(r->ctcss_fd) == 1
               : c->rx_tone == RX_TONE_DECODE ? st.tone : true;
     bool active = carrier && tone;
 
@@ -199,57 +232,56 @@ static void process_block(radio_t *r, uint64_t now)
     if (active && !was) {
         r->keyed = true;
         if (c->rx_carrier == RX_CARRIER_NOISE)
-            LOGI("codec: RX started  quieting=%.0f dB\n", r->rx.quieting_db);
+            LOGI("rb-nano: RX started  quieting=%.0f dB\n", r->rx.quieting_db);
         else
-            LOGI("codec: RX started\n");
+            LOGI("rb-nano: RX started\n");
         r->ev.rx_key(r->ev.arg, true, now);
     }
     if (was || active)
         r->ev.rx_frame(r->ev.arg, frame, now);
     if (was && !active) {
         r->keyed = false;
-        LOGI("codec: RX ended\n");
+        LOGI("rb-nano: RX ended\n");
         r->ev.rx_key(r->ev.arg, false, now);
     }
 
     if (r->ptt)
         r->ev.tx_tick(r->ev.arg, now);
 
-    /* After a release, the burst in the audio, then nothing. */
+    /* After a release, the burst in the audio, then nothing. A chicken burst is no tone
+     * with the transmitter still on. */
     fm_tone_mode_t mode = FM_TONE_ON;
     if (!r->ptt) {
         mode = FM_TONE_OFF;
         if (r->releasing && r->release_k < r->burst_blocks && c->tx_ste == TX_STE_REVERSE)
             mode = FM_TONE_REVERSE;
     }
-    int16_t out[FM_BLOCK];
+    int16_t out[2 * FM_BLOCK];
     fm_tx_process(&r->tx, r->have_tx ? r->txframe : NULL, mode, out);
     if (pcm_write(&r->play, out, FM_BLOCK) < 0)
-        LOGE("codec: playback write: %m\n");
+        LOGE("rb-nano: playback write: %m\n");
 
     if (r->releasing) {
-        /* The last audio leaves the codec release_q blocks after the release: the
-         * radio's tone stops there for a chicken burst, the transmitter after the burst. */
-        if (r->release_k == r->release_q)
-            set_tx_tone_line(r, false);
+        /* The last audio leaves the codec release_q blocks after the release; the
+         * transmitter drops after the burst that follows it. */
         if (r->release_k == r->release_q + r->burst_blocks) {
             gpio_set(r->ptt_fd, false);
             r->releasing = false;
-            LOGD("codec: PTT line off, %d ms after the release\n", r->release_k * 20);
+            LOGD("rb-nano: PTT line off, %d ms after the release\n", r->release_k * 20);
         }
         r->release_k++;
     }
     log_xruns(r);
 }
 
-static bool codec_handle(radio_t *r, int fd)
+static bool rbnano_handle(radio_t *r, int fd)
 {
     if (fd != r->cap.fd)
         return false;
     for (;;) {
         int n = pcm_read(&r->cap, r->capbuf + r->capfill, FM_BLOCK - r->capfill);
         if (n < 0) {
-            LOGE("codec: capture read: %m\n");
+            LOGE("rb-nano: capture read: %m\n");
             break;
         }
         if (n == 0)
@@ -267,34 +299,34 @@ static bool codec_handle(radio_t *r, int fd)
     return true;
 }
 
-static uint64_t codec_next_deadline(const radio_t *r)
+static uint64_t rbnano_next_deadline(const radio_t *r)
 {
     return r->stall_logged ? 0 : r->stall_deadline;
 }
 
-static void codec_tick(radio_t *r, uint64_t now)
+static void rbnano_tick(radio_t *r, uint64_t now)
 {
     if (!r->stall_logged && now >= r->stall_deadline) {
-        LOGE("codec: no capture audio for %d ms\n", STALL_MS);
+        LOGE("rb-nano: no capture audio for %d ms\n", STALL_MS);
         r->stall_logged = true;
     }
 }
 
-static void codec_describe(const radio_t *r, char *buf, size_t len)
+static void rbnano_describe(const radio_t *r, char *buf, size_t len)
 {
     static const char *const RXA[] = {"discriminator", "processed"};
     static const char *const RXC[] = {"cos", "noise"};
     static const char *const RXT[] = {"none", "gpio", "decode"};
-    static const char *const TXA[] = {"flat", "processed"};
-    static const char *const TXT[] = {"none", "gpio", "generate"};
+    static const char *const TXT[] = {"none", "main", "aux"};
     static const char *const STE[] = {"none", "chicken", "reverse"};
-    const config_codec_t *c = r->c;
-    snprintf(buf, len, "codec %s 24000 Hz  rx %s/%s/%s  tx %s/%s/%s", c->device,
-             RXA[c->rx_audio], RXC[c->rx_carrier], RXT[c->rx_tone],
-             TXA[c->tx_audio], TXT[c->tx_tone], STE[c->tx_ste]);
+    const config_rbnano_t *c = r->c;
+    snprintf(buf, len, "rb-nano  rx %s/%s/%s  tx tone %s, ste %s, pre-emphasis %s, "
+             "limit %.2f, level %.1f dB", RXA[c->rx_audio], RXC[c->rx_carrier],
+             RXT[c->rx_tone], TXT[c->tx_tone], STE[c->tx_ste],
+             c->tx_preemphasis ? "on" : "off", c->tx_limit, c->tx_level_db);
 }
 
-static void codec_destroy(radio_t *r)
+static void rbnano_destroy(radio_t *r)
 {
     if (!r)
         return;
@@ -302,18 +334,17 @@ static void codec_destroy(radio_t *r)
     pcm_close(&r->play);
     gpio_close(r->ptt_fd);
     gpio_close(r->cos_fd);
-    gpio_close(r->tone_fd);
-    gpio_close(r->tx_tone_fd);
+    gpio_close(r->ctcss_fd);
     free(r);
 }
 
-const radio_ops_t radio_codec_ops = {
-    .create        = codec_create,
-    .handle        = codec_handle,
-    .send          = codec_send,
-    .set_ptt       = codec_set_ptt,
-    .next_deadline = codec_next_deadline,
-    .tick          = codec_tick,
-    .describe      = codec_describe,
-    .destroy       = codec_destroy,
+const radio_ops_t radio_rbnano_ops = {
+    .create        = rbnano_create,
+    .handle        = rbnano_handle,
+    .send          = rbnano_send,
+    .set_ptt       = rbnano_set_ptt,
+    .next_deadline = rbnano_next_deadline,
+    .tick          = rbnano_tick,
+    .describe      = rbnano_describe,
+    .destroy       = rbnano_destroy,
 };

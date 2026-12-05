@@ -104,14 +104,14 @@ int pcm_open(pcm_t *p, const char *device, bool capture, int rate, int channels,
     p->fd = -1;
     unsigned card, dev;
     if (sscanf(device, "hw:%u,%u", &card, &dev) != 2) {
-        LOGE("codec: device '%s' must be hw:CARD,DEVICE\n", device);
+        LOGE("pcm: device '%s' must be hw:CARD,DEVICE\n", device);
         return -1;
     }
     char path[64];
     snprintf(path, sizeof(path), "/dev/snd/pcmC%uD%u%c", card, dev, capture ? 'c' : 'p');
     p->fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (p->fd < 0) {
-        LOGE("codec: %s: %s\n", path, strerror(errno));
+        LOGE("pcm: %s: %s\n", path, strerror(errno));
         return -1;
     }
     p->capture  = capture;
@@ -120,13 +120,13 @@ int pcm_open(pcm_t *p, const char *device, bool capture, int rate, int channels,
     p->periods  = periods;
     p->prefill  = prefill;
     if (set_params(p, rate) < 0) {
-        LOGE("codec: %s: %d Hz, %d channel, %d x %d frames: %s\n", path, rate, channels,
+        LOGE("pcm: %s: %d Hz, %d channel, %d x %d frames: %s\n", path, rate, channels,
              periods, period, strerror(errno));
         pcm_close(p);
         return -1;
     }
     if (start(p) < 0) {
-        LOGE("codec: %s: start: %s\n", path, strerror(errno));
+        LOGE("pcm: %s: start: %s\n", path, strerror(errno));
         pcm_close(p);
         return -1;
     }

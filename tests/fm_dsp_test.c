@@ -56,7 +56,7 @@ static double tx_response(const fm_tx_config_t *c, double hz, double amp, double
 {
     fm_tx_t t;
     fm_tx_init(&t, c);
-    int16_t in[FM_FRAME], out[FM_BLOCK];
+    int16_t in[FM_FRAME], out[2 * FM_BLOCK];
     double ph = 0, sum = 0, pk = 0;
     int n = 0;
     for (int b = 0; b < 100; b++) {
@@ -67,9 +67,10 @@ static double tx_response(const fm_tx_config_t *c, double hz, double amp, double
         fm_tx_process(&t, in, FM_TONE_ON, out);
         if (b >= 25)
             for (int i = 0; i < FM_BLOCK; i++, n++) {
-                sum += (double)out[i] * out[i];
-                if (abs(out[i]) > pk)
-                    pk = abs(out[i]);
+                int16_t v = out[2 * i];   /* main, left */
+                sum += (double)v * v;
+                if (abs(v) > pk)
+                    pk = abs(v);
             }
     }
     if (peak)
@@ -103,7 +104,7 @@ static void test_rx_filters(void)
     double r5k = rx_response(&RX_FLAT_DISC, 5000, 0.3);
     printf("    1k %.1f  500 %.1f  2k %.1f  250 %.1f  150 %.1f  4k2 %.1f  5k %.1f dB\n",
            r1k, r500, r2k, r250, r150, r4k2, r5k);
-    check(fabs(r1k) < 0.6, "1 kHz passes at 0 dB");
+    check(fabs(r1k + 8.9) < 1.0, "1 kHz at about -9 dB: de-emphasis is 0 dB at 300 Hz");
     check(fabs(r500 - r1k - 6.0) < 1.5, "de-emphasis: 500 Hz is about +6 dB");
     check(fabs(r2k - r1k + 6.0) < 1.5, "de-emphasis: 2 kHz is about -6 dB");
     check(r250 < -25.0, "CTCSS high-pass: 250 Hz is below -25 dB");
@@ -111,33 +112,42 @@ static void test_rx_filters(void)
     check(r4k2 < -40.0, "anti-alias: 4.2 kHz is below -40 dB");
     check(r5k < -45.0, "anti-alias: 5 kHz is below -45 dB");
 
+    double worst = -100, worst_hz = 0;
+    for (double hz = 100; hz <= 6000; hz += 25) {
+        double g = rx_response(&RX_FLAT_DISC, hz, 0.3);
+        if (g > worst) { worst = g; worst_hz = hz; }
+    }
+    printf("    highest gain %.2f dB at %.0f Hz\n", worst, worst_hz);
+    check(worst < 0.1, "receive never gains: no clipping of our own making");
+
     printf("receive filters, processed audio\n");
     fm_rx_config_t p = {.discriminator = false, .gain = 1.0};
     double p1k = rx_response(&p, 1000, 0.3), p2k = rx_response(&p, 2000, 0.3);
     double p300 = rx_response(&p, 300, 0.3), p4k2 = rx_response(&p, 4200, 0.3);
     printf("    1k %.1f  2k %.1f  300 %.1f  4k2 %.1f dB\n", p1k, p2k, p300, p4k2);
     check(fabs(p1k) < 0.6 && fabs(p2k) < 0.6 && fabs(p300) < 0.6, "flat 300-2000 Hz");
+    check(p1k < 0.05 && p2k < 0.05 && p300 < 0.05, "no gain above 0 dB");
     check(p4k2 < -40.0, "anti-alias: 4.2 kHz is below -40 dB");
 }
 
 static void test_tx_filters(void)
 {
-    printf("transmit, flat audio\n");
-    fm_tx_config_t c = {.flat = true, .preemphasis = true, .gain = 1.0};
+    printf("transmit, pre-emphasis, with a tone (level 0: the high-pass only)\n");
+    fm_tx_config_t c = {.preemphasis = true, .tone_hz = 100.0, .tone_level = 0.0};
     double t1k = tx_response(&c, 1000, 0.2, NULL), t2k = tx_response(&c, 2000, 0.2, NULL);
     double t500 = tx_response(&c, 500, 0.2, NULL), t150 = tx_response(&c, 150, 0.2, NULL);
     printf("    1k %.1f  500 %.1f  2k %.1f  150 %.1f dB\n", t1k, t500, t2k, t150);
-    check(fabs(t1k) < 0.6, "1 kHz passes at 0 dB");
+    check(t1k > -1.0 && t1k < 0.1, "1 kHz within the filter ripple of 0 dB");
     check(fabs(t2k - t1k - 6.0) < 1.5, "pre-emphasis: 2 kHz is about +6 dB");
     check(fabs(t500 - t1k + 6.0) < 1.5, "pre-emphasis: 500 Hz is about -6 dB");
     check(t150 < -50.0, "voice high-pass: 150 Hz is below -50 dB");
 
-    c.preemphasis = false;
-    double n2k = tx_response(&c, 2000, 0.2, NULL);
-    check(fabs(n2k) < 0.6, "pre-emphasis off: 2 kHz at 0 dB");
+    fm_tx_config_t u = {0};
+    double u2k = tx_response(&u, 2000, 0.2, NULL), u150 = tx_response(&u, 150, 0.2, NULL);
+    printf("    unprocessed: 2k %.1f  150 %.1f dB\n", u2k, u150);
+    check(fabs(u2k) < 0.6, "unprocessed: 2 kHz at 0 dB");
+    check(fabs(u150) < 0.6, "unprocessed, no tone: no high-pass, 150 Hz at 0 dB");
 
-    c.preemphasis = true;
-    c.limiter = true;
     c.limit = 0.3;
     double pk;
     tx_response(&c, 2500, 0.5, &pk);
@@ -147,14 +157,16 @@ static void test_tx_filters(void)
     check(pk < 0.3 * 4.0 / M_PI * 1.05, "limiter: peak within 4/pi of the limit");
 }
 
-/* Complex correlation of the output with the tone, block by block: amplitude and phase. */
-static void tone_measure(const int16_t *x, int n, double hz, long start, double *amp, double *ph)
+/* Complex correlation of one channel of stereo output with the tone: amplitude and phase.
+ * ch 0 = left (main), 1 = right (aux). */
+static void tone_measure(const int16_t *x, int ch, double hz, long start, double *amp, double *ph)
 {
     double re = 0, im = 0;
+    int n = FM_BLOCK;
     for (int i = 0; i < n; i++) {
         double w = 2 * M_PI * hz * (double)(start + i) / FM_RATE;
-        re += x[i] * cos(w);
-        im -= x[i] * sin(w);
+        re += x[2 * i + ch] * cos(w);
+        im -= x[2 * i + ch] * sin(w);
     }
     *amp = 2.0 * sqrt(re * re + im * im) / n / 32767.0;
     *ph = atan2(im, re) * 180.0 / M_PI;
@@ -163,35 +175,50 @@ static void tone_measure(const int16_t *x, int n, double hz, long start, double 
 static void test_tx_tone(void)
 {
     printf("transmit CTCSS\n");
-    fm_tx_config_t c = {.flat = true, .tone_hz = 100.0, .tone_level = 0.1,
-                        .reverse_deg = -120.0, .gain = 1.0};
+    fm_tx_config_t c = {.preemphasis = true, .tone_hz = 100.0, .tone_level = 0.1,
+                        .reverse_deg = -120.0};
     fm_tx_t t;
     fm_tx_init(&t, &c);
-    int16_t out[FM_BLOCK];
+    int16_t out[2 * FM_BLOCK];
     double a, p1, p2;
     long s = 0;
     for (int b = 0; b < 10; b++, s += FM_BLOCK)
         fm_tx_process(&t, NULL, FM_TONE_ON, out);
-    tone_measure(out, FM_BLOCK, 100.0, s - FM_BLOCK, &a, &p1);
+    tone_measure(out, 0, 100.0, s - FM_BLOCK, &a, &p1);
     printf("    100 Hz level %.3f\n", a);
     check(fabs(a - 0.1) < 0.01, "tone level 0.1");
 
     fm_tx_process(&t, NULL, FM_TONE_REVERSE, out);
-    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p2);
+    tone_measure(out, 0, 100.0, s, &a, &p2);
     double d = fmod(p2 - p1 + 540.0, 360.0) - 180.0;
     printf("    reverse burst: phase step %.1f deg\n", d);
     check(fabs(d + 120.0) < 3.0, "reverse burst shifts the phase -120 deg");
     s += FM_BLOCK;
 
     fm_tx_process(&t, NULL, FM_TONE_REVERSE, out);
-    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p1);
+    tone_measure(out, 0, 100.0, s, &a, &p1);
     d = fmod(p1 - p2 + 540.0, 360.0) - 180.0;
     check(fabs(d) < 3.0, "the burst is one step, then the tone continues");
     s += FM_BLOCK;
 
     fm_tx_process(&t, NULL, FM_TONE_OFF, out);
-    tone_measure(out, FM_BLOCK, 100.0, s, &a, &p1);
+    tone_measure(out, 0, 100.0, s, &a, &p1);
     check(a < 0.001, "chicken burst: no tone");
+
+    double r;
+    tone_measure(out, 1, 100.0, s, &r, &p1);
+    fm_tx_process(&t, NULL, FM_TONE_ON, out);
+    tone_measure(out, 1, 100.0, s + FM_BLOCK, &r, &p1);
+    check(r < 0.001, "tone on main: the right channel is silent");
+
+    c.tone_aux = true;
+    fm_tx_init(&t, &c);
+    for (int b = 0; b < 10; b++)
+        fm_tx_process(&t, NULL, FM_TONE_ON, out);
+    tone_measure(out, 1, 100.0, 9 * FM_BLOCK, &r, &p1);
+    tone_measure(out, 0, 100.0, 9 * FM_BLOCK, &a, &p1);
+    printf("    tone on aux: right %.3f, left %.4f\n", r, a);
+    check(fabs(r - 0.1) < 0.01 && a < 0.001, "tone on aux: right channel only");
 }
 
 /* ── noise squelch ───────────────────────────────────────────────────────── */
@@ -346,13 +373,13 @@ static void test_cpu(void)
     fm_rx_config_t rc = {.discriminator = true, .noise_squelch = true, .noise_ref_db = 0,
                          .open_db = 8, .close_db = 6, .strong_db = 20, .weak_tail_ms = 200,
                          .tone_hz = 100.0, .tone_open = 0.3, .tone_close = 0.15, .gain = 1.0};
-    fm_tx_config_t tc = {.flat = true, .preemphasis = true, .limiter = true, .limit = 0.5,
-                         .tone_hz = 100.0, .tone_level = 0.1, .reverse_deg = -120, .gain = 1.0};
+    fm_tx_config_t tc = {.preemphasis = true, .limit = 0.5,
+                         .tone_hz = 100.0, .tone_level = 0.1, .reverse_deg = -120};
     fm_rx_t r;
     fm_tx_t t;
     fm_rx_init(&r, &rc);
     fm_tx_init(&t, &tc);
-    int16_t in[FM_BLOCK] = {0}, out8[FM_FRAME], out[FM_BLOCK];
+    int16_t in[FM_BLOCK] = {0}, out8[FM_FRAME], out[2 * FM_BLOCK];
     fm_rx_status_t st;
     double ph = 0;
     struct timespec a, b;

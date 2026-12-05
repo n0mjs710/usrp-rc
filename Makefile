@@ -19,7 +19,8 @@ BUILDDIR  = build
 
 SRCS = src/main.c \
        src/radio_mmdvm.c \
-       src/radio_codec.c \
+       src/radio_rbnano.c \
+       src/mixer.c \
        src/fm_dsp.c \
        src/pcm.c \
        src/gpio.c \
@@ -66,7 +67,7 @@ HARNESS      = $(BUILDDIR)/tests/port_harness
 # only — not part of the normal build).
 VOCAB_SRC ?= /home/cort/rc/vocab_pcm
 
-.PHONY: all clean install uninstall vocab check codec-loop
+.PHONY: all clean install uninstall vocab check rbnano-loop
 
 all: $(TARGET) $(CRX)
 
@@ -119,11 +120,11 @@ FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
 $(FM_DSP_TEST): $(BUILDDIR)/tests/fm_dsp_test.o $(BUILDDIR)/src/fm_dsp.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
-# Hardware loop test for the codec interface: not part of check. See the file.
-CODEC_LOOP = $(BUILDDIR)/tests/codec_loop
-$(CODEC_LOOP): $(BUILDDIR)/tests/codec_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/pcm.o $(BUILDDIR)/src/log.o
+# Hardware loop test for the rb-nano interface: not part of check. See the file.
+RBNANO_LOOP = $(BUILDDIR)/tests/rbnano_loop
+$(RBNANO_LOOP): $(BUILDDIR)/tests/rbnano_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/pcm.o $(BUILDDIR)/src/mixer.o $(BUILDDIR)/src/log.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
-codec-loop: $(CODEC_LOOP)
+rbnano-loop: $(RBNANO_LOOP)
 
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
 check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FM_DSP_TEST)

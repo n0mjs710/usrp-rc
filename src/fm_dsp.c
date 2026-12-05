@@ -2,8 +2,12 @@
  *
  * Filters are Chebyshev type I with 0.5 dB ripple, designed here at startup from the
  * analog prototype and the bilinear transform, the same family as MMDVM-Host's voice
- * filter. Emphasis is first order at 750 us (6 dB per octave above 212 Hz), set to 0 dB
- * at 1 kHz so that it does not change the level of a 1 kHz test tone. */
+ * filter, with their passband peaks at 0 dB. Emphasis is first order at 750 us (6 dB per
+ * octave above 212 Hz).
+ *
+ * Receive never gains: de-emphasis is 0 dB at 300 Hz, the bottom of the voice band, so
+ * the output cannot exceed the input. Transmit pre-emphasis is 0 dB at 1 kHz; the
+ * limiter after it holds the peaks. */
 
 #include "fm_dsp.h"
 #include <math.h>
@@ -47,11 +51,8 @@ static void cheby(fm_filter_t *f, int order, double fc, bool high)
         else
             bilinear(&f->s[k], 0, 0, wc * wc * m2, -2.0 * re * wc, wc * wc * m2);
     }
-    /* 0 dB at 1 kHz when 1 kHz is in the passband, so the ripple of filters in series
-     * does not add up there and a 1 kHz test tone gives the true level. Otherwise the
-     * passband peaks are 0 dB, and DC (or Nyquist) is at -ripple. */
-    bool in_band = high ? fc < 1000.0 : fc > 1000.0;
-    double g = in_band ? 1.0 / fm_filter_gain(f, 1000.0) : 1.0 / sqrt(1.0 + eps * eps);
+    /* Even order: the passband peaks are 0 dB, and DC (or Nyquist) is at -ripple. */
+    double g = 1.0 / sqrt(1.0 + eps * eps);
     f->s[0].b0 *= g; f->s[0].b1 *= g; f->s[0].b2 *= g;
 }
 
@@ -121,7 +122,7 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     double K = 2.0 * FM_RATE * EMPH_TAU;
     r->de_b0 = r->de_b1 = 1.0 / (1.0 + K);
     r->de_a1 = (1.0 - K) / (1.0 + K);
-    double g = first_order_gain(r->de_b0, r->de_b1, r->de_a1, 1000.0);
+    double g = first_order_gain(r->de_b0, r->de_b1, r->de_a1, 300.0);
     r->de_b0 /= g; r->de_b1 /= g;
 
     r->sq = FM_SQ_CLOSED;
@@ -263,7 +264,7 @@ void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c)
 }
 
 void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
-                   int16_t out[FM_BLOCK])
+                   int16_t out[2 * FM_BLOCK])
 {
     /* A reverse burst is one phase step at its start. A return to normal keeps the
      * phase as it is: a second step would look like another burst. */
@@ -271,31 +272,34 @@ void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
         t->tone_ph += t->c.reverse_deg * M_PI / 180.0;
     t->mode = mode;
     double limit = t->c.limit * 32767.0;
+    bool tone = t->c.tone_hz > 0;
 
     for (int i = 0; i < FM_BLOCK; i++) {
         /* Zero-stuffed, so the interpolator needs a gain of 3. */
         double v = (i % 3 == 0 && frame) ? 3.0 * frame[i / 3] : 0.0;
-        v = fm_filter_run(&t->interp, v) * t->c.gain;
+        v = fm_filter_run(&t->interp, v);
 
-        if (t->c.flat) {
+        /* Voice stays out of the CTCSS band whenever a tone is sent. */
+        if (tone)
             v = fm_filter_run(&t->hpf, v);
-            if (t->c.preemphasis) {
-                double y = t->pe_b0 * v + t->pe_b1 * t->pe_x1 - t->pe_a1 * t->pe_y1;
-                t->pe_x1 = v; t->pe_y1 = y;
-                v = y;
-            }
-            if (t->c.limiter) {
-                if (v > limit)  v = limit;
-                if (v < -limit) v = -limit;
-                v = fm_filter_run(&t->splatter, v);
-            }
+        if (t->c.preemphasis) {
+            double y = t->pe_b0 * v + t->pe_b1 * t->pe_x1 - t->pe_a1 * t->pe_y1;
+            t->pe_x1 = v; t->pe_y1 = y;
+            v = y;
+        }
+        if (t->c.limit > 0) {
+            if (v > limit)  v = limit;
+            if (v < -limit) v = -limit;
+            v = fm_filter_run(&t->splatter, v);
         }
 
-        if (t->c.tone_hz > 0 && mode != FM_TONE_OFF) {
-            v += t->c.tone_level * 32767.0 * sin(t->tone_ph);
+        double ct = 0.0;
+        if (tone && mode != FM_TONE_OFF) {
+            ct = t->c.tone_level * 32767.0 * sin(t->tone_ph);
             t->tone_ph += t->tone_dph;
             t->tone_ph = fmod(t->tone_ph + 2.0 * M_PI, 2.0 * M_PI);
         }
-        out[i] = sat16(v);
+        out[2 * i]     = sat16(t->c.tone_aux ? v : v + ct);
+        out[2 * i + 1] = sat16(t->c.tone_aux ? ct : 0.0);
     }
 }

@@ -97,23 +97,22 @@ typedef struct {
     uint16_t rpt_port;
 } config_mmdvm_t;
 
-typedef enum { RADIO_MMDVM, RADIO_CODEC } radio_interface_t;
+typedef enum { RADIO_MMDVM, RADIO_RBNANO } radio_interface_t;
 
 typedef struct {
     radio_interface_t interface;
 } config_radio_t;
 
-/* [codec]. The receive and transmit choices have no default: -1 until set. */
+/* [rb-nano]: the rb-nano interface board for the NanoPi NEO. Its pins and audio device
+ * are fixed by the board, not settings. rx_audio and rx_carrier have no default: -1
+ * until set. */
 typedef enum { RX_AUDIO_DISCRIMINATOR, RX_AUDIO_PROCESSED } rx_audio_t;
 typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
 typedef enum { RX_TONE_NONE, RX_TONE_GPIO, RX_TONE_DECODE } rx_tone_t;
-typedef enum { TX_AUDIO_FLAT, TX_AUDIO_PROCESSED } tx_audio_t;
-typedef enum { TX_TONE_NONE, TX_TONE_GPIO, TX_TONE_GENERATE } tx_tone_t;
+typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
 typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE } tx_ste_t;
-typedef enum { GPIO_ACTIVE_HIGH, GPIO_ACTIVE_LOW } gpio_polarity_t;
 
 typedef struct {
-    char   device[32];         /* ALSA hardware device, hw:CARD,DEVICE */
     int    rx_audio;           /* rx_audio_t */
     int    rx_carrier;         /* rx_carrier_t */
     int    rx_tone;            /* rx_tone_t */
@@ -126,25 +125,14 @@ typedef struct {
     double rx_tone_open;       /* fraction of sub-audible power */
     double rx_tone_close;
     double rx_gain;
-    int    tx_audio;           /* tx_audio_t */
     int    tx_tone;            /* tx_tone_t */
     double tx_tone_hz;
     double tx_tone_level;
     int    tx_ste;             /* tx_ste_t */
     bool   tx_preemphasis;
-    bool   tx_limiter;
-    double tx_limit;
-    double tx_gain;
-    char   ptt_gpio[32];       /* PA6 style, or gpiochipN:LINE */
-    char   cos_gpio[32];
-    char   tone_gpio[32];
-    char   tx_tone_gpio[32];
-    int    ptt_polarity;       /* gpio_polarity_t */
-    int    cos_polarity;
-    int    tone_polarity;
-    int    tx_tone_polarity;
-    int    gpio_debounce_ms;
-} config_codec_t;
+    double tx_limit;           /* 0 = no limiter */
+    double tx_level_db;        /* the codec's analog line output */
+} config_rbnano_t;
 
 typedef struct {
     bool         enabled;   /* false = standalone local repeater; no link socket at all */
@@ -395,7 +383,7 @@ typedef struct {
     char             callsign[CFG_CALLSIGN_STR];  /* letters and digits; {call} in messages */
     config_radio_t   radio;
     config_mmdvm_t   mmdvm;
-    config_codec_t   codec;
+    config_rbnano_t  rbnano;
     config_link_t    link;
     config_audio_t   audio;
     config_timers_t  timers;

@@ -4,7 +4,7 @@
  *
  * Receive: 480 codec samples (20 ms) in, one 160-sample 8 kHz frame out, with noise
  * squelch and CTCSS decode on the way. Transmit: one 8 kHz frame (or silence) in, 480
- * codec samples out, with the voice filter, pre-emphasis, limiter and generated CTCSS.
+ * stereo codec frames out: main audio left, the tone right when it goes to AUX.
  * No allocation and no I/O: radio_codec.c owns the codec, these own the arithmetic. */
 
 #include <stdbool.h>
@@ -20,8 +20,8 @@ typedef struct { double b0, b1, b2, a1, a2, x1, x2, y1, y2; } fm_biquad_t;
 #define FM_MAX_SECTIONS 6
 typedef struct { fm_biquad_t s[FM_MAX_SECTIONS]; int n; } fm_filter_t;
 
-/* Chebyshev type I, `order` even, 0.5 dB ripple, edge fc Hz at FM_RATE; 0 dB at 1 kHz
- * when 1 kHz is in the passband. */
+/* Chebyshev type I, `order` even, 0.5 dB ripple, edge fc Hz at FM_RATE, passband peaks
+ * at 0 dB. */
 void   fm_cheby_lowpass(fm_filter_t *f, int order, double fc);
 void   fm_cheby_highpass(fm_filter_t *f, int order, double fc);
 double fm_filter_run(fm_filter_t *f, double x);
@@ -85,14 +85,12 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
 typedef enum { FM_TONE_ON, FM_TONE_OFF, FM_TONE_REVERSE } fm_tone_mode_t;
 
 typedef struct {
-    bool   flat;          /* false: processed, the radio does all of it */
-    bool   preemphasis;   /* flat only */
-    bool   limiter;       /* flat only */
-    double limit;         /* peak, fraction of full scale */
-    double tone_hz;       /* generated CTCSS; 0 = off */
+    bool   preemphasis;
+    double limit;         /* clip level, fraction of full scale; 0 = no limiter */
+    double tone_hz;       /* generated CTCSS; 0 = none. Also turns on the 300 Hz high-pass. */
     double tone_level;    /* fraction of full scale */
+    bool   tone_aux;      /* the tone on the right channel alone, not mixed into main */
     double reverse_deg;   /* phase shift of a reverse burst */
-    double gain;          /* linear, on the voice before the limiter */
 } fm_tx_config_t;
 
 typedef struct {
@@ -106,6 +104,6 @@ typedef struct {
 } fm_tx_t;
 
 void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c);
-/* frame NULL: silence. The tone, if any, follows `mode`. */
+/* frame NULL: silence. The tone, if any, follows `mode`. out: interleaved left, right. */
 void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
-                   int16_t out[FM_BLOCK]);
+                   int16_t out[2 * FM_BLOCK]);
