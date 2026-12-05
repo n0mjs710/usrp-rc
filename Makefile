@@ -58,6 +58,7 @@ HARNESS_SRCS = src/port.c \
                src/morse.c \
                src/message.c \
                src/schedule.c \
+               src/fm_dsp.c \
                src/log.c
 HARNESS_OBJS = $(patsubst %.c,$(BUILDDIR)/%.o,$(HARNESS_SRCS))
 HARNESS      = $(BUILDDIR)/tests/port_harness
@@ -97,7 +98,7 @@ $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
-                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/vocab.o \
+                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
                  $(BUILDDIR)/src/log.o
 
 $(DTMF_TEST): $(BUILDDIR)/tests/dtmf_test.o $(DTMF_TEST_OBJS)

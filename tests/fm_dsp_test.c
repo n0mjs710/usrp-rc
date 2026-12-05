@@ -351,21 +351,62 @@ static int run_decode(double decode_hz, double tone_hz, double tone_amp, double 
     return found;
 }
 
+/* The tone for 1 s, then a phase step of `deg`: ms until the decode drops, or -1 within
+ * 200 ms. */
+static int run_burst(double hz, double deg)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
+                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double ph = 0, tph = 0;
+    for (int b = 0; b < 60; b++) {
+        if (b == 50)
+            tph += deg * M_PI / 180.0;
+        for (int i = 0; i < FM_BLOCK; i++) {
+            double v = 0.3 * sin(ph) + 0.05 * sin(tph) + 0.02 * noise();
+            ph += 2 * M_PI * 1000.0 / FM_RATE;
+            tph += 2 * M_PI * hz / FM_RATE;
+            in[i] = (int16_t)lrint(v * 32767.0);
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 50 && !st.tone)
+            return (b - 49) * 20;
+    }
+    return -1;
+}
+
 static void test_decode(void)
 {
     printf("CTCSS decode\n");
     double f;
     int t = run_decode(100.0, 100.0, 0.05, &f);
     printf("    100.0 Hz tone: detected at %d ms, fraction %.2f\n", t, f);
-    check(t > 0 && t <= 400, "detects its tone in 400 ms");
+    check(t > 0 && t <= 160, "detects its tone in 160 ms");
     t = run_decode(100.0, 103.5, 0.05, &f);
     printf("    103.5 Hz tone: %d, fraction %.2f\n", t, f);
     check(t < 0, "ignores the next tone up (103.5 Hz)");
     t = run_decode(100.0, 97.4, 0.05, &f);
     check(t < 0, "ignores the next tone down (97.4 Hz)");
+    t = run_decode(150.0, 151.4, 0.05, &f);
+    check(t < 0, "ignores the closest pair: 151.4 Hz on 150.0 Hz");
+    t = run_decode(151.4, 150.0, 0.05, &f);
+    check(t < 0, "ignores the closest pair: 150.0 Hz on 151.4 Hz");
+    t = run_decode(67.0, 69.3, 0.1, &f);
+    check(t < 0, "ignores the next tone up from the lowest (69.3 Hz on 67.0 Hz)");
+    t = run_decode(100.0, 100.5, 0.05, &f);
+    printf("    100.5 Hz on 100.0 Hz (0.5%% high): detected at %d ms\n", t);
+    check(t > 0 && t <= 200, "decodes a tone 0.5% off frequency");
+    t = run_decode(151.4, 151.4 * 1.005, 0.05, &f);
+    check(t > 0 && t <= 200, "decodes 151.4 Hz 0.5% high: the gate is wider on the far side");
     t = run_decode(100.0, 100.0, 0.0, &f);
     printf("    no tone: fraction %.2f\n", f);
     check(t < 0, "no tone: not detected");
+    t = run_burst(100.0, -120.0);
+    printf("    reverse burst received: decode drops in %d ms\n", t);
+    check(t > 0 && t <= 100, "a received reverse burst drops the decode in 100 ms");
 }
 
 static void test_cpu(void)

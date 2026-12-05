@@ -19,7 +19,10 @@
 #define NOISE_TAU    0.003    /* noise power smoothing */
 #define OPEN_MS      3        /* quieting above open_db this long opens the squelch */
 #define STRONG_SKIP  10       /* ms before the close not used by the strong test */
-#define TONE_TAU     0.1      /* CTCSS decode smoothing, each of two stages */
+#define TONE_TAU     0.04     /* CTCSS decode smoothing, each of two stages */
+#define TONE_GATE    0.8      /* frequency gate: this part of half the way to the next tone */
+#define TONE_HOLD    1.5      /* the gate widens this much while the tone is decoded */
+#define TONE_PASSES  2        /* blocks in a row inside the gate before a decode */
 
 /* ── filters ─────────────────────────────────────────────────────────────── */
 
@@ -109,6 +112,22 @@ static int16_t sat16(double x)
 
 /* ── receive ─────────────────────────────────────────────────────────────── */
 
+const double fm_ctcss_hz[FM_CTCSS_N] = {
+    67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
+    103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 150.0,
+    151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2,
+    189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8,
+    250.3, 254.1,
+};
+
+int fm_ctcss_index(double hz)
+{
+    for (int i = 0; i < FM_CTCSS_N; i++)
+        if (fabs(hz - fm_ctcss_hz[i]) < 0.05)
+            return i;
+    return -1;
+}
+
 void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
 {
     memset(r, 0, sizeof(*r));
@@ -117,7 +136,7 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     fm_cheby_lowpass(&r->aa, 8, 3000.0);
     fm_cheby_highpass(&r->nbp_hi, 4, 5000.0);
     fm_cheby_lowpass(&r->nbp_lo, 4, 9000.0);
-    fm_cheby_lowpass(&r->sub, 4, 300.0);
+    fm_cheby_lowpass(&r->sub, 8, 300.0);
 
     double K = 2.0 * FM_RATE * EMPH_TAU;
     r->de_b0 = r->de_b1 = 1.0 / (1.0 + K);
@@ -128,7 +147,20 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     r->sq = FM_SQ_CLOSED;
     for (int i = 0; i < 100; i++)
         r->hist[i] = -100.0;
-    r->tone_w = 2.0 * M_PI * c->tone_hz / FM_RATE;
+
+    /* The frequency gate on each side: a part of half the way to the next tone. The
+     * table ends use the other side. */
+    double w = 2.0 * M_PI * c->tone_hz / FM_RATE;
+    r->rot_re = cos(w); r->rot_im = -sin(w);
+    r->osc_re = 1.0;
+    int k = fm_ctcss_index(c->tone_hz);
+    double lo = k > 0 ? c->tone_hz - fm_ctcss_hz[k - 1] : 0.0;
+    double hi = k >= 0 && k < FM_CTCSS_N - 1 ? fm_ctcss_hz[k + 1] - c->tone_hz : 0.0;
+    if (lo == 0.0) lo = hi;
+    if (hi == 0.0) hi = lo;
+    if (lo == 0.0) lo = hi = 2.0;   /* not a table tone: the tests only */
+    r->gate_lo = TONE_GATE * lo / 2.0;
+    r->gate_hi = TONE_GATE * hi / 2.0;
 }
 
 /* One 1 ms squelch decision. Returns the state after it. */
@@ -175,6 +207,38 @@ static fm_sq_state_t squelch_step(fm_rx_t *r)
     return r->sq;
 }
 
+/* One CTCSS decision each block. The tone power as a fraction of the sub-audible power
+ * shows that a tone is there. The frequency gate shows that it is this tone: the phase of
+ * the baseband tone turns at the frequency error, and an adjacent tone turns it at the
+ * tone spacing. A frequency reads in much less time than two tones take to separate. */
+static void tone_block(fm_rx_t *r)
+{
+    /* Keep the oscillator on the unit circle. */
+    double m = sqrt(r->osc_re * r->osc_re + r->osc_im * r->osc_im);
+    r->osc_re /= m; r->osc_im /= m;
+
+    double tp = 2.0 * (r->z_re * r->z_re + r->z_im * r->z_im);
+    r->tone_frac = r->tpow > 1e-12 ? tp / r->tpow : 0.0;
+
+    int h = r->blocks % FM_TONE_LAG;
+    bool in_gate = false;
+    if (r->blocks >= FM_TONE_LAG) {
+        double pr = r->z_re * r->zh_re[h] + r->z_im * r->zh_im[h];
+        double pi = r->z_im * r->zh_re[h] - r->z_re * r->zh_im[h];
+        r->tone_off_hz = atan2(pi, pr) / (2.0 * M_PI * FM_TONE_LAG * FM_BLOCK / FM_RATE);
+        double w = r->tone ? TONE_HOLD : 1.0;
+        in_gate = r->tone_off_hz > -r->gate_lo * w && r->tone_off_hz < r->gate_hi * w;
+    }
+    r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
+    r->blocks++;
+    r->gate_pass = in_gate ? r->gate_pass + 1 : 0;
+
+    if (r->tone)
+        r->tone = r->tone_frac >= r->c.tone_close && in_gate;
+    else
+        r->tone = r->tone_frac >= r->c.tone_open && r->gate_pass >= TONE_PASSES;
+}
+
 void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],
                    fm_rx_status_t *st)
 {
@@ -199,14 +263,15 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
 
         if (decode) {
             double s = fm_filter_run(&r->sub, x / 32768.0);
-            r->ti  += ta * (s * cos(r->tone_ph) - r->ti);
-            r->tq  += ta * (s * sin(r->tone_ph) - r->tq);
-            r->ti2 += ta * (r->ti - r->ti2);
-            r->tq2 += ta * (r->tq - r->tq2);
-            r->tpow += ta * (s * s - r->tpow);
-            r->tone_ph += r->tone_w;
-            if (r->tone_ph > 2.0 * M_PI)
-                r->tone_ph -= 2.0 * M_PI;
+            double mr = s * r->osc_re, mi = s * r->osc_im;
+            r->z1_re += ta * (mr - r->z1_re);
+            r->z1_im += ta * (mi - r->z1_im);
+            r->z_re  += ta * (r->z1_re - r->z_re);
+            r->z_im  += ta * (r->z1_im - r->z_im);
+            r->tpow  += ta * (s * s - r->tpow);
+            double t = r->osc_re * r->rot_re - r->osc_im * r->rot_im;
+            r->osc_im = r->osc_re * r->rot_im + r->osc_im * r->rot_re;
+            r->osc_re = t;
         }
 
         double v = x;
@@ -236,9 +301,7 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
 
     st->tone = true;
     if (decode) {
-        double tp = 2.0 * (r->ti2 * r->ti2 + r->tq2 * r->tq2);
-        r->tone_frac = r->tpow > 1e-12 ? tp / r->tpow : 0.0;
-        r->tone = r->tone_frac >= (r->tone ? r->c.tone_close : r->c.tone_open);
+        tone_block(r);
         st->tone = r->tone;
     }
 }

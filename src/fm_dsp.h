@@ -30,6 +30,13 @@ void   fm_filter_reset(fm_filter_t *f);
 
 /* ── receive ─────────────────────────────────────────────────────────────── */
 
+/* The CTCSS tones: the 50 EIA tones and 150.0 Hz. */
+#define FM_CTCSS_N 51
+extern const double fm_ctcss_hz[FM_CTCSS_N];
+int fm_ctcss_index(double hz);   /* index in fm_ctcss_hz, or -1 */
+
+#define FM_TONE_LAG 3            /* blocks between the phase readings of the frequency gate */
+
 typedef enum { FM_SQ_CLOSED, FM_SQ_OPEN, FM_SQ_TAIL } fm_sq_state_t;
 
 typedef struct {
@@ -62,12 +69,19 @@ typedef struct {
     int    tail_left_ms;
     double hist[100];       /* quieting each ms, for the strong test */
     int    hist_pos;
-    /* CTCSS decode */
-    double tone_w, tone_ph, ti, tq, ti2, tq2, tpow;
+    /* CTCSS decode: the sub-audible band mixed down by the tone, two low-pass stages */
+    double osc_re, osc_im, rot_re, rot_im;  /* the mixing oscillator, a rotating phasor */
+    double z1_re, z1_im, z_re, z_im;        /* the tone at baseband, after each stage */
+    double tpow;                            /* sub-audible power */
+    double zh_re[FM_TONE_LAG], zh_im[FM_TONE_LAG];   /* z at the end of recent blocks */
+    int    blocks;
+    int    gate_pass;                       /* blocks in a row inside the frequency gate */
+    double gate_lo, gate_hi;                /* Hz below and above the tone */
     bool   tone;
     /* last values, for the log and the control terminal */
     double quieting_db;
     double tone_frac;
+    double tone_off_hz;     /* measured frequency error of the received tone */
 } fm_rx_t;
 
 typedef struct {

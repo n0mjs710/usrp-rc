@@ -2146,19 +2146,29 @@ Procedure: measure `rx_noise_ref`
 
 ### 14.5 CTCSS decode
 
-The decoder measures the tone at `rx_tone_hz` as a fraction of all the audio below
-300 Hz. The fraction does not change with the receive level. It is near 1 with only the
-tone, and near 0.01 with no tone.
+The decoder does two tests on the audio below 300 Hz:
+
+| Test | Function |
+| --- | --- |
+| Level | The tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the tone, and near 0.02 with no tone. |
+| Frequency | The frequency of that tone. It must be nearer to `rx_tone_hz` than to the adjacent tones in the table: in 80 % of half the distance, on each side. |
+
+The frequency test rejects an adjacent tone. A frequency is measured much faster than
+two adjacent tones can be separated by a filter.
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, for example `100.0` |
-| `rx_tone_open` | 0.3 | Fraction that detects the tone |
+| `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
+| `rx_tone_open` | 0.3 | Fraction that detects the tone, with the frequency in the gate for 40 ms |
 | `rx_tone_close` | 0.15 | Fraction below which the tone is lost |
 
-The decoder detects a tone at a normal level in approximately 200 ms. A weak tone takes
-longer. It ignores the adjacent tones, for example 97.4 Hz and 103.5 Hz when it decodes
-100.0 Hz.
+| Item | Value |
+| --- | --- |
+| Time to detect, normal level | Approximately 100 ms. Longer with a weak tone or much noise. |
+| Adjacent tones | Rejected, also the closest pair, 150.0 and 151.4 Hz |
+| Tone frequency error | Accepted up to 0.5 % on all tones. Up to approximately 0.37 % toward the closest tone of the 150.0 and 151.4 Hz pair. |
+| Tone lost | Approximately 100 ms after the tone stops |
+| Reverse burst from the user radio | The tone is lost in approximately 60 ms: the phase step fails the frequency test |
 
 ### 14.6 Transmitter connection
 
@@ -2271,7 +2281,7 @@ well above the output noise of the codec.
 | PTT on | At once. The transmitter is on approximately 40 ms before its first audio. |
 | PTT off | When the last audio has left the codec, plus the burst |
 | Receiver to transmitter, repeated audio | Approximately 60 ms |
-| CTCSS decode | Approximately 200 ms; longer with a weak tone |
+| CTCSS decode | Approximately 100 ms; longer with a weak tone |
 
 ---
 

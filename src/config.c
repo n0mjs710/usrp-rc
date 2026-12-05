@@ -1,4 +1,5 @@
 #include "config.h"
+#include "fm_dsp.h"
 #include "log.h"
 #include "util.h"
 #include "usrp_protocol.h"
@@ -2305,20 +2306,9 @@ static bool check_ref(void *arg, const char *section, const char *key, const cha
     return false;
 }
 
-/* The 50 EIA CTCSS tones. */
 static bool ctcss_tone(double hz)
 {
-    static const double T[] = {
-        67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0,
-        103.5, 107.2, 110.9, 114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 150.0,
-        151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3, 173.8, 177.3, 179.9, 183.5, 186.2,
-        189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8,
-        250.3, 254.1,
-    };
-    for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++)
-        if (fabs(hz - T[i]) < 0.05)
-            return true;
-    return false;
+    return fm_ctcss_index(hz) >= 0;
 }
 
 /* The combinations in the manual, Radio interface: each error is one that cannot work. */
