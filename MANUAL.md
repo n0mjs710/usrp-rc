@@ -1800,8 +1800,7 @@ board sets the pins and the codec device: they have no settings.
 | `rx_noise_close` | `-3` | -60 to 0 | Advanced. Close point, dB relative to `rx_noise_open` |
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
-| `rx_tone_open` | `0.3` | 0-1 | See [14.5](#145-ctcss-decode) |
-| `rx_tone_close` | `0.15` | 0-1 | Not above `rx_tone_open` |
+| `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [14.5](#145-ctcss-decode). |
 | `rx_gain` | `1.0` | 0-10 | See [14.8](#148-levels-and-timing) |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [14.6](#146-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
@@ -2113,9 +2112,10 @@ With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
 
 - `or` gives a tone user more range. The CTCSS decoder detects a tone at a lower signal
   level than the noise squelch opens.
-- When a user radio without a reverse burst unkeys, the tone is lost approximately 40 ms
-  after the carrier. Noise passes in this time. A reverse burst from the user radio, or
-  `[audio] ste_delay_ms`, removes it. All tone-only receivers have this limit.
+- When a user radio without a reverse burst unkeys, the decode ends approximately 240 ms
+  after the carrier: the loss of the tone, then the tail (`rx_tone_tail_ms`). Noise
+  passes in this time. A reverse burst from the user radio ends the decode with no tail.
+  All tone-only receivers have this limit.
 - With `or` and `rx_carrier = noise`, the noise squelch does not mute the audio while the
   tone is present.
 
@@ -2191,7 +2191,7 @@ The decoder does two tests on the audio below 300 Hz:
 
 | Test | Function |
 | --- | --- |
-| Level | The tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the tone, and near 0.02 with no tone. |
+| Level | The tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the tone, and near 0.02 with no tone. The tone is detected at 0.3, with the frequency in the gate for 60 ms, and lost below 0.15. These levels are fixed. |
 | Frequency | The frequency of that tone. It must be nearer to `rx_tone_hz` than to the adjacent tones in the table: in 80 % of half the distance, on each side. |
 
 The frequency test rejects an adjacent tone. A frequency is measured much faster than
@@ -2200,16 +2200,21 @@ two adjacent tones can be separated by a filter.
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
-| `rx_tone_open` | 0.3 | Fraction that detects the tone, with the frequency in the gate and the fraction at this level for 60 ms |
-| `rx_tone_close` | 0.15 | Fraction below which the tone is lost |
+| `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the tone is lost. If the tone comes back in this time, the decode continues. 0 = no tail. |
+
+The tail does for the CTCSS decode what the squelch tail does for a weak signal. Through a
+short fade the audio fades into noise and back, which a listener follows more easily than
+a cut to silence. It also prevents the time to detect the tone again, which removes more
+audio than the fade. A reverse burst ends the decode at once, with no tail.
 
 | Item | Value |
 | --- | --- |
 | Time to detect, normal level | Approximately 120 ms. Longer with a weak tone or much noise. |
 | Adjacent tones | Rejected, also the closest pair, 150.0 and 151.4 Hz. At a key-up on an adjacent tone, a short false detection is possible but rare: 2 in 80 key-ups on the bench. |
 | Tone frequency error | Accepted up to 0.5 % on all tones. Up to approximately 0.37 % toward the closest tone of the 150.0 and 151.4 Hz pair. |
-| Tone lost | Approximately 100 ms after the tone stops |
-| Reverse burst from the user radio | The tone is lost in approximately 60 ms: the phase step fails the frequency test. Then no detection for 260 ms, because the burst continues at the new phase. A tone lost to a fade can be detected again at once. |
+| Tone lost | Approximately 100 ms after the tone stops, then `rx_tone_tail_ms` |
+| Fade | Bridged by the tail. On the bench, 200 ms of noise in the tone did not end the decode. |
+| Reverse burst from the user radio | The decode ends in approximately 60 ms, with no tail: the phase step fails the frequency test. Then no detection for 260 ms, because the burst continues at the new phase. |
 
 ### 14.6 Transmitter connection
 

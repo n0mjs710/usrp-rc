@@ -22,7 +22,9 @@
 #define TONE_TAU     0.04     /* CTCSS decode smoothing, each of two stages */
 #define TONE_GATE    0.8      /* frequency gate: this part of half the way to the next tone */
 #define TONE_HOLD    1.5      /* the gate widens this much while the tone is decoded */
-#define TONE_PASSES  3        /* blocks in a row inside the gate, with the tone at tone_open,
+#define TONE_OPEN    0.3      /* fraction of the sub-audible power in the tone, to detect it */
+#define TONE_CLOSE   0.15     /* ... below which it is lost */
+#define TONE_PASSES  3        /* blocks in a row inside the gate, with the tone at TONE_OPEN,
                                  before a decode: at a key-up the filters' transient reads
                                  near 0 Hz for a block or two, also for the next tone */
 #define TONE_REVERSE_BLOCKS 13   /* 260 ms with no decode after a phase step: longer than a
@@ -235,26 +237,35 @@ static void tone_block(fm_rx_t *r)
     }
     r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
     r->blocks++;
-    r->gate_pass = in_gate && r->tone_frac >= r->c.tone_open ? r->gate_pass + 1 : 0;
+    r->gate_pass = in_gate && r->tone_frac >= TONE_OPEN ? r->gate_pass + 1 : 0;
 
-    if (r->tone) {
-        r->tone = r->tone_frac >= r->c.tone_close && in_gate;
-        if (!r->tone)
-            r->since_loss = 0;
-    } else if (r->since_loss <= FM_TONE_LAG) {
+    /* A loss starts the tail: the decode holds for tone_tail_ms, and the tone back in
+     * that time continues it, as a noise squelch tail bridges a fade. */
+    bool held = r->tone_frac >= TONE_CLOSE && in_gate;
+    if (r->tone && !r->in_tail && !held) {
+        r->in_tail = true;
+        r->tail_left = r->c.tone_tail_ms / 20;
+        r->since_loss = 0;
+    } else if (r->in_tail && held) {
+        r->in_tail = false;
+    } else if ((!r->tone || r->in_tail) && r->since_loss <= FM_TONE_LAG) {
         r->since_loss++;
     }
     /* A reverse burst: soon after a loss, the tone is there but its phase has jumped (at
-     * 180 degrees the fraction dips first). The burst goes on at the new phase, so no
-     * decode until it has ended. After a fade or a carrier drop, the tone comes back at
-     * its old phase, or not at all: it can decode again at once. */
-    if (!r->tone && r->since_loss <= FM_TONE_LAG && r->tone_frac >= r->c.tone_close
-        && !in_gate)
+     * 180 degrees the fraction dips first). It ends the decode at once, with no tail, and
+     * the burst goes on at the new phase, so no decode until it has ended. After a fade
+     * or a carrier drop, the tone comes back at its old phase, or not at all. */
+    if ((!r->tone || r->in_tail) && r->since_loss <= FM_TONE_LAG
+        && r->tone_frac >= TONE_CLOSE && !in_gate) {
+        r->tone = r->in_tail = false;
         r->reverse_hold = TONE_REVERSE_BLOCKS;
+    }
+    if (r->in_tail && r->tail_left-- <= 0)
+        r->tone = r->in_tail = false;
     if (r->reverse_hold > 0)
         r->reverse_hold--;
     else if (!r->tone)
-        r->tone = r->tone_frac >= r->c.tone_open && r->gate_pass >= TONE_PASSES;
+        r->tone = r->tone_frac >= TONE_OPEN && r->gate_pass >= TONE_PASSES;
 }
 
 void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],

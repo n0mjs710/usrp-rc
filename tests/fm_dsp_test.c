@@ -349,8 +349,7 @@ static void test_noise_squelch(void)
 /* Returns ms to detect, or -1 within 2 s. Voice at 1 kHz 0.3, tone at tone_amp. */
 static int run_decode(double decode_hz, double tone_hz, double tone_amp, double *frac)
 {
-    fm_rx_config_t c = {.discriminator = true, .tone_hz = decode_hz, .tone_open = 0.3,
-                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = decode_hz, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
     int16_t in[FM_BLOCK], out[FM_FRAME];
@@ -374,10 +373,9 @@ static int run_decode(double decode_hz, double tone_hz, double tone_amp, double 
 
 /* The tone for 1 s, then a phase step of `deg`: ms until the decode drops, or -1 within
  * 200 ms. */
-static int run_burst(double hz, double deg)
+static int run_burst(double hz, double deg, int tail_ms)
 {
-    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
-                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_tail_ms = tail_ms, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
     int16_t in[FM_BLOCK], out[FM_FRAME];
@@ -401,10 +399,9 @@ static int run_burst(double hz, double deg)
 
 /* The tone for 1 s, a phase step of `deg`, then the tone on at the new phase for 200 ms,
  * as a reverse burst is sent: true if the decode comes back during it. */
-static bool burst_relocks(double hz, double deg)
+static bool burst_relocks(double hz, double deg, int tail_ms)
 {
-    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
-                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_tail_ms = tail_ms, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
     int16_t in[FM_BLOCK], out[FM_FRAME];
@@ -431,8 +428,7 @@ static bool burst_relocks(double hz, double deg)
  * the tone in quiet noise, at a new phase. Returns how many of `n` decode `hz`. */
 static int keyups_decoded(double hz, double tone_hz, int n)
 {
-    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
-                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
     int16_t in[FM_BLOCK], out[FM_FRAME];
@@ -454,6 +450,55 @@ static int keyups_decoded(double hz, double tone_hz, int n)
         hits += hit;
     }
     return hits;
+}
+
+/* The tone, then `gap_ms` of loud noise (a fade), then the tone again. Returns the ms the
+ * decode was off from the start of the fade. */
+static int tone_gap(int tail_ms, int gap_ms)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = 100.0, .tone_tail_ms = tail_ms,
+                        .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double tph = 0;
+    int off = 0;
+    for (int b = 0; b < 100; b++) {
+        bool fade = b >= 50 && b < 50 + gap_ms / 20;
+        for (int i = 0; i < FM_BLOCK; i++) {
+            double v = fade ? 0.3 * noise() : 0.05 * sin(tph) + 0.02 * noise();
+            tph += 2 * M_PI * 100.0 / FM_RATE;
+            in[i] = (int16_t)lrint(v * 32767.0);
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 50 && !st.tone)
+            off += 20;
+    }
+    return off;
+}
+
+/* The tone, then loud noise only: ms from the end of the tone to the loss of the decode. */
+static int tone_lost_after(int tail_ms)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = 100.0, .tone_tail_ms = tail_ms,
+                        .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double tph = 0;
+    for (int b = 0; b < 100; b++) {
+        for (int i = 0; i < FM_BLOCK; i++) {
+            double v = b >= 50 ? 0.3 * noise() : 0.05 * sin(tph) + 0.02 * noise();
+            tph += 2 * M_PI * 100.0 / FM_RATE;
+            in[i] = (int16_t)lrint(v * 32767.0);
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 50 && !st.tone)
+            return (b - 49) * 20;
+    }
+    return -1;
 }
 
 static void test_decode(void)
@@ -482,11 +527,27 @@ static void test_decode(void)
     t = run_decode(100.0, 100.0, 0.0, &f);
     printf("    no tone: fraction %.2f\n", f);
     check(t < 0, "no tone: not detected");
-    t = run_burst(100.0, -120.0);
+    t = run_burst(100.0, -120.0, 0);
     printf("    reverse burst received: decode drops in %d ms\n", t);
     check(t > 0 && t <= 100, "a received reverse burst drops the decode in 100 ms");
-    check(!burst_relocks(100.0, -120.0), "no decode again during a -120 degree burst");
-    check(!burst_relocks(100.0, 180.0), "no decode again during a 180 degree burst");
+    check(!burst_relocks(100.0, -120.0, 0), "no decode again during a -120 degree burst");
+    check(!burst_relocks(100.0, 180.0, 0), "no decode again during a 180 degree burst");
+
+    /* The tail: 200 ms. */
+    int b1 = run_burst(100.0, -120.0, 200), b2 = run_burst(100.0, 180.0, 200);
+    printf("    with a 200 ms tail, a burst drops the decode in %d ms (-120), %d ms (180)\n", b1, b2);
+    check(b1 > 0 && b1 <= 100 && b2 > 0 && b2 <= 100, "a reverse burst gets no tail");
+    check(!burst_relocks(100.0, -120.0, 200) && !burst_relocks(100.0, 180.0, 200),
+          "... and no decode again during the burst");
+    int g = tone_gap(200, 200);
+    printf("    a 200 ms fade with a 200 ms tail: decode off for %d ms\n", g);
+    check(g == 0, "the tail bridges a 200 ms fade");
+    g = tone_gap(0, 200);
+    printf("    the same fade with no tail: decode off for %d ms\n", g);
+    check(g >= 200, "with no tail, the fade cuts the decode, and re-acquisition adds to it");
+    g = tone_lost_after(200);
+    printf("    tone gone, 200 ms tail: lost after %d ms\n", g);
+    check(g >= 200 && g <= 360, "with the tone gone, the decode ends after the tail");
     int k = keyups_decoded(100.0, 100.0, 40);
     printf("    key-ups on 100.0 Hz: %d of 40 decoded\n", k);
     check(k == 40, "every key-up on its tone decodes");
@@ -499,7 +560,7 @@ static void test_cpu(void)
 {
     fm_rx_config_t rc = {.discriminator = true, .noise_squelch = true, .noise_ref_db = 0,
                          .open_db = 8, .close_db = 6, .strong_db = 20, .weak_tail_ms = 200,
-                         .tone_hz = 100.0, .tone_open = 0.3, .tone_close = 0.15, .gain = 1.0};
+                         .tone_hz = 100.0, .gain = 1.0};
     fm_tx_config_t tc = {.preemphasis = true, .limit = 0.5,
                          .tone_hz = 100.0, .tone_level = 0.1, .reverse_deg = -120};
     fm_rx_t r;

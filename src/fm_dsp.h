@@ -48,8 +48,7 @@ typedef struct {
     double strong_db;       /* quieting of a strong signal: it closes below open_db, no tail */
     int    weak_tail_ms;    /* tail after a weak signal */
     double tone_hz;         /* CTCSS decode; 0 = off */
-    double tone_open;       /* fraction of sub-audible power in the tone, to detect it */
-    double tone_close;
+    int    tone_tail_ms;    /* the decode holds this long after a loss; not after a reverse burst */
     double gain;            /* linear, on the 8 kHz output */
 } fm_rx_config_t;
 
@@ -76,7 +75,9 @@ typedef struct {
     int    blocks;
     int    gate_pass;                       /* blocks in a row inside the frequency gate */
     double gate_lo, gate_hi;                /* Hz below and above the tone */
-    int    since_loss;                      /* blocks since the decode was lost, to LAG + 1 */
+    int    since_loss;                      /* blocks since the tone was lost, to LAG + 1 */
+    bool   in_tail;                         /* the tone is lost, the decode holds */
+    int    tail_left;                       /* blocks of the tail left */
     int    reverse_hold;                    /* blocks left with no decode after a phase step */
     bool   tone;
     bool   keep_open;       /* set by the caller before a block: no squelch muting in it */

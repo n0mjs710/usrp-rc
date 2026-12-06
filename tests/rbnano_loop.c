@@ -49,8 +49,7 @@ int main(void)
 
     fm_tx_config_t tc = {.preemphasis = true, .tone_hz = 100.0,
                          .tone_level = 0.1, .reverse_deg = -120.0};
-    fm_rx_config_t rc = {.discriminator = true, .tone_hz = 100.0, .tone_open = 0.3,
-                         .tone_close = 0.15, .gain = 1.0};
+    fm_rx_config_t rc = {.discriminator = true, .tone_hz = 100.0, .gain = 1.0};
     fm_tx_t tx;
     fm_rx_t rx;
     fm_tx_init(&tx, &tc);

@@ -122,7 +122,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         .open_db = c->rx_noise_open, .close_db = c->rx_noise_open + c->rx_noise_close,
         .strong_db = c->rx_noise_open + c->rx_noise_strong, .weak_tail_ms = c->rx_noise_tail_ms,
         .tone_hz = c->rx_tone == RX_TONE_DECODE ? c->rx_tone_hz : 0,
-        .tone_open = c->rx_tone_open, .tone_close = c->rx_tone_close,
+        .tone_tail_ms = c->rx_tone_tail_ms,
         .gain = c->rx_gain,
     };
     fm_tx_config_t tc = {
@@ -233,7 +233,8 @@ static void process_block(radio_t *r, uint64_t now)
     if (c->rx_tone == RX_TONE_DECODE && st.tone != r->tone_logged) {
         r->tone_logged = st.tone;
         LOGI("rb-nano: CTCSS %s  fraction=%.2f  offset=%+.1f Hz\n",
-             st.tone ? "DECODED" : "LOST", r->rx.tone_frac, r->rx.tone_off_hz);
+             st.tone ? "DECODED" : r->rx.reverse_hold > 0 ? "LOST (reverse burst)" : "LOST",
+             r->rx.tone_frac, r->rx.tone_off_hz);
     }
     bool active = c->rx_access == RX_ACCESS_COS   ? carrier
                 : c->rx_access == RX_ACCESS_CTCSS ? tone

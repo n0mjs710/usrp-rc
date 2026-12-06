@@ -127,8 +127,7 @@ typedef struct {
     double rx_noise_close;     /* dB relative to rx_noise_open, 0 or below */
     double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
     int    rx_noise_tail_ms;
-    double rx_tone_open;       /* fraction of sub-audible power */
-    double rx_tone_close;
+    int    rx_tone_tail_ms;    /* decode: tail after the tone is lost */
     double rx_gain;
     int    tx_tone;            /* tx_tone_t */
     double tx_tone_hz;
