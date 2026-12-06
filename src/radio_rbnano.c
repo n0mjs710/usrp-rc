@@ -48,7 +48,6 @@
 #define LINE_OUT_MAX     31   /* 0 dB; 1.5 dB a step */
 
 struct radio {
-    const config_t *cfg;
     const config_rbnano_t *c;
     radio_events_t ev;
     pcm_t cap, play;
@@ -111,7 +110,6 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
     if (!r)
         return -1;
     const config_rbnano_t *c = &cfg->rbnano;
-    r->cfg = cfg;
     r->c = c;
     r->ev = *ev;
     r->ptt_fd = r->cos_fd = r->ctcss_fd = -1;

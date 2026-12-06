@@ -6,9 +6,9 @@
 
 #include <stdbool.h>
 
-/* spec: an Allwinner pin name such as PA6 or PL11, or gpiochipN:LINE.
+/* pin: an Allwinner H3 pin name in banks A to G, such as PA6.
  * Returns the line fd, or -1 on error, logged. */
-int  gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
+int  gpio_open(const char *pin, bool output, bool active_low, int debounce_ms,
                const char *what);
 int  gpio_get(int fd);              /* 1, 0, or -1 on error */
 int  gpio_set(int fd, bool active);

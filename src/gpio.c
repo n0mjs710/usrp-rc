@@ -1,8 +1,7 @@
 /* GPIO lines through the kernel character device. See gpio.h.
  *
  * Allwinner H3 pin names: banks A to G are on the main pin controller (1c20800), 32
- * lines a bank, so PG11 is line 6 * 32 + 11. Bank L is on the R_PIO controller
- * (1f02c00), from line 0. */
+ * lines a bank, so PG11 is line 6 * 32 + 11. */
 
 #include "gpio.h"
 #include "log.h"
@@ -38,45 +37,31 @@ static int open_chip_by_label(const char *label)
     return -1;
 }
 
-static int resolve(const char *spec, int *chip_fd, unsigned *line)
+static int resolve(const char *pin_name, int *chip_fd, unsigned *line)
 {
     char bank;
-    unsigned pin, chip;
+    unsigned pin;
     int used = 0;
-    if (sscanf(spec, "gpiochip%u:%u%n", &chip, line, &used) == 2 && !spec[used]) {
-        char path[32];
-        snprintf(path, sizeof(path), "/dev/gpiochip%u", chip);
-        *chip_fd = open(path, O_RDWR | O_CLOEXEC);
-        return *chip_fd < 0 ? -1 : 0;
+    if (sscanf(pin_name, "P%c%u%n", &bank, &pin, &used) != 2 || pin_name[used] || pin >= 32
+        || bank < 'A' || bank > 'G') {
+        errno = EINVAL;
+        return -1;
     }
-    if (sscanf(spec, "P%c%u%n", &bank, &pin, &used) == 2 && !spec[used] && pin < 32) {
-        if (bank >= 'A' && bank <= 'G') {
-            *line = (unsigned)(bank - 'A') * 32u + pin;
-            *chip_fd = open_chip_by_label("1c20800");
-        } else if (bank == 'L') {
-            *line = pin;
-            *chip_fd = open_chip_by_label("1f02c00");
-        } else {
-            errno = EINVAL;
-            return -1;
-        }
-        return *chip_fd < 0 ? -1 : 0;
-    }
-    errno = EINVAL;
-    return -1;
+    *line = (unsigned)(bank - 'A') * 32u + pin;
+    *chip_fd = open_chip_by_label("1c20800");
+    return *chip_fd < 0 ? -1 : 0;
 }
 
-int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
+int gpio_open(const char *pin, bool output, bool active_low, int debounce_ms,
               const char *what)
 {
     int chip;
     unsigned line;
-    if (resolve(spec, &chip, &line) < 0) {
+    if (resolve(pin, &chip, &line) < 0) {
         if (errno == EINVAL)
-            LOGE("gpio: %s GPIO '%s': not a pin name such as PA6, or gpiochipN:LINE\n",
-                 what, spec);
+            LOGE("gpio: %s GPIO '%s': not a pin name such as PA6\n", what, pin);
         else
-            LOGE("gpio: %s GPIO '%s': %s\n", what, spec, strerror(errno));
+            LOGE("gpio: %s GPIO '%s': %s\n", what, pin, strerror(errno));
         return -1;
     }
 
@@ -108,7 +93,7 @@ int gpio_open(const char *spec, bool output, bool active_low, int debounce_ms,
     int err = errno;
     close(chip);
     if (rc < 0) {
-        LOGE("gpio: %s GPIO '%s' (line %u): %s\n", what, spec, line, strerror(err));
+        LOGE("gpio: %s GPIO '%s' (line %u): %s\n", what, pin, line, strerror(err));
         return -1;
     }
     return req.fd;

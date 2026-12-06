@@ -1,11 +1,11 @@
 #pragma once
 
-/* FM radio audio processing at the codec rate, 24000 Hz, for the codec radio interface.
+/* FM radio audio processing at the codec rate, 24000 Hz, for the rb-nano interface.
  *
  * Receive: 480 codec samples (20 ms) in, one 160-sample 8 kHz frame out, with noise
  * squelch and CTCSS decode on the way. Transmit: one 8 kHz frame (or silence) in, 480
  * stereo codec frames out: main audio left, the tone right when it goes to AUX.
- * No allocation and no I/O: radio_codec.c owns the codec, these own the arithmetic. */
+ * No allocation and no I/O: radio_rbnano.c owns the codec, these own the arithmetic. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,6 +14,7 @@
 #define FM_BLOCK      480     /* codec samples in 20 ms */
 #define FM_FRAME      160     /* 8 kHz samples in 20 ms */
 #define FM_SQ_STEP    24      /* noise squelch decisions each 1 ms */
+#define FM_SQ_HIST    100     /* ms of quieting kept for the strong test */
 
 typedef struct { double b0, b1, b2, a1, a2, x1, x2, y1, y2; } fm_biquad_t;
 
@@ -26,7 +27,6 @@ void   fm_cheby_lowpass(fm_filter_t *f, int order, double fc);
 void   fm_cheby_highpass(fm_filter_t *f, int order, double fc);
 double fm_filter_run(fm_filter_t *f, double x);
 double fm_filter_gain(const fm_filter_t *f, double hz);   /* magnitude, linear */
-void   fm_filter_reset(fm_filter_t *f);
 
 /* ── receive ─────────────────────────────────────────────────────────────── */
 
@@ -66,7 +66,7 @@ typedef struct {
     int    step_n;
     fm_sq_state_t sq;
     int    tail_left_ms;
-    double hist[100];       /* quieting each ms, for the strong test */
+    double hist[FM_SQ_HIST];   /* quieting each ms, for the strong test */
     int    hist_pos;
     /* CTCSS decode: the sub-audible band mixed down by the tone, two low-pass stages */
     double osc_re, osc_im, rot_re, rot_im;  /* the mixing oscillator, a rotating phasor */
@@ -77,16 +77,14 @@ typedef struct {
     int    gate_pass;                       /* blocks in a row inside the frequency gate */
     double gate_lo, gate_hi;                /* Hz below and above the tone */
     bool   tone;
-    /* last values, for the log and the control terminal */
+    /* last values: quieting for the log, the tone fraction for the tests */
     double quieting_db;
     double tone_frac;
-    double tone_off_hz;     /* measured frequency error of the received tone */
 } fm_rx_t;
 
 typedef struct {
     bool carrier;     /* noise squelch open or in its tail; true without noise squelch */
     bool tone;        /* CTCSS decoded; true without decode */
-    int  close_at;    /* carrier closed in this block: first 8 kHz sample to mute; else -1 */
 } fm_rx_status_t;
 
 void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c);

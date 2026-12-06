@@ -1068,12 +1068,13 @@ int main(int argc, char *argv[])
         /* Packets first: after a stall, one already waiting must refresh its
          * watchdog before the watchdog is checked. */
         for (int i = 0; i < n; i++) {
-            if (a->radio_ops->handle(a->radio, events[i].data.fd))
-                ;
-            else if (events[i].data.fd == a->link_sock)
+            int fd = events[i].data.fd;
+            if (a->radio_ops->handle(a->radio, fd))
+                continue;
+            if (fd == a->link_sock)
                 handle_link(a);
             else if (a->crx)
-                crx_handle(a->crx, events[i].data.fd);
+                crx_handle(a->crx, fd);
         }
         check_all_timers(a, monotonic_ms());
         if (a->crx && crx_connected(a->crx))

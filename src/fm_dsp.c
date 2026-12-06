@@ -17,8 +17,8 @@
 #define EMPH_TAU     750e-6
 #define EMPH_TOP_HZ  8000.0   /* pre-emphasis stops rising here */
 #define NOISE_TAU    0.020    /* noise envelope: the RC after the rectifier */
-#define STRONG_FROM  30       /* the strong test averages the envelope from this many ms */
-#define STRONG_TO    100      /* ... to this many ms before the close: clear of the drop */
+#define STRONG_FROM  30       /* the strong test averages the quieting from this many ms */
+#define STRONG_TO    FM_SQ_HIST   /* ... to this many ms before now: clear of the drop */
 #define TONE_TAU     0.04     /* CTCSS decode smoothing, each of two stages */
 #define TONE_GATE    0.8      /* frequency gate: this part of half the way to the next tone */
 #define TONE_HOLD    1.5      /* the gate widens this much while the tone is decoded */
@@ -88,12 +88,6 @@ double fm_filter_run(fm_filter_t *f, double x)
     return x;
 }
 
-void fm_filter_reset(fm_filter_t *f)
-{
-    for (int i = 0; i < f->n; i++)
-        f->s[i].x1 = f->s[i].x2 = f->s[i].y1 = f->s[i].y2 = 0;
-}
-
 /* First order (b0 + b1 z^-1) / (1 + a1 z^-1), magnitude at hz. */
 static double first_order_gain(double b0, double b1, double a1, double hz)
 {
@@ -136,7 +130,7 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     fm_cheby_lowpass(&r->aa, 8, 3000.0);
     /* 4-5 kHz: near threshold, the noise quiets from the bottom up, so a low band sees a
      * weak carrier first; above 4 kHz, the transmitter's 3 kHz audio filter keeps voice
-     * out. SA818 bench captures, 2026-12-05. */
+     * out. Bench captures: SA818 2026-12-05, MTR2000 2026-12-06. */
     fm_cheby_highpass(&r->nbp_hi, 4, 4000.0);
     fm_cheby_lowpass(&r->nbp_lo, 4, 5000.0);
     fm_cheby_lowpass(&r->sub, 8, 300.0);
@@ -150,7 +144,7 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     r->sq = FM_SQ_CLOSED;
     /* The envelope starts at the no-signal noise, closed, as a charged capacitor would. */
     r->nenv = pow(10.0, c->noise_ref_db / 20.0) / sqrt(M_PI / 2.0);
-    for (int i = 0; i < 100; i++)
+    for (int i = 0; i < FM_SQ_HIST; i++)
         r->hist[i] = -100.0;
 
     /* The frequency gate on each side: a part of half the way to the next tone. The
@@ -177,7 +171,7 @@ static fm_sq_state_t squelch_step(fm_rx_t *r)
     double q = r->c.noise_ref_db - level;
     r->quieting_db = q;
     r->hist[r->hist_pos] = q;
-    r->hist_pos = (r->hist_pos + 1) % 100;
+    r->hist_pos = (r->hist_pos + 1) % FM_SQ_HIST;
 
     switch (r->sq) {
     case FM_SQ_CLOSED:
@@ -189,10 +183,10 @@ static fm_sq_state_t squelch_step(fm_rx_t *r)
             /* Strong: the average quieting from STRONG_TO to STRONG_FROM ms before now
              * is at strong_db or more. It closes at once, below open_db: a carrier drop
              * needs no wait for close_db. The envelope takes about 17 ms to fall to
-             * open_db, so the window stays clear of the drop. */
+             * 5 dB, so the window stays clear of the drop. */
             double sum = 0.0;
             for (int i = STRONG_FROM; i < STRONG_TO; i++)
-                sum += r->hist[(r->hist_pos + 99 - i) % 100];
+                sum += r->hist[(r->hist_pos + FM_SQ_HIST - 1 - i) % FM_SQ_HIST];
             if (sum / (STRONG_TO - STRONG_FROM) >= r->c.strong_db) {
                 r->sq = FM_SQ_CLOSED;
             } else if (q < r->c.close_db) {
@@ -229,9 +223,9 @@ static void tone_block(fm_rx_t *r)
     if (r->blocks >= FM_TONE_LAG) {
         double pr = r->z_re * r->zh_re[h] + r->z_im * r->zh_im[h];
         double pi = r->z_im * r->zh_re[h] - r->z_re * r->zh_im[h];
-        r->tone_off_hz = atan2(pi, pr) / (2.0 * M_PI * FM_TONE_LAG * FM_BLOCK / FM_RATE);
+        double off_hz = atan2(pi, pr) / (2.0 * M_PI * FM_TONE_LAG * FM_BLOCK / FM_RATE);
         double w = r->tone ? TONE_HOLD : 1.0;
-        in_gate = r->tone_off_hz > -r->gate_lo * w && r->tone_off_hz < r->gate_hi * w;
+        in_gate = off_hz > -r->gate_lo * w && off_hz < r->gate_hi * w;
     }
     r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
     r->blocks++;
@@ -293,7 +287,6 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
     }
 
     st->carrier = true;
-    st->close_at = -1;
     if (squelch) {
         /* Mute each 1 ms step with the squelch closed: the open part of the block goes
          * on, so a fast close cuts the noise inside the frame. */
