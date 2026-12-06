@@ -22,7 +22,11 @@
 #define TONE_TAU     0.04     /* CTCSS decode smoothing, each of two stages */
 #define TONE_GATE    0.8      /* frequency gate: this part of half the way to the next tone */
 #define TONE_HOLD    1.5      /* the gate widens this much while the tone is decoded */
-#define TONE_PASSES  2        /* blocks in a row inside the gate before a decode */
+#define TONE_PASSES  3        /* blocks in a row inside the gate, with the tone at tone_open,
+                                 before a decode: at a key-up the filters' transient reads
+                                 near 0 Hz for a block or two, also for the next tone */
+#define TONE_REVERSE_BLOCKS 13   /* 260 ms with no decode after a phase step: longer than a
+                                    reverse burst, which goes on at the new phase */
 
 /* ── filters ─────────────────────────────────────────────────────────────── */
 
@@ -158,6 +162,7 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     if (lo == 0.0) lo = hi;
     if (hi == 0.0) hi = lo;
     if (lo == 0.0) lo = hi = 2.0;   /* not a table tone: the tests only */
+    r->since_loss = FM_TONE_LAG + 1;
     r->gate_lo = TONE_GATE * lo / 2.0;
     r->gate_hi = TONE_GATE * hi / 2.0;
 }
@@ -230,11 +235,25 @@ static void tone_block(fm_rx_t *r)
     }
     r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
     r->blocks++;
-    r->gate_pass = in_gate ? r->gate_pass + 1 : 0;
+    r->gate_pass = in_gate && r->tone_frac >= r->c.tone_open ? r->gate_pass + 1 : 0;
 
-    if (r->tone)
+    if (r->tone) {
         r->tone = r->tone_frac >= r->c.tone_close && in_gate;
-    else
+        if (!r->tone)
+            r->since_loss = 0;
+    } else if (r->since_loss <= FM_TONE_LAG) {
+        r->since_loss++;
+    }
+    /* A reverse burst: soon after a loss, the tone is there but its phase has jumped (at
+     * 180 degrees the fraction dips first). The burst goes on at the new phase, so no
+     * decode until it has ended. After a fade or a carrier drop, the tone comes back at
+     * its old phase, or not at all: it can decode again at once. */
+    if (!r->tone && r->since_loss <= FM_TONE_LAG && r->tone_frac >= r->c.tone_close
+        && !in_gate)
+        r->reverse_hold = TONE_REVERSE_BLOCKS;
+    if (r->reverse_hold > 0)
+        r->reverse_hold--;
+    else if (!r->tone)
         r->tone = r->tone_frac >= r->c.tone_open && r->gate_pass >= TONE_PASSES;
 }
 

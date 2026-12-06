@@ -2179,16 +2179,16 @@ two adjacent tones can be separated by a filter.
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
-| `rx_tone_open` | 0.3 | Fraction that detects the tone, with the frequency in the gate for 40 ms |
+| `rx_tone_open` | 0.3 | Fraction that detects the tone, with the frequency in the gate and the fraction at this level for 60 ms |
 | `rx_tone_close` | 0.15 | Fraction below which the tone is lost |
 
 | Item | Value |
 | --- | --- |
-| Time to detect, normal level | Approximately 100 ms. Longer with a weak tone or much noise. |
-| Adjacent tones | Rejected, also the closest pair, 150.0 and 151.4 Hz |
+| Time to detect, normal level | Approximately 120 ms. Longer with a weak tone or much noise. |
+| Adjacent tones | Rejected, also the closest pair, 150.0 and 151.4 Hz. At a key-up on an adjacent tone, a short false detection is possible but rare: 2 in 80 key-ups on the bench. |
 | Tone frequency error | Accepted up to 0.5 % on all tones. Up to approximately 0.37 % toward the closest tone of the 150.0 and 151.4 Hz pair. |
 | Tone lost | Approximately 100 ms after the tone stops |
-| Reverse burst from the user radio | The tone is lost in approximately 60 ms: the phase step fails the frequency test |
+| Reverse burst from the user radio | The tone is lost in approximately 60 ms: the phase step fails the frequency test. Then no detection for 260 ms, because the burst continues at the new phase. A tone lost to a fade can be detected again at once. |
 
 ### 14.6 Transmitter connection
 

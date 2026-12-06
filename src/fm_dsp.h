@@ -76,6 +76,8 @@ typedef struct {
     int    blocks;
     int    gate_pass;                       /* blocks in a row inside the frequency gate */
     double gate_lo, gate_hi;                /* Hz below and above the tone */
+    int    since_loss;                      /* blocks since the decode was lost, to LAG + 1 */
+    int    reverse_hold;                    /* blocks left with no decode after a phase step */
     bool   tone;
     /* last values: quieting for the log, the tone fraction for the tests */
     double quieting_db;

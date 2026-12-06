@@ -378,6 +378,63 @@ static int run_burst(double hz, double deg)
     return -1;
 }
 
+/* The tone for 1 s, a phase step of `deg`, then the tone on at the new phase for 200 ms,
+ * as a reverse burst is sent: true if the decode comes back during it. */
+static bool burst_relocks(double hz, double deg)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
+                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    double tph = 0;
+    bool lost = false;
+    for (int b = 0; b < 60; b++) {
+        if (b == 50)
+            tph += deg * M_PI / 180.0;
+        for (int i = 0; i < FM_BLOCK; i++) {
+            in[i] = (int16_t)lrint((0.05 * sin(tph) + 0.02 * noise()) * 32767.0);
+            tph += 2 * M_PI * hz / FM_RATE;
+        }
+        fm_rx_process(&r, in, out, &st);
+        if (b >= 50 && !st.tone)
+            lost = true;
+        if (lost && st.tone)
+            return true;
+    }
+    return false;
+}
+
+/* Key-ups out of receiver noise onto `tone_hz`: each is 1 s of loud noise, then 1 s of
+ * the tone in quiet noise, at a new phase. Returns how many of `n` decode `hz`. */
+static int keyups_decoded(double hz, double tone_hz, int n)
+{
+    fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
+                        .tone_close = 0.15, .gain = 1.0};
+    fm_rx_t r;
+    fm_rx_init(&r, &c);
+    int16_t in[FM_BLOCK], out[FM_FRAME];
+    fm_rx_status_t st;
+    int hits = 0;
+    for (int k = 0; k < n; k++) {
+        double tph = 2 * M_PI * k / n;
+        bool hit = false;
+        for (int b = 0; b < 100; b++) {
+            bool on = b >= 50;
+            for (int i = 0; i < FM_BLOCK; i++) {
+                double v = on ? 0.05 * sin(tph) + 0.02 * noise() : 0.3 * noise();
+                tph += 2 * M_PI * tone_hz / FM_RATE;
+                in[i] = (int16_t)lrint(v * 32767.0);
+            }
+            fm_rx_process(&r, in, out, &st);
+            hit |= on && st.tone;
+        }
+        hits += hit;
+    }
+    return hits;
+}
+
 static void test_decode(void)
 {
     printf("CTCSS decode\n");
@@ -407,6 +464,14 @@ static void test_decode(void)
     t = run_burst(100.0, -120.0);
     printf("    reverse burst received: decode drops in %d ms\n", t);
     check(t > 0 && t <= 100, "a received reverse burst drops the decode in 100 ms");
+    check(!burst_relocks(100.0, -120.0), "no decode again during a -120 degree burst");
+    check(!burst_relocks(100.0, 180.0), "no decode again during a 180 degree burst");
+    int k = keyups_decoded(100.0, 100.0, 40);
+    printf("    key-ups on 100.0 Hz: %d of 40 decoded\n", k);
+    check(k == 40, "every key-up on its tone decodes");
+    int lo = keyups_decoded(100.0, 97.4, 40), hi = keyups_decoded(100.0, 103.5, 40);
+    printf("    key-ups on 97.4 / 103.5 Hz: %d / %d of 40 decoded\n", lo, hi);
+    check(lo + hi <= 2, "key-ups on the next tones: at most 2 of 80 decode");
 }
 
 static void test_cpu(void)
