@@ -103,8 +103,9 @@ The envelope time: 3 ms moved ±2 dB near threshold (chatter); 20 ms holds ±1 d
 3. `strong_3k`: is the broadband floor there too? If not, it is the SA818.
 4. The envelope time (20 ms) and the hysteresis, by ear and against the scan.
 5. The strong/weak tail: the strong test (average 100 to 30 ms before the close) on real
-   carrier drops. Then the MICOR stage: one attack, two decays (slow and fast squelch),
-   with enough hysteresis to stop digital chatter between them.
+   carrier drops. Done: a strong signal now closes when the quieting falls below the open
+   point. The MICOR one attack and two decays was closed on 2026-12-06: the strong/weak
+   switch gives the fast close and the weak tail.
 6. CTCSS: weak signal with tone and voice, ours against MMDVM's method. If ours fails, fall
    back to the MMDVM method.
 7. Noise character: kurtosis and spectrum of `no_signal`. SA818: kurtosis 1.88 (Gaussian
