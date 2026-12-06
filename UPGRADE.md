@@ -91,6 +91,10 @@ These changes apply when you update from 1.2.
   `codec = pcm` keys on Opus but cannot decode it: update every repeater that can hear an
   Opus repeater.
 - `link: RX ended` shows `codec=pcm` or `codec=opus`.
+- New DTMF defaults, shorter: `max_tone_ms` 3000 (was 5000), `interdigit_ms` 2000 (was
+  4000), `end_of_tx_ms` 4000 (was 8000), `mute_hang_ms` 1500 (was 2000). A configuration
+  that sets `mute_hang_ms` to 2000 or more and not `interdigit_ms` does not load:
+  `mute_hang_ms` must be less than `interdigit_ms`.
 
 ## 1.2 (November 2026)
 

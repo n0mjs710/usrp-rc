@@ -298,7 +298,7 @@ static const test_case_t CASES[] = {
     {"schedule callsign",   BASE "[macros]\na = callsign=N0CALL\n[schedule]\na = wed 07:00-08:00 a\n", "callsign can't be in a macro: it only takes effect at startup"},
     {"schedule startup",    BASE "[macros]\na = startup_message=\n[schedule]\na = wed 07:00-08:00 a\n", "events.startup_message can't be in a macro: it only plays at startup"},
     {"schedule code clash", BASE "[macros]\na = time_code=38\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: dtmf.stats_code: '38' is already used by dtmf.time_code"},
-    {"schedule mute vs interdigit", BASE "[macros]\na = interdigit_ms=1000\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: dtmf.mute_hang_ms (2000) must be less than dtmf.interdigit_ms (1000)"},
+    {"schedule mute vs interdigit", BASE "[macros]\na = interdigit_ms=1000\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: dtmf.mute_hang_ms (1500) must be less than dtmf.interdigit_ms (1000)"},
     {"schedule no equals",  BASE "[macros]\na = tail_messages\n[schedule]\na = wed 07:00-08:00 a\n", "expected setting=value"},
     {"schedule dangling, with hint", BASE "[macros]\na = ct_link_on_message=yelow_jacket\n[schedule]\na = wed 07:00-08:00 a\n", "no message named 'yelow_jacket' (did you mean 'yellow_jacket'?)"},
     {"schedule single takes one", BASE "[messages]\nm = cw: A\n[macros]\na = ct_link_on_message=m,m\n[schedule]\na = mon 01:00-02:00 a\n", "ct_link_on_message takes at most 1 name"},

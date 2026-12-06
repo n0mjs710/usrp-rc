@@ -1704,10 +1704,10 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | `regen_lead_ms` | `200` | 0-2000 | Silence on the link before the first regen tone |
 | `regen_level` | `0.5` | 0-1 | Regen tone level |
 | `min_tone_ms` | `40` | 30-1000 | Minimum tone length for a digit |
-| `max_tone_ms` | `5000` | 100-60000 | A longer tone discards the entry. |
-| `interdigit_ms` | `4000` | 100-60000 | A longer pause discards the digits before it. |
-| `end_of_tx_ms` | `8000` | 100-600000 | A longer time from the last digit to the unkey discards the entry. |
-| `mute_hang_ms` | `2000` | 0-60000 | Mute time after the last tone. Must be less than `interdigit_ms`. |
+| `max_tone_ms` | `3000` | 100-60000 | A longer tone discards the entry. |
+| `interdigit_ms` | `2000` | 100-60000 | A longer pause discards the digits before it. |
+| `end_of_tx_ms` | `4000` | 100-600000 | A longer time from the last digit to the unkey discards the entry. |
+| `mute_hang_ms` | `1500` | 0-60000 | Mute time after the last tone. Must be less than `interdigit_ms`. |
 | `cover_tone_hz` | `440` | 100-3400 | Cover tone frequency during the mute |
 | `cover_tone_on_ms` | `100` | 0-10000 | Cover tone length |
 | `cover_tone_off_ms` | `900` | 0-10000 | Time between cover tones |

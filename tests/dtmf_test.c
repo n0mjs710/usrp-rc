@@ -473,33 +473,33 @@ static void test_commands(void)
     end(&r);
 
     press(&r, '5');
-    play(&SILENCE, 4500, session_frame, &r);
+    play(&SILENCE, 2500, session_frame, &r);
     press_all(&r, "5456");
     check("over the interdigit time, earlier digits are dropped", strcmp(end(&r), "456") == 0);
 
     press_all(&r, "512");
-    play(&SILENCE, 3000, session_frame, &r);
+    play(&SILENCE, 1500, session_frame, &r);
     press(&r, '3');
     check("under the interdigit time, the sequence survives", strcmp(end(&r), "123") == 0);
 
     press_all(&r, "5123");
-    play(&SILENCE, 8500, session_frame, &r);
+    play(&SILENCE, 4500, session_frame, &r);
     check("a long gap before the unkey discards the command", strcmp(end(&r), "") == 0);
     press_all(&r, "5123");
-    play(&SILENCE, 7500, session_frame, &r);
+    play(&SILENCE, 3500, session_frame, &r);
     check("a shorter one doesn't", strcmp(end(&r), "123") == 0);
 
     {
         press_all(&r, "51");
         sound_t two = key_sound('2', 0.2);
-        play(&two, 5200, session_frame, &r);
+        play(&two, 3200, session_frame, &r);
         play(&SILENCE, 100, session_frame, &r);
         check("a tone over max_tone_ms discards the sequence", strcmp(end(&r), "") == 0);
     }
     {
         press(&r, '5');
         sound_t two = key_sound('2', 0.2);
-        play(&two, 4500, session_frame, &r);
+        play(&two, 2500, session_frame, &r);
         play(&SILENCE, 100, session_frame, &r);
         check("a long tone under it is kept", strcmp(end(&r), "2") == 0);
     }
@@ -526,10 +526,10 @@ static void test_commands(void)
     press(&r, '5');
     check("first digit mutes", command_session_muted(r.s));
 
-    play(&SILENCE, 1800, session_frame, &r);
+    play(&SILENCE, 1300, session_frame, &r);
     check("still muted inside the hang", command_session_muted(r.s));
     press(&r, '1');
-    play(&SILENCE, 1800, session_frame, &r);
+    play(&SILENCE, 1300, session_frame, &r);
     check("another digit extends the hang", command_session_muted(r.s));
     play(&SILENCE, 400, session_frame, &r);
     check("unmuted once the hang expires", !command_session_muted(r.s));

@@ -223,9 +223,9 @@ default_cw    = cw: {call}/R
 # Over-the-air DTMF commands from the repeater receiver. Off by default.
 #enabled         = false
 #min_tone_ms     = 40     # a tone must hold this long to count as a digit
-#max_tone_ms     = 5000   # a tone held longer discards the sequence
-#interdigit_ms   = 4000   # a longer gap between digits discards what came before
-#end_of_tx_ms    = 8000   # a longer gap from last digit to unkey discards the sequence
+#max_tone_ms     = 3000   # a tone held longer discards the sequence
+#interdigit_ms   = 2000   # a longer gap between digits discards what came before
+#end_of_tx_ms    = 4000   # a longer gap from last digit to unkey discards the sequence
 #mute_hang_ms    = 2000   # repeat audio stays muted this long after the last tone
 #cover_tone_hz     = 440   # plays during the mute; level is audio.tone_level at startup
 #cover_tone_on_ms  = 100
