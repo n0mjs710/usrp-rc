@@ -41,7 +41,7 @@ was outside the recording).
 Build from this folder:
 
 ```bash
-for p in spectrum squelch_cmp ctcss_cmp; do
+for p in spectrum squelch_cmp ctcss_cmp ctcss_replay; do
   gcc -O2 -I../../src -o /tmp/$p $p.c ../../src/fm_dsp.c -lm
 done
 ```
@@ -50,6 +50,7 @@ done
 | --- | --- |
 | `spectrum FILE...` | Level, clipping, band levels, 500 Hz spectrum, quieting at three envelope times, level each 100 ms |
 | `squelch_cmp DIR` | Each noise squelch method: highest quieting with no signal, quieting at 0.2/0.3/0.4 µV, voice spill, voice on a weak signal (spill added to the noise of that level), 3 kHz worst case |
+| `ctcss_replay HZ FILE...` | CTCSS decode on captures: each change of the shipped decode (time, fraction, offset), the share decoded, and the MMDVM method's tone level each 250 ms |
 | `ctcss_cmp [N]` | CTCSS decoder variants on synthetic signals: time to detect (normal, weak SNR, low level), all adjacent pairs, off-frequency tones, received reverse burst, false decodes |
 
 Quieting is the no-signal level minus the reading, in dB. The no-signal level is the mean
