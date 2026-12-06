@@ -106,5 +106,13 @@ The envelope time: 3 ms moved ±2 dB near threshold (chatter); 20 ms holds ±1 d
    with enough hysteresis to stop digital chatter between them.
 6. CTCSS: weak signal with tone and voice, ours against MMDVM's method. If ours fails, fall
    back to the MMDVM method.
-7. Levels: the MIC1 full-scale voltage, the receive pot procedure, the transmit tone
+7. Noise character: kurtosis and spectrum of `no_signal`. SA818: kurtosis 1.88 (Gaussian
+   3.0, uniform 1.8), bounded with no clicks: the DSP limits its output. It sounds "thin"
+   to the ear. Expect the MTR2000 to be nearer Gaussian or impulsive.
+8. Re-measure `rx_noise_ref` after any change to the noise band: on the SA818 the 4–5 kHz
+   band reads −22.0 dBFS against −20.0 for 5–9 kHz, and the old value made the close so
+   late (81 ms) that the fast close often failed.
+9. Real unkeys (handheld and service monitor) for the strong test on real decays, not
+   splices.
+10. Levels: the MIC1 full-scale voltage, the receive pot procedure, the transmit tone
    level (SA818: `tx_tone_level = 0.07` gave about ±0.7 kHz).
