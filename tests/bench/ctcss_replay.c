@@ -1,8 +1,10 @@
 /* CTCSS decode on bench captures: the shipped decoder (fm_dsp) against the MMDVM
  * firmware method, on the same raw codec audio (24000 Hz, mono, 16-bit WAV).
  *
- *   ctcss_replay HZ FILE...
+ *   ctcss_replay [-r REF] HZ FILE...
  *
+ * With -r, the noise squelch (rx_noise_ref = REF, default thresholds) marks the carrier
+ * edges, CARRIER ON and OFF, among the decode changes: the times to detect and to drop.
  * Shipped: each change of the decode, with its time, the tone fraction and the measured
  * frequency error; then the share of the file decoded.
  * MMDVM (FMCTCSSRX.cpp): a Goertzel at HZ over 6000 samples (250 ms, 4 Hz wide), cleared
@@ -13,6 +15,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MMDVM_N 6000
 
@@ -29,20 +32,27 @@ static short *load(const char *fn, long *n)
     return s;
 }
 
+static double ref_db;   /* 0: no carrier edges */
+
 static void shipped(const short *s, long n, double hz)
 {
     fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_open = 0.3,
-                        .tone_close = 0.15, .gain = 1.0};
+                        .tone_close = 0.15, .gain = 1.0,
+                        .noise_squelch = ref_db != 0, .noise_ref_db = ref_db,
+                        .open_db = 5, .close_db = 2, .strong_db = 8, .weak_tail_ms = 0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
     int16_t out[FM_FRAME];
     fm_rx_status_t st;
-    bool was = false;
+    bool was = false, carrier = false;
     long on_blocks = 0, blocks = n / FM_BLOCK;
     double fsum = 0;
     for (long b = 0; b < blocks; b++) {
         fm_rx_process(&r, s + b * FM_BLOCK, out, &st);
         fsum += r.tone_frac;
+        if (ref_db != 0 && st.carrier != carrier)
+            printf("    %7.2f s  CARRIER %s\n", (b + 1) * 0.020, st.carrier ? "ON" : "OFF");
+        carrier = st.carrier;
         if (st.tone != was)
             printf("    %7.2f s  %-7s  fraction %.2f  offset %+.2f Hz\n",
                    (b + 1) * 0.020, st.tone ? "DECODED" : "LOST", r.tone_frac, r.tone_off_hz);
@@ -74,12 +84,17 @@ static void mmdvm(const short *s, long n, double hz)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) {
-        fprintf(stderr, "usage: %s HZ FILE...\n", argv[0]);
+    int a = 1;
+    if (argc > 2 && !strcmp(argv[1], "-r")) {
+        ref_db = atof(argv[2]);
+        a = 3;
+    }
+    if (argc < a + 2) {
+        fprintf(stderr, "usage: %s [-r REF] HZ FILE...\n", argv[0]);
         return 1;
     }
-    double hz = atof(argv[1]);
-    for (int i = 2; i < argc; i++) {
+    double hz = atof(argv[a]);
+    for (int i = a + 1; i < argc; i++) {
         long n;
         short *s = load(argv[i], &n);
         if (!s) { printf("%s: cannot read\n", argv[i]); continue; }
