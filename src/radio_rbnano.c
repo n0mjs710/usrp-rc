@@ -58,6 +58,7 @@ struct radio {
     int16_t capbuf[FM_BLOCK];
     int     capfill;
     bool    keyed;
+    bool    tone_logged;      /* BENCH (remove before release): last logged CTCSS decode */
 
     int16_t txframe[FM_FRAME];
     bool    have_tx;          /* a frame was sent for this block */
@@ -223,6 +224,12 @@ static void process_block(radio_t *r, uint64_t now)
     }
     bool tone = c->rx_tone == RX_TONE_GPIO   ? gpio_get(r->ctcss_fd) == 1
               : c->rx_tone == RX_TONE_DECODE ? st.tone : true;
+    /* BENCH (remove before release): each change of the CTCSS decode. */
+    if (c->rx_tone == RX_TONE_DECODE && st.tone != r->tone_logged) {
+        r->tone_logged = st.tone;
+        LOGI("rb-nano: CTCSS %s  fraction=%.2f  offset=%+.1f Hz\n",
+             st.tone ? "DECODED" : "LOST", r->rx.tone_frac, r->rx.tone_off_hz);
+    }
     bool active = carrier && tone;
 
     r->have_tx = false;

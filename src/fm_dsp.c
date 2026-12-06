@@ -226,6 +226,7 @@ static void tone_block(fm_rx_t *r)
         double off_hz = atan2(pi, pr) / (2.0 * M_PI * FM_TONE_LAG * FM_BLOCK / FM_RATE);
         double w = r->tone ? TONE_HOLD : 1.0;
         in_gate = off_hz > -r->gate_lo * w && off_hz < r->gate_hi * w;
+        r->tone_off_hz = off_hz;
     }
     r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
     r->blocks++;
