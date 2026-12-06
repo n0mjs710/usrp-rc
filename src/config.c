@@ -58,10 +58,10 @@ void config_defaults(config_t *cfg)
      * existing site shouldn't start doing just by upgrading. */
     cfg->dtmf.enabled       = false;
     cfg->dtmf.min_tone_ms   = 40;
-    cfg->dtmf.max_tone_ms   = 5000;
-    cfg->dtmf.interdigit_ms = 4000;
-    cfg->dtmf.end_of_tx_ms  = 8000;
-    cfg->dtmf.mute_hang_ms  = 2000;
+    cfg->dtmf.max_tone_ms   = 3000;
+    cfg->dtmf.interdigit_ms = 2000;
+    cfg->dtmf.end_of_tx_ms  = 4000;
+    cfg->dtmf.mute_hang_ms  = 1500;
     cfg->dtmf.cover_tone_hz     = 440;
     cfg->dtmf.cover_tone_on_ms  = 100;
     cfg->dtmf.cover_tone_off_ms = 900;
