@@ -185,16 +185,17 @@ static fm_sq_state_t squelch_step(fm_rx_t *r)
             r->sq = FM_SQ_OPEN;
         break;
     case FM_SQ_OPEN:
-        if (q < r->c.close_db) {
-            /* Strong: the average quieting from STRONG_TO to STRONG_FROM ms before the
-             * close is at strong_db or more. The envelope takes about 15 ms to fall
-             * through the drop, so the window stays clear of it. */
+        if (q < r->c.open_db) {
+            /* Strong: the average quieting from STRONG_TO to STRONG_FROM ms before now
+             * is at strong_db or more. It closes at once, below open_db: a carrier drop
+             * needs no wait for close_db. The envelope takes about 17 ms to fall to
+             * open_db, so the window stays clear of the drop. */
             double sum = 0.0;
             for (int i = STRONG_FROM; i < STRONG_TO; i++)
                 sum += r->hist[(r->hist_pos + 99 - i) % 100];
             if (sum / (STRONG_TO - STRONG_FROM) >= r->c.strong_db) {
                 r->sq = FM_SQ_CLOSED;
-            } else {
+            } else if (q < r->c.close_db) {
                 r->sq = FM_SQ_TAIL;
                 r->tail_left_ms = r->c.weak_tail_ms;
             }

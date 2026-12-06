@@ -28,10 +28,10 @@ void config_defaults(config_t *cfg)
     cfg->rbnano.rx_audio         = -1;
     cfg->rbnano.rx_carrier       = -1;
     cfg->rbnano.rx_tone          = RX_TONE_NONE;
-    cfg->rbnano.rx_noise_open    = 8.0;
-    cfg->rbnano.rx_noise_close   = 6.0;
-    cfg->rbnano.rx_noise_strong  = 20.0;
-    cfg->rbnano.rx_noise_tail_ms = 200;
+    cfg->rbnano.rx_noise_open    = 5.0;
+    cfg->rbnano.rx_noise_close   = -3.0;
+    cfg->rbnano.rx_noise_strong  = 3.0;
+    cfg->rbnano.rx_noise_tail_ms = 250;
     cfg->rbnano.rx_tone_open     = 0.3;
     cfg->rbnano.rx_tone_close    = 0.15;
     cfg->rbnano.rx_gain          = 1.0;
@@ -186,7 +186,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
     DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0),
     DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60),
-    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, 0, 60),
+    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0),
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000),
     DBL("rb-nano", "rx_tone_open",     rbnano.rx_tone_open, 0, 1),
@@ -2325,8 +2325,6 @@ static void validate_rbnano(const config_rbnano_t *c)
         cfg_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
     if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))
         cfg_err("rb-nano.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
-    if (c->rx_noise_close > c->rx_noise_open)
-        cfg_err("rb-nano.rx_noise_close must not be above rx_noise_open\n");
     if (c->rx_tone_close > c->rx_tone_open)
         cfg_err("rb-nano.rx_tone_close must not be above rx_tone_open\n");
 

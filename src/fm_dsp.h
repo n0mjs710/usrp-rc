@@ -44,8 +44,8 @@ typedef struct {
     bool   noise_squelch;
     double noise_ref_db;    /* noise level with no signal, dBFS */
     double open_db;         /* quieting that opens the squelch */
-    double close_db;        /* quieting below which it closes (or starts the tail) */
-    double strong_db;       /* quieting of a strong signal: it closes with no tail */
+    double close_db;        /* quieting below which a weak signal starts the tail */
+    double strong_db;       /* quieting of a strong signal: it closes below open_db, no tail */
     int    weak_tail_ms;    /* tail after a weak signal */
     double tone_hz;         /* CTCSS decode; 0 = off */
     double tone_open;       /* fraction of sub-audible power in the tone, to detect it */

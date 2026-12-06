@@ -120,8 +120,8 @@ typedef struct {
     double rx_tone_hz;
     double rx_noise_ref;       /* dBFS; 0 = not measured yet */
     double rx_noise_open;      /* dB of quieting */
-    double rx_noise_close;
-    double rx_noise_strong;
+    double rx_noise_close;     /* dB relative to rx_noise_open, 0 or below */
+    double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
     int    rx_noise_tail_ms;
     double rx_tone_open;       /* fraction of sub-audible power */
     double rx_tone_close;

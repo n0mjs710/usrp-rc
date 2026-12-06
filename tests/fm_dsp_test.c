@@ -297,7 +297,7 @@ static void test_noise_squelch(void)
     double ref = noise_ref_db();
     printf("    no-signal noise level %.1f dBFS\n", ref);
     fm_rx_config_t c = {.discriminator = true, .noise_squelch = true, .noise_ref_db = ref,
-                        .open_db = 8, .close_db = 6, .strong_db = 20, .weak_tail_ms = 200,
+                        .open_db = 5, .close_db = 1, .strong_db = 8, .weak_tail_ms = 200,
                         .gain = 1.0};
 
     sq_result_t none = run_squelch(&c, 0, false);
@@ -308,12 +308,12 @@ static void test_noise_squelch(void)
     check(s.open_ms >= 200 && s.open_ms <= 220, "strong: opens in the first frame");
     check(s.close_ms >= 1200 && s.close_ms <= 1220, "strong: closes in 20 ms, no tail");
 
-    sq_result_t w = run_squelch(&c, 12, false);
-    printf("    weak (12 dB): open at %d ms, close at %d ms\n", w.open_ms, w.close_ms);
+    sq_result_t w = run_squelch(&c, 7, false);
+    printf("    weak (7 dB): open at %d ms, close at %d ms\n", w.open_ms, w.close_ms);
     check(w.open_ms >= 200 && w.open_ms <= 220, "weak: opens in the first frame");
-    check(w.close_ms >= 1390 && w.close_ms <= 1420, "weak: closes after the 200 ms tail");
+    check(w.close_ms >= 1430 && w.close_ms <= 1460, "weak: closes at 1 dB, then the 200 ms tail");
 
-    sq_result_t f = run_squelch(&c, 12, true);
+    sq_result_t f = run_squelch(&c, 7, true);
     printf("    weak with flutter: close at %d ms, chopped %s\n", f.close_ms,
            f.chopped ? "yes" : "no");
     check(!f.chopped, "weak with flutter: the tail bridges each fade");

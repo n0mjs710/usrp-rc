@@ -1795,10 +1795,10 @@ board sets the pins and the codec device: they have no settings.
 | `rx_tone` | `none` | `none`, `gpio`, `decode` | |
 | `rx_tone_hz` | None | EIA CTCSS tones | Necessary when `rx_tone = decode` |
 | `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. See [14.4](#144-noise-squelch). |
-| `rx_noise_open` | `8` | 0-60 | Quieting that opens the noise squelch, dB |
-| `rx_noise_close` | `6` | 0-60 | Quieting below which it closes, dB. Not above `rx_noise_open`. |
-| `rx_noise_strong` | `20` | 0-60 | Quieting of a strong signal, dB |
-| `rx_noise_tail_ms` | `200` | 0-2000 | Tail after a weak signal |
+| `rx_noise_open` | `5` | 0-60 | Quieting that opens the noise squelch, dB |
+| `rx_noise_close` | `-3` | -60 to 0 | Advanced. Close point, dB relative to `rx_noise_open` |
+| `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
+| `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_open` | `0.3` | 0-1 | See [14.5](#145-ctcss-decode) |
 | `rx_tone_close` | `0.15` | 0-1 | Not above `rx_tone_open` |
 | `rx_gain` | `1.0` | 0-10 | See [14.8](#148-levels-and-timing) |
@@ -2115,8 +2115,8 @@ audio. Because it is 0 dB at 300 Hz, a 1 kHz tone comes out approximately 9 dB b
 its level at the codec input.
 
 With `cos`, the frame in which COS goes inactive passes in full: up to 20 ms of squelch
-tail. With `noise`, approximately 15 ms of noise passes before the envelope closes the
-squelch. To remove either tail, set `[audio] ste_delay_ms` to 20 or more.
+tail. With `noise`, approximately 17 ms of noise passes before the envelope closes the
+squelch on a strong signal. To remove either tail, set `[audio] ste_delay_ms` to 20 or more.
 
 ### 14.4 Noise squelch
 
@@ -2131,26 +2131,29 @@ The squelch operates as an analog noise squelch does:
 | Band-pass filter, 4 to 5 kHz | Keeps the noise above the voice band. Near the threshold of the receiver, the noise quiets first at low frequencies, so a low band detects a weak signal sooner. Above 4 kHz, the 3 kHz audio filter of the transmitter keeps voice out. |
 | Rectifier | Full-wave, ideal |
 | Envelope, 20 ms | Smooths the rectified noise, as an RC filter does |
-| Comparator | Opens at `rx_noise_open`, closes below `rx_noise_close`. The difference is the hysteresis. |
+| Comparator | Opens at `rx_noise_open`. Closes as the next table shows. |
 
 The comparator makes a decision each 1 ms. The envelope sets the speed: with a strong
-signal, the squelch opens in approximately 20 ms and closes approximately 15 ms after
+signal, the squelch opens in approximately 20 ms and closes approximately 17 ms after
 the carrier stops.
 
 The squelch closes as a Motorola MICOR squelch does:
 
 | Signal | Close | Function |
 | --- | --- | --- |
-| Strong: average quieting at `rx_noise_strong` or more from 100 ms to 30 ms before the close | At once, with no tail | No squelch tail on a strong signal |
-| Weak: below `rx_noise_strong` | After `rx_noise_tail_ms`. If the quieting goes above `rx_noise_open` again in this time, the squelch stays open. | A weak or fluttering signal is not chopped |
+| Strong: average quieting at the strong point or more from 100 ms to 30 ms before now | When the quieting falls below `rx_noise_open`, at once, with no tail | No squelch tail on a strong signal. A carrier drop closes the squelch before the noise reaches the close point. |
+| Weak: below the strong point | When the quieting falls below the close point, after `rx_noise_tail_ms`. If the quieting goes above `rx_noise_open` again in this time, the squelch stays open. | A weak or fluttering signal is not chopped |
+
+`rx_noise_open` is the squelch setting. The close point and the strong point are
+relative to it. Usually, do not change the advanced settings.
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Measure it, see the procedure. |
-| `rx_noise_open` | 8 | Quieting that opens the squelch |
-| `rx_noise_close` | 6 | Quieting below which the squelch closes, or starts the tail |
-| `rx_noise_strong` | 20 | Quieting of a strong signal |
-| `rx_noise_tail_ms` | 200 | The tail after a weak signal |
+| `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
+| `rx_noise_close` | -3 | Advanced. The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
+| `rx_noise_strong` | 3 | Advanced. The strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
+| `rx_noise_tail_ms` | 250 | Advanced. The tail after a weak signal, ms |
 
 Procedure: measure `rx_noise_ref`
 
