@@ -141,7 +141,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
     if (c->rx_carrier == RX_CARRIER_COS
         && (r->cos_fd = gpio_open(PIN_COS, false, true, DEBOUNCE_MS, "cos")) < 0)
         goto fail;
-    if (c->rx_tone == RX_TONE_GPIO
+    if (c->rx_tone == RX_TONE_INPUT
         && (r->ctcss_fd = gpio_open(PIN_CTCSS, false, true, DEBOUNCE_MS, "ctcss")) < 0)
         goto fail;
 
@@ -213,24 +213,32 @@ static void process_block(radio_t *r, uint64_t now)
     const config_rbnano_t *c = r->c;
     int16_t frame[FM_FRAME];
     fm_rx_status_t st;
+    /* With rx_access = or, a tone keeps the audio on with the noise squelch closed: the
+     * tone as it stands before this block. */
+    bool tone_in = c->rx_tone == RX_TONE_INPUT && gpio_get(r->ctcss_fd) == 1;
+    r->rx.keep_open = c->rx_access == RX_ACCESS_OR && (tone_in || r->rx.tone);
     fm_rx_process(&r->rx, r->capbuf, frame, &st);
     r->blocks++;
 
-    bool carrier = c->rx_carrier == RX_CARRIER_COS ? gpio_get(r->cos_fd) == 1 : st.carrier;
+    bool carrier = c->rx_carrier == RX_CARRIER_COS   ? gpio_get(r->cos_fd) == 1
+                 : c->rx_carrier == RX_CARRIER_NOISE ? st.carrier : false;
     if (noise_measuring(r)) {
         carrier = false;
         if (r->blocks % NOISE_LOG_BLOCKS == 0)
             LOGI("rb-nano: noise level %.1f dBFS\n", -r->rx.quieting_db);
     }
-    bool tone = c->rx_tone == RX_TONE_GPIO   ? gpio_get(r->ctcss_fd) == 1
-              : c->rx_tone == RX_TONE_DECODE ? st.tone : true;
+    bool tone = c->rx_tone == RX_TONE_INPUT ? tone_in
+              : c->rx_tone == RX_TONE_DECODE && st.tone;
     /* BENCH (remove before release): each change of the CTCSS decode. */
     if (c->rx_tone == RX_TONE_DECODE && st.tone != r->tone_logged) {
         r->tone_logged = st.tone;
         LOGI("rb-nano: CTCSS %s  fraction=%.2f  offset=%+.1f Hz\n",
              st.tone ? "DECODED" : "LOST", r->rx.tone_frac, r->rx.tone_off_hz);
     }
-    bool active = carrier && tone;
+    bool active = c->rx_access == RX_ACCESS_COS   ? carrier
+                : c->rx_access == RX_ACCESS_CTCSS ? tone
+                : c->rx_access == RX_ACCESS_OR    ? carrier || tone
+                :                                   carrier && tone;
 
     r->have_tx = false;
     bool was = r->keyed;
@@ -320,14 +328,16 @@ static void rbnano_tick(radio_t *r, uint64_t now)
 static void rbnano_describe(const radio_t *r, char *buf, size_t len)
 {
     static const char *const AUD[] = {"flat", "processed"};
-    static const char *const RXC[] = {"cos", "noise"};
-    static const char *const RXT[] = {"none", "gpio", "decode"};
+    static const char *const ACC[] = {"cos", "ctcss", "or", "and"};
+    static const char *const RXC[] = {"-", "cos", "noise"};      /* index + 1: -1 = not used */
+    static const char *const RXT[] = {"-", "input", "decode"};
     static const char *const TXT[] = {"none", "main", "aux"};
     static const char *const STE[] = {"none", "chicken", "reverse"};
     const config_rbnano_t *c = r->c;
-    snprintf(buf, len, "rb-nano  rx %s/%s/%s  tx %s, tone %s, ste %s, "
-             "limit %.2f, level %.1f dB", AUD[c->rx_audio], RXC[c->rx_carrier],
-             RXT[c->rx_tone], AUD[c->tx_audio], TXT[c->tx_tone], STE[c->tx_ste], c->tx_limit, c->tx_level_db);
+    snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, tone %s, ste %s, "
+             "limit %.2f, level %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
+             RXC[c->rx_carrier + 1], RXT[c->rx_tone + 1], AUD[c->tx_audio], TXT[c->tx_tone],
+             STE[c->tx_ste], c->tx_limit, c->tx_level_db);
 }
 
 static void rbnano_destroy(radio_t *r)

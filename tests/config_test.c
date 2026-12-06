@@ -33,11 +33,13 @@ static const test_case_t CASES[] = {
 #define RBNANO "[radio]\ninterface = rb-nano\n[rb-nano]\n"
     {"rb-nano: radio does everything", BASE RBNANO
         "rx_audio = processed\nrx_carrier = cos\ntx_audio = processed\n", NULL},
+    {"rb-nano: rx_access and rx_carrier default to cos", BASE RBNANO
+        "rx_audio = processed\ntx_audio = processed\n", NULL},
     {"rb-nano: usrp-rc does everything", BASE RBNANO
-        "rx_audio = flat\nrx_carrier = noise\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 100\n"
+        "rx_audio = flat\nrx_access = and\nrx_carrier = noise\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 100\n"
         "tx_tone = main\ntx_tone_hz = 100\ntx_ste = reverse\n", NULL},
     {"rb-nano: tone on aux, unprocessed main", BASE RBNANO
-        "rx_audio = processed\nrx_carrier = cos\nrx_tone = gpio\n"
+        "rx_audio = processed\nrx_access = and\nrx_tone = input\n"
         "tx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\ntx_ste = chicken\n", NULL},
     {"rb-nano: no rx_audio", BASE RBNANO "rx_carrier = cos\ntx_audio = flat\n", "rb-nano.rx_audio is required"},
     {"rb-nano: no tx_audio", BASE RBNANO "rx_audio = flat\nrx_carrier = cos\n", "rb-nano.tx_audio is required"},
@@ -45,10 +47,26 @@ static const test_case_t CASES[] = {
         "rx_audio = processed\nrx_carrier = noise\n",
         "rb-nano.rx_carrier = noise needs rx_audio = flat"},
     {"rb-nano: decode on processed audio", BASE RBNANO
-        "rx_audio = processed\nrx_carrier = cos\nrx_tone = decode\nrx_tone_hz = 100\n",
+        "rx_audio = processed\nrx_access = and\nrx_tone = decode\nrx_tone_hz = 100\n",
         "rb-nano.rx_tone = decode needs rx_audio = flat"},
+    {"rb-nano: ctcss access with no rx_tone", BASE RBNANO
+        "rx_audio = flat\nrx_access = ctcss\ntx_audio = flat\n",
+        "rb-nano.rx_tone is required with rx_access = ctcss: input or decode"},
+    {"rb-nano: or access with no rx_tone", BASE RBNANO
+        "rx_audio = flat\nrx_access = or\nrx_carrier = noise\ntx_audio = flat\n",
+        "rb-nano.rx_tone is required with rx_access = or"},
+    {"rb-nano: ctcss access, tone input only", BASE RBNANO
+        "rx_audio = processed\nrx_access = ctcss\nrx_tone = input\ntx_audio = processed\n", NULL},
+    {"rb-nano: or access, noise squelch or decode", BASE RBNANO
+        "rx_audio = flat\nrx_access = or\nrx_carrier = noise\nrx_tone = decode\nrx_tone_hz = 100\ntx_audio = flat\n", NULL},
+    {"rb-nano: unused rx_tone is a warning only", BASE RBNANO
+        "rx_audio = processed\nrx_tone = decode\nrx_tone_hz = 100\ntx_audio = processed\n", NULL},
+    {"rb-nano: unused rx_carrier is a warning only", BASE RBNANO
+        "rx_audio = processed\nrx_access = ctcss\nrx_carrier = noise\nrx_tone = input\ntx_audio = processed\n", NULL},
+    {"rb-nano: rx_tone none is gone", BASE RBNANO
+        "rx_audio = flat\nrx_tone = none\ntx_audio = flat\n", "'none' is not valid (expected one of: input, decode)"},
     {"rb-nano: not a CTCSS tone", BASE RBNANO
-        "rx_audio = flat\nrx_carrier = noise\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 101\n",
+        "rx_audio = flat\nrx_access = and\nrx_carrier = noise\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 101\n",
         "rb-nano.rx_tone_hz: 101.0 is not a CTCSS tone"},
     {"rb-nano: tone on main with processed tx audio", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\ntx_tone = main\ntx_tone_hz = 100\ntx_audio = processed\n",

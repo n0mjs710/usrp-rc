@@ -159,12 +159,13 @@ default_cw    = cw: {call}/R
 #[rb-nano]
 # Used when [radio] interface = rb-nano (NanoPi NEO). The board fixes the pins
 # (PTT PA6, ~COS PG11, ~CTCSS PG6) and the outputs (MAIN left, AUX right). MANUAL 14.
-# rx_audio, rx_carrier and tx_audio have no default: the wiring decides them.
+# rx_audio and tx_audio have no default: the wiring decides them.
 # flat: the radio's audio path is bypassed (discriminator out, modulator in), usrp-rc
 # does emphasis and filters. processed: the radio's own audio path does them.
 #rx_audio         =          # flat (discriminator) or processed (speaker/line out)
-#rx_carrier       =          # cos (~COS input) or noise (noise squelch, discriminator only)
-#rx_tone          = none     # none, gpio (~CTCSS input), or decode (discriminator only)
+#rx_access        = cos      # active with: cos, ctcss, or (either), and (both). MANUAL 14.3
+#rx_carrier       = cos      # COS from: cos (~COS input) or noise (noise squelch, flat only)
+#rx_tone          =          # CTCSS from: input (~CTCSS input) or decode (flat only)
 #rx_tone_hz       =          # with decode: an EIA CTCSS tone, e.g. 100.0
 #rx_noise_ref     =          # noise with no signal, dBFS: leave out once, read it in the log
 #rx_noise_open    = 5        # dB of quieting: the squelch setting (MANUAL 14.4)

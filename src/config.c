@@ -26,8 +26,9 @@ void config_defaults(config_t *cfg)
 
     cfg->radio.interface = RADIO_MMDVM;
     cfg->rbnano.rx_audio         = -1;
-    cfg->rbnano.rx_carrier       = -1;
-    cfg->rbnano.rx_tone          = RX_TONE_NONE;
+    cfg->rbnano.rx_access        = RX_ACCESS_COS;
+    cfg->rbnano.rx_carrier       = -1;   /* cos when used: -1 shows it was not set */
+    cfg->rbnano.rx_tone          = -1;
     cfg->rbnano.rx_noise_open    = 5.0;
     cfg->rbnano.rx_noise_close   = -3.0;
     cfg->rbnano.rx_noise_strong  = 3.0;
@@ -156,7 +157,8 @@ static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", N
 static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
 static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
 static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
-static const char *const RX_TONE_CHOICES[]   = {"none", "gpio", "decode", NULL};
+static const char *const RX_ACCESS_CHOICES[] = {"cos", "ctcss", "or", "and", NULL};
+static const char *const RX_TONE_CHOICES[]   = {"input", "decode", NULL};
 static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
 static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", NULL};
 
@@ -181,6 +183,7 @@ static const field_t FIELDS[] = {
     CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
 
     CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES),
+    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES),
     CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES),
     CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES),
     DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
@@ -2311,13 +2314,25 @@ static bool ctcss_tone(double hz)
     return fm_ctcss_index(hz) >= 0;
 }
 
-/* The combinations in the manual, Radio interface: each error is one that cannot work. */
-static void validate_rbnano(const config_rbnano_t *c)
+/* The combinations in the manual, Radio interface: each error is one that cannot work.
+ * A setting that rx_access does not use is a warning, and is set to -1. */
+static void validate_rbnano(config_rbnano_t *c)
 {
+    static const char *const ACCESS[] = {"cos", "ctcss", "or", "and"};
+    bool use_cos = c->rx_access != RX_ACCESS_CTCSS, use_tone = c->rx_access != RX_ACCESS_COS;
+
     if (c->rx_audio < 0)
         cfg_err("rb-nano.rx_audio is required: flat or processed\n");
-    if (c->rx_carrier < 0)
-        cfg_err("rb-nano.rx_carrier is required: cos or noise\n");
+    if (!use_cos && c->rx_carrier >= 0)
+        LOGW("config: rb-nano.rx_carrier is set, but rx_access = ctcss does not use it\n");
+    if (!use_tone && c->rx_tone >= 0)
+        LOGW("config: rb-nano.rx_tone is set, but rx_access = cos does not use it\n");
+    if (use_tone && c->rx_tone < 0)
+        cfg_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
+                ACCESS[c->rx_access]);
+    c->rx_carrier = !use_cos ? -1 : c->rx_carrier < 0 ? RX_CARRIER_COS : c->rx_carrier;
+    if (!use_tone)
+        c->rx_tone = -1;
 
     if (c->rx_audio == AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
         cfg_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
@@ -2352,9 +2367,6 @@ static void validate_rbnano(const config_rbnano_t *c)
 static void validate(const entries_t *es, const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
-
-    if (cfg->radio.interface == RADIO_RBNANO)
-        validate_rbnano(&cfg->rbnano);
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
@@ -2485,6 +2497,8 @@ int config_load(config_t *cfg, const char *path)
     read_macros(&es, cfg);
     read_schedule(&es, cfg);
 
+    if (cfg->radio.interface == RADIO_RBNANO)
+        validate_rbnano(&cfg->rbnano);
     validate(&es, cfg);
     entries_free(&es);
     return s_errors ? -1 : 0;

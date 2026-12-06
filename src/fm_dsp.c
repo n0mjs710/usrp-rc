@@ -310,7 +310,7 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
     if (squelch) {
         /* Mute each 1 ms step with the squelch closed: the open part of the block goes
          * on, so a fast close cuts the noise inside the frame. */
-        for (int j = 0; j < FM_FRAME; j++)
+        for (int j = 0; j < FM_FRAME && !r->keep_open; j++)
             if (!open[j / 8])
                 out[j] = 0;
         st->carrier = r->sq != FM_SQ_CLOSED;

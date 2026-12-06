@@ -318,6 +318,27 @@ static void test_noise_squelch(void)
            f.chopped ? "yes" : "no");
     check(!f.chopped, "weak with flutter: the tail bridges each fade");
 
+    /* rx_access = or: with keep_open, a closed squelch leaves the audio on. */
+    fm_rx_t kr;
+    fm_rx_init(&kr, &c);
+    int16_t kin[FM_BLOCK], kout[FM_FRAME];
+    fm_rx_status_t kst;
+    double kph = 0;
+    bool muted = true, heard = false;
+    for (int b = 0; b < 10; b++) {
+        disc_block(kin, 0, false, &kph);
+        kr.keep_open = b >= 5;
+        fm_rx_process(&kr, kin, kout, &kst);
+        for (int j = 0; j < FM_FRAME; j++) {
+            if (b < 5 && kout[j] != 0)
+                muted = false;
+            if (b >= 5 && kout[j] != 0)
+                heard = true;
+        }
+    }
+    check(muted, "noise only: the audio is muted");
+    check(!kst.carrier && heard, "keep_open: the squelch stays closed, the audio is not muted");
+
     sq_result_t fs = run_squelch(&c, 30, true);
     printf("    strong with flutter: chopped %s\n", fs.chopped ? "yes" : "no");
     check(fs.chopped, "strong signal fades are not bridged (Micor fast close)");

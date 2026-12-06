@@ -1791,8 +1791,9 @@ board sets the pins and the codec device: they have no settings.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `rx_audio` | None | `flat`, `processed` | Necessary. See [14.3](#143-receiver-connection). |
-| `rx_carrier` | None | `cos`, `noise` | Necessary |
-| `rx_tone` | `none` | `none`, `gpio`, `decode` | |
+| `rx_access` | `cos` | `cos`, `ctcss`, `or`, `and` | What makes the receiver active. See [14.3](#143-receiver-connection). |
+| `rx_carrier` | `cos` | `cos`, `noise` | The COS source. Used when `rx_access` is `cos`, `or` or `and`. |
+| `rx_tone` | None | `input`, `decode` | The CTCSS source. Necessary when `rx_access` is `ctcss`, `or` or `and`. |
 | `rx_tone_hz` | None | EIA CTCSS tones | Necessary when `rx_tone = decode` |
 | `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. See [14.4](#144-noise-squelch). |
 | `rx_noise_open` | `5` | 0-60 | Quieting that opens the noise squelch, dB |
@@ -1810,7 +1811,7 @@ board sets the pins and the codec device: they have no settings.
 | `tx_limit` | `0.5` | 0, or 0.01-1 | 0 = no limiter, with a warning |
 | `tx_level_db` | `-10` | -30 to 0 | Line Out gain, dB |
 
-`rx_audio`, `rx_carrier` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
+`rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
 default gives audio that operates but is incorrect.
 
 > **Note:** `[audio] ste_delay_ms` is a different function. It delays received audio to
@@ -2067,36 +2068,56 @@ The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
 | `flat` | Bypassed: discriminator output, modulator input | `usrp-rc` |
 | `processed` | Used: speaker or line output, microphone or line input | The radio |
 
-Three settings describe the receiver: what the radio supplies, and what `usrp-rc` must
+Four settings describe the receiver: what the radio supplies, and what `usrp-rc` must
 do.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
 | `rx_audio` | `flat` | Unfiltered audio from the discriminator. It contains the CTCSS tone, the noise above the voice band, and pre-emphasized voice. |
 | | `processed` | Speaker or line audio. The radio has removed the CTCSS tone and applied de-emphasis. The audio can be squelch-gated. |
-| `rx_carrier` | `cos` | The ~COS input shows carrier |
+| `rx_access` | `cos` | The receiver is active with COS. This is the default. |
+| | `ctcss` | The receiver is active with the CTCSS tone, with or without COS |
+| | `or` | The receiver is active with COS, with the CTCSS tone, or with both |
+| | `and` | The receiver is active only with COS and the CTCSS tone together |
+| `rx_carrier` | `cos` | The ~COS input supplies COS. This is the default. |
 | | `noise` | `usrp-rc` detects carrier from the noise in the audio (noise squelch). See [14.4](#144-noise-squelch). |
-| `rx_tone` | `none` | No CTCSS is necessary |
-| | `gpio` | The ~CTCSS input shows the correct CTCSS tone |
+| `rx_tone` | `input` | The ~CTCSS input shows the correct CTCSS tone |
 | | `decode` | `usrp-rc` decodes the CTCSS tone from the audio. See [14.5](#145-ctcss-decode). |
+
+| `rx_access` | `rx_carrier` | `rx_tone` |
+| --- | --- | --- |
+| `cos` | Used | Not used |
+| `ctcss` | Not used | Necessary |
+| `or` | Used | Necessary |
+| `and` | Used | Necessary |
+
+A setting that `rx_access` does not use gives a warning. It does not stop the start.
 
 Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
 noise or the tone.
 
-| `rx_audio` | `rx_carrier` | `rx_tone` | Result |
+| `rx_audio` | COS source | CTCSS source | Result |
 | --- | --- | --- | --- |
-| `processed` | `cos` | `none`, `gpio` | Valid. With `none`, the radio does all processing. This also applies to a radio with one COR line that includes the CTCSS. |
-| `processed` | `cos` | `decode` | **Error** |
+| `processed` | `cos` | `input` | Valid. This also applies to a radio with one COS line that includes the CTCSS: use `rx_access = cos`. |
+| `processed` | any | `decode` | **Error** |
 | `processed` | `noise` | any | **Error** |
-| `flat` | `cos` | `none`, `gpio`, `decode` | Valid |
-| `flat` | `noise` | `none`, `gpio`, `decode` | Valid. With `none` or `decode`, no GPIO input is used. |
+| `flat` | `cos`, `noise` | `input`, `decode` | Valid |
 
 `usrp-rc --check` shows an error for each invalid combination, and `usrp-rc` does not
 start.
 
-The receiver is active when carrier is present and, if `rx_tone` is not `none`, the tone
-is present. The active receiver is the carrier for all timers and events. See
+The active receiver is the carrier for all timers and events. See
 [4](#4-transmission-cycle).
+
+With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
+
+- `or` gives a tone user more range. The CTCSS decoder detects a tone at a lower signal
+  level than the noise squelch opens.
+- When a user radio without a reverse burst unkeys, the tone is lost approximately 40 ms
+  after the carrier. Noise passes in this time. A reverse burst from the user radio, or
+  `[audio] ste_delay_ms`, removes it. All tone-only receivers have this limit.
+- With `or` and `rx_carrier = noise`, the noise squelch does not mute the audio while the
+  tone is present.
 
 #### Receive processing
 
