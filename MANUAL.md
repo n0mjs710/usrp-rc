@@ -60,7 +60,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 
 | Term | Meaning |
 | --- | --- |
-| COR | Carrier operated relay. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
+| COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Key-up | The start of a transmission into the repeater |
 | Kerchunk | A key-up shorter than `timers.kerchunk` |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
@@ -1226,7 +1226,7 @@ auto_off_mode = idle
 | `auto_off_mode` | The link turns off |
 | --- | --- |
 | `idle` | `auto_off_min` minutes after the last link traffic, in either direction. The timer starts again with each transmission, so it cannot expire during one. |
-| `absolute` | `auto_off_min` minutes after the link turns on, also during traffic. Use this mode for a link with no carrier detect, for example an HF radio with no COR, where the link is never idle. |
+| `absolute` | `auto_off_min` minutes after the link turns on, also during traffic. Use this mode for a link with no carrier detect, for example an HF radio with no COS, where the link is never idle. |
 
 - The timer starts again each time the link turns on: at startup, with `72` or a macro
   with `link=on`, also when the link is already on, and when a revert turns it on.

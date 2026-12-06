@@ -119,7 +119,7 @@ MMDVM-Host (loopback)          usrp-rc                         Network
 ### Carrier detection
 
 MMDVM-Host sends a start marker and an end marker for each received transmission.
-`usrp-rc` uses these markers as COR. MMDVM-Host controls all radio hardware. MMDVM-Host
+`usrp-rc` uses these markers as COS. MMDVM-Host controls all radio hardware. MMDVM-Host
 also does CTCSS encode and decode.
 
 ### Access

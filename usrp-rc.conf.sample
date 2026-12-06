@@ -24,7 +24,7 @@ codec       = pcm      # pcm or opus: what is sent; both are received
 #start_on      = true   # link state at startup; the DTMF link commands change it after that
 #auto_off_min  = 0      # turn the link off after this many minutes; 0 = never
 #auto_off_mode = idle   # idle: minutes with no link traffic. absolute: minutes after it
-                        # turns on, traffic or not (a link with no COR, e.g. HF)
+                        # turns on, traffic or not (a link with no COS, e.g. HF)
 
 [events]
 # Which message plays for each occasion. Empty = play nothing. Each courtesy tone
@@ -200,7 +200,7 @@ default_cw    = cw: {call}/R
 # All in seconds.
 #hang        = 2.5     # transmitter hold after the courtesy tone; 0 = none
 #ct_delay    = 0.5     # from RX loss to courtesy tone; 0 = none
-#kerchunk    = 0.5     # minimum COR hold to respond (anti-kerchunk)
+#kerchunk    = 0.5     # minimum COS hold to respond (anti-kerchunk)
 #timeout     = 180     # local time-out timer (TOT); resets at the courtesy tone
                        # (the end of ct_delay, also with no tone); 0 = off
 #link_timeout = 180    # link time-out timer; resets each time the link unkeys; 0 = off

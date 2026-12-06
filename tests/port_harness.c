@@ -272,8 +272,8 @@ static bool scenario_normal_flow_and_cw_survives(config_t *base, vocab_cache_t *
     CHECK(count_occurrences(log2, "id: mandatory") == 1, "the CW ID was never re-rendered/restarted");
     CHECK(count_occurrences(log2, "id: initial") == 0, "no redundant initial ID after the interrupt (bug #1)");
     CHECK(count_occurrences(log2, "id: impolite") == 0, "no impolite ID either -- CW is left alone, not cut");
-    CHECK(count_occurrences(log2, "cor: kerchunk") == 0, "the interrupt wasn't misclassified as a kerchunk");
-    CHECK(count_occurrences(log2, "cor: ACTIVE") == 1 && count_occurrences(log2, "cor: IDLE") == 1,
+    CHECK(count_occurrences(log2, "cos: kerchunk") == 0, "the interrupt wasn't misclassified as a kerchunk");
+    CHECK(count_occurrences(log2, "cos: ACTIVE") == 1 && count_occurrences(log2, "cos: IDLE") == 1,
           "exactly one interrupting transmission cycle observed");
     free(log2);
 
@@ -406,7 +406,7 @@ static bool scenario_kerchunk_ignored(config_t *base, vocab_cache_t *vocab)
     wait_ms(p, 300);
     char *log = cap_stop();
 
-    CHECK(count_occurrences(log, "cor: kerchunk") == 1, "logged as a kerchunk");
+    CHECK(count_occurrences(log, "cos: kerchunk") == 1, "logged as a kerchunk");
     CHECK(count_occurrences(log, "id: initial") == 0, "no initial ID fired for a kerchunk");
     CHECK(!port_ptt(p), "PTT is off after the kerchunk settles");
     free(log);
@@ -440,7 +440,7 @@ static bool scenario_timeout_recovery(config_t *base, vocab_cache_t *vocab)
     key_local(p, false);
     wait_until_idle(p, 3000);
     char *log = cap_stop();
-    CHECK(count_occurrences(log, "cor: kerchunk") == 0,
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0,
           "post-recovery transmission behaves normally, not misclassified");
     free(log);
 
@@ -466,9 +466,9 @@ static bool scenario_impolite_resets_id_owed(config_t *base, vocab_cache_t *voca
 
     char *log1 = cap_stop();
     CHECK(count_occurrences(log1, "id: impolite") == 1,
-          "impolite ID substituted while COR was active at expiry");
+          "impolite ID substituted while COS was active at expiry");
     CHECK(count_occurrences(log1, "id: mandatory") == 0,
-          "not the ctrl-buffer mandatory path -- COR was active at expiry");
+          "not the ctrl-buffer mandatory path -- COS was active at expiry");
     free(log1);
 
     bool settled = wait_until_idle(p, 5000);
@@ -567,7 +567,7 @@ static bool scenario_command_reply(config_t *base, vocab_cache_t *vocab)
     for (int t = 0; t < 1000; t += TICK_MS)
         if (tick(p)) run_ms += TICK_MS;
     char *log = cap_stop();
-    CHECK(count_occurrences(log, "cor: kerchunk") == 0, "not treated as a kerchunk");
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not treated as a kerchunk");
     CHECK(run_ms >= 180, "the reply still played (%d ms of audio)", run_ms);
     free(log);
 
@@ -1481,7 +1481,7 @@ static bool scenario_kerchunk_over_id(config_t *base, vocab_cache_t *vocab)
     bool settled = wait_until_idle(p, 5000);
     char *log = cap_stop();
     CHECK(settled, "settled to idle");
-    CHECK(count_occurrences(log, "cor: kerchunk") == 0, "not a kerchunk, as the ID was under it");
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not a kerchunk, as the ID was under it");
     CHECK(count_occurrences(log, "hang: armed") == 1, "the ID finished, then the courtesy tone and hang");
     CHECK(!mix_pending(p), "nothing of the ID is left to play under the next transmission");
     free(log);
@@ -1547,7 +1547,7 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
     CHECK(strstr(log, "id: initial  'id_voice'  (2/2)") != NULL, "force 0 plays the next initial ID");
     CHECK(strstr(log, "id: FORCED  'id_voice'") != NULL, "... as a forced ID");
     CHECK(count_occurrences(log, "id: mandatory") == 0, "it paid the ID owed: the timer has nothing to play");
-    CHECK(count_occurrences(log, "cor: kerchunk") == 0, "not treated as a kerchunk");
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not treated as a kerchunk");
     free(log);
 
     cap_start();
