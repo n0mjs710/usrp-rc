@@ -12,7 +12,7 @@ STATEDIR   ?= /var/local/usrp-rc
 CC      ?= gcc
 CFLAGS  += -std=c11 -O2 -Wall -Wextra -D_GNU_SOURCE -fPIE \
             $(shell pkg-config --cflags opus)
-LDFLAGS += -pie
+LDFLAGS += -pie -pthread
 LDLIBS  += $(shell pkg-config --libs opus) -lm
 
 BUILDDIR  = build

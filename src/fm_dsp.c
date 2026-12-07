@@ -94,6 +94,12 @@ double fm_filter_run(fm_filter_t *f, double x)
     return x;
 }
 
+void fm_filter_reset(fm_filter_t *f)
+{
+    for (int i = 0; i < f->n; i++)
+        f->s[i].x1 = f->s[i].x2 = f->s[i].y1 = f->s[i].y2 = 0.0;
+}
+
 /* First order (b0 + b1 z^-1) / (1 + a1 z^-1), magnitude at hz. */
 static double first_order_gain(double b0, double b1, double a1, double hz)
 {
@@ -225,9 +231,9 @@ static void tone_block(fm_rx_t *r)
     double tp = 2.0 * (r->z_re * r->z_re + r->z_im * r->z_im);
     r->tone_frac = r->tpow > 1e-12 ? tp / r->tpow : 0.0;
 
-    int h = r->blocks % FM_TONE_LAG;
+    int h = r->zh_pos;
     bool in_gate = false;
-    if (r->blocks >= FM_TONE_LAG) {
+    if (r->zh_n == FM_TONE_LAG) {
         double pr = r->z_re * r->zh_re[h] + r->z_im * r->zh_im[h];
         double pi = r->z_im * r->zh_re[h] - r->z_re * r->zh_im[h];
         double off_hz = atan2(pi, pr) / (2.0 * M_PI * FM_TONE_LAG * FM_BLOCK / FM_RATE);
@@ -236,8 +242,14 @@ static void tone_block(fm_rx_t *r)
         r->tone_off_hz = off_hz;
     }
     r->zh_re[h] = r->z_re; r->zh_im[h] = r->z_im;
-    r->blocks++;
-    r->gate_pass = in_gate && r->tone_frac >= TONE_OPEN ? r->gate_pass + 1 : 0;
+    r->zh_pos = (h + 1) % FM_TONE_LAG;
+    if (r->zh_n < FM_TONE_LAG)
+        r->zh_n++;
+    /* Counted to TONE_PASSES only: a tone held for months must not overflow it. */
+    if (!(in_gate && r->tone_frac >= TONE_OPEN))
+        r->gate_pass = 0;
+    else if (r->gate_pass < TONE_PASSES)
+        r->gate_pass++;
 
     /* A loss starts the tail: the decode holds for tone_tail_ms, and the tone back in
      * that time continues it, as a noise squelch tail bridges a fade. */
@@ -351,19 +363,39 @@ void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c)
     double g = first_order_gain(t->pe_b0, t->pe_b1, t->pe_a1, 1000.0);
     t->pe_b0 /= g; t->pe_b1 /= g;
 
-    t->tone_dph = 2.0 * M_PI * c->tone_hz / FM_RATE;
+    double w = 2.0 * M_PI * c->tone_hz / FM_RATE;
+    t->rot_re = cos(w); t->rot_im = sin(w);
+    t->osc_re = 1.0;
 }
 
 void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
                    int16_t out[2 * FM_BLOCK])
 {
+    bool tone = t->c.tone_hz > 0;
+    bool tone_out = tone && mode != FM_TONE_OFF;
     /* A reverse burst is one phase step at its start. A return to normal keeps the
      * phase as it is: a second step would look like another burst. */
-    if (mode == FM_TONE_REVERSE && t->mode != FM_TONE_REVERSE)
-        t->tone_ph += t->c.reverse_deg * M_PI / 180.0;
+    if (mode == FM_TONE_REVERSE && t->mode != FM_TONE_REVERSE) {
+        double a = t->c.reverse_deg * M_PI / 180.0, c = cos(a), s = sin(a);
+        double re = t->osc_re * c - t->osc_im * s;
+        t->osc_im = t->osc_re * s + t->osc_im * c;
+        t->osc_re = re;
+    }
     t->mode = mode;
+
+    /* Nothing in and nothing left in the filters: the output is silence. */
+    if (t->idle && !frame && !tone_out) {
+        memset(out, 0, 2 * FM_BLOCK * sizeof(out[0]));
+        return;
+    }
+    t->idle = false;
+
+    /* Keep the oscillator on the unit circle. */
+    double m = sqrt(t->osc_re * t->osc_re + t->osc_im * t->osc_im);
+    t->osc_re /= m; t->osc_im /= m;
     double limit = t->c.limit * 32767.0;
-    bool tone = t->c.tone_hz > 0;
+    double tone_amp = t->c.tone_level * 32767.0;
+    bool silent = true;
 
     for (int i = 0; i < FM_BLOCK; i++) {
         /* Zero-stuffed, so the interpolator needs a gain of 3. */
@@ -385,12 +417,26 @@ void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
         }
 
         double ct = 0.0;
-        if (tone && mode != FM_TONE_OFF) {
-            ct = t->c.tone_level * 32767.0 * sin(t->tone_ph);
-            t->tone_ph += t->tone_dph;
-            t->tone_ph = fmod(t->tone_ph + 2.0 * M_PI, 2.0 * M_PI);
+        if (tone_out) {
+            ct = tone_amp * t->osc_im;
+            double re = t->osc_re * t->rot_re - t->osc_im * t->rot_im;
+            t->osc_im = t->osc_re * t->rot_im + t->osc_im * t->rot_re;
+            t->osc_re = re;
         }
-        out[2 * i]     = sat16(t->c.tone_aux ? v : v + ct);
-        out[2 * i + 1] = sat16(t->c.tone_aux ? ct : 0.0);
+        int16_t l = sat16(t->c.tone_aux ? v : v + ct);
+        int16_t r = sat16(t->c.tone_aux ? ct : 0.0);
+        out[2 * i] = l;
+        out[2 * i + 1] = r;
+        silent = silent && l == 0 && r == 0;
+    }
+
+    /* A whole block of silence from no input: the filters have rung down. Clear what
+     * is left in them, below the last bit, and skip the chain until there is more. */
+    if (silent && !frame && !tone_out) {
+        t->idle = true;
+        fm_filter_reset(&t->interp);
+        fm_filter_reset(&t->hpf);
+        fm_filter_reset(&t->splatter);
+        t->pe_x1 = t->pe_y1 = 0.0;
     }
 }

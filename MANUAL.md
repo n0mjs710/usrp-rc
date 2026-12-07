@@ -2043,7 +2043,14 @@ The board sets the connections. They have no settings.
 
 The kernel debounces the inputs: an input must be stable for 20 ms before a change is
 accepted. `usrp-rc` turns on the internal pull-up of each input, so an input with
-nothing connected is inactive. PTT is inactive at start and at stop.
+nothing connected is inactive. PTT is inactive at start and at stop. The service also
+sets PTT inactive after `usrp-rc` stops for any reason, a crash included
+(`usrp-rc --ptt-off`, the service's `ExecStopPost`).
+
+The codec's capture clock paces the receiver and the transmitter. If no capture audio
+comes for 1 s, `usrp-rc` sets PTT inactive at once, logs `no capture audio`, and starts
+the codec again each second until the audio comes back. If the controller still keys
+the transmitter then, PTT comes back on with the audio.
 
 The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
 ~CTCSS line and does not start.

@@ -9,6 +9,9 @@ StartLimitBurst=5
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/usrp-rc /etc/usrp-rc/usrp-rc.conf
+# After any exit, a crash too: a PTT line the process held is set off (rb-nano). The
+# kernel leaves a line as it was when a process dies holding it.
+ExecStopPost=-/usr/local/bin/usrp-rc --ptt-off /etc/usrp-rc/usrp-rc.conf
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=10

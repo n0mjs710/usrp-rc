@@ -114,6 +114,9 @@ int pcm_open(pcm_t *p, const char *device, bool capture, int rate, int channels,
         LOGE("pcm: %s: %s\n", path, strerror(errno));
         return -1;
     }
+    p->card     = card;
+    p->dev      = dev;
+    p->rate     = rate;
     p->capture  = capture;
     p->channels = channels;
     p->period   = period;
@@ -130,6 +133,23 @@ int pcm_open(pcm_t *p, const char *device, bool capture, int rate, int channels,
         pcm_close(p);
         return -1;
     }
+    return 0;
+}
+
+int pcm_restart(pcm_t *p)
+{
+    if (p->fd >= 0 && start(p) == 0)
+        return 0;
+    pcm_t q = *p;
+    pcm_close(p);
+    char device[32];
+    snprintf(device, sizeof(device), "hw:%u,%u", q.card, q.dev);
+    if (pcm_open(p, device, q.capture, q.rate, q.channels, q.period, q.periods, q.prefill) < 0) {
+        *p = q;   /* keep the parameters for the next try */
+        p->fd = -1;
+        return -1;
+    }
+    p->xruns = q.xruns;
     return 0;
 }
 

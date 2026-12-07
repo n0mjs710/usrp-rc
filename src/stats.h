@@ -16,12 +16,16 @@ void stats_destroy(stats_t *s);
 /* One transmission finished. */
 void stats_record(stats_t *s, bool link, double seconds);
 
-/* Back to zero, and saved at once: a power failure must not bring the old figures back. */
+/* Back to zero, and saved at once (stats_save_async): a power failure must not bring the old figures back. */
 void stats_reset(stats_t *s);
 
 /* One source; callers add the two for a total. */
 long   stats_keyups(const stats_t *s, bool link);
 double stats_seconds(const stats_t *s, bool link);
 
-/* Write the file if anything changed. Returns 0 on success or nothing to do. */
+/* Write the file if anything changed, and wait for it. Returns 0 on success or nothing
+ * to do. For a stop and the tests. */
 int stats_save(stats_t *s);
+/* The same, written on a thread of its own: the caller does not wait for the SD card.
+ * A failure is logged and tried again at the next save. */
+void stats_save_async(stats_t *s);

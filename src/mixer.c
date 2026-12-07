@@ -63,3 +63,22 @@ int mixer_apply(int card, const mixer_setting_t *settings, int n)
     close(fd);
     return rc;
 }
+
+int mixer_find_card(const char *name)
+{
+    for (int card = 0; card < 32; card++) {
+        char path[32];
+        snprintf(path, sizeof(path), "/dev/snd/controlC%d", card);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        struct snd_ctl_card_info info;
+        memset(&info, 0, sizeof(info));
+        int rc = ioctl(fd, SNDRV_CTL_IOCTL_CARD_INFO, &info);
+        close(fd);
+        if (rc == 0 && strcmp((const char *)info.name, name) == 0)
+            return card;
+    }
+    LOGE("mixer: no sound card named '%s'\n", name);
+    return -1;
+}

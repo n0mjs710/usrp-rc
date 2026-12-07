@@ -10,3 +10,6 @@ typedef struct {
 /* Sets each control on card `card`. Returns 0, or -1 after logging each control that
  * could not be set. */
 int mixer_apply(int card, const mixer_setting_t *settings, int n);
+
+/* The number of the card with this name (as in /proc/asound/cards), or -1, logged. */
+int mixer_find_card(const char *name);

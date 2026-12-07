@@ -26,6 +26,7 @@ typedef struct { fm_biquad_t s[FM_MAX_SECTIONS]; int n; } fm_filter_t;
 void   fm_cheby_lowpass(fm_filter_t *f, int order, double fc);
 void   fm_cheby_highpass(fm_filter_t *f, int order, double fc);
 double fm_filter_run(fm_filter_t *f, double x);
+void   fm_filter_reset(fm_filter_t *f);                   /* clears the state, keeps the design */
 double fm_filter_gain(const fm_filter_t *f, double hz);   /* magnitude, linear */
 
 /* ── receive ─────────────────────────────────────────────────────────────── */
@@ -72,7 +73,8 @@ typedef struct {
     double z1_re, z1_im, z_re, z_im;        /* the tone at baseband, after each stage */
     double tpow;                            /* sub-audible power */
     double zh_re[FM_TONE_LAG], zh_im[FM_TONE_LAG];   /* z at the end of recent blocks */
-    int    blocks;
+    int    zh_pos;                          /* next slot in zh, 0..LAG-1 */
+    int    zh_n;                            /* slots filled, to LAG */
     int    gate_pass;                       /* blocks in a row inside the frequency gate */
     double gate_lo, gate_hi;                /* Hz below and above the tone */
     int    since_loss;                      /* blocks since the tone was lost, to LAG + 1 */
@@ -115,8 +117,9 @@ typedef struct {
     fm_filter_t hpf;      /* voice out of the CTCSS band, 300 Hz */
     fm_filter_t splatter; /* after the limiter, 3 kHz */
     double pe_b0, pe_b1, pe_a1, pe_x1, pe_y1;   /* pre-emphasis, 750 us */
-    double tone_ph, tone_dph;
+    double osc_re, osc_im, rot_re, rot_im;      /* the tone, a rotating phasor */
     fm_tone_mode_t mode;  /* of the last block */
+    bool   idle;          /* silence in and out: the chain is skipped until audio or tone */
 } fm_tx_t;
 
 void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c);

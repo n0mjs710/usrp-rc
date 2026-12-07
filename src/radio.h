@@ -39,3 +39,6 @@ typedef struct {
 
 extern const radio_ops_t radio_mmdvm_ops;
 extern const radio_ops_t radio_rbnano_ops;
+
+/* The rb-nano PTT line off, for a stop after a crash; -1 on error, logged. */
+int radio_rbnano_ptt_off(void);

@@ -18,6 +18,10 @@
  * from the moment the controller releases, against the playback delay at that moment,
  * so the transmitter drops when its last audio has left the codec.
  *
+ * A capture stall (no audio for STALL_MS) or a capture error drops the PTT line at once
+ * and restarts both streams, again each STALL_MS until audio is back; the transmitter
+ * comes back on with the audio if the controller still wants it.
+ *
  * The digital transmit chain runs near full scale. The transmit level is set in the
  * codec's analog line output, which costs no resolution. */
 
@@ -32,14 +36,15 @@
 #include <string.h>
 #include <sys/epoll.h>
 
-#define CARD             0
-#define DEVICE           "hw:0,0"
+#define CARD_NAME        "H3 Audio Codec"   /* found by name: a USB card may come first */
 #define PIN_PTT          "PA6"
 #define PIN_COS          "PG11"
 #define PIN_CTCSS        "PG6"
 #define DEBOUNCE_MS      20
-#define PERIODS          4    /* capture and playback buffers, 80 ms */
+#define CAP_PERIODS      8    /* capture buffer, 160 ms: rides out a late loop, adds no delay */
+#define PLAY_PERIODS     4    /* playback buffer, 80 ms */
 #define PREFILL_BLOCKS   2    /* playback queue, 40 ms */
+#define SLOW_US          10000   /* BENCH (remove before release): a block slower than this is logged */
 #define CHICKEN_BLOCKS   10   /* 200 ms */
 #define REVERSE_BLOCKS   9    /* 180 ms */
 #define REVERSE_DEG      -120.0
@@ -54,6 +59,8 @@ struct radio {
     fm_rx_t rx;
     fm_tx_t tx;
     int ptt_fd, cos_fd, ctcss_fd;
+    int epfd;
+    bool cap_polled;          /* the capture fd is in the epoll set */
 
     int16_t capbuf[FM_BLOCK];
     int     capfill;
@@ -63,6 +70,7 @@ struct radio {
     int16_t txframe[FM_FRAME];
     bool    have_tx;          /* a frame was sent for this block */
     bool    ptt;              /* the controller wants the transmitter on */
+    bool    ptt_line;         /* the PTT line is on */
     bool    releasing;        /* released: the burst and the drop are counting */
     int     release_k;        /* blocks written since the release */
     int     release_q;        /* playback delay at the release, in blocks */
@@ -70,9 +78,36 @@ struct radio {
 
     unsigned cap_xruns, play_xruns;
     unsigned blocks;
-    uint64_t stall_deadline;
-    bool     stall_logged;
+    uint64_t stall_deadline;  /* no capture audio by then: a stall */
+    bool     stalled;
+    bool     play_failed;     /* a playback write failed: logged, retried each STALL_MS */
+    uint64_t play_retry;
 };
+
+/* BENCH (remove before release): microseconds, for the slow block log. */
+static uint64_t bench_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static void set_line(radio_t *r, bool on)
+{
+    if (on == r->ptt_line)
+        return;
+    r->ptt_line = on;
+    gpio_set(r->ptt_fd, on);
+}
+
+static void poll_capture(radio_t *r, bool on)
+{
+    if (on == r->cap_polled || r->cap.fd < 0)
+        return;
+    struct epoll_event e = {.events = EPOLLIN, .data.fd = r->cap.fd};
+    if (epoll_ctl(r->epfd, on ? EPOLL_CTL_ADD : EPOLL_CTL_DEL, r->cap.fd, &e) == 0)
+        r->cap_polled = on;
+}
 
 static bool noise_measuring(const radio_t *r)
 {
@@ -81,7 +116,7 @@ static bool noise_measuring(const radio_t *r)
 
 /* The codec's analog path. MIC1 is the only input; nothing of the input reaches the
  * output in analog. Gains are at 0 dB, except the line output, the transmit level. */
-static int setup_codec(const config_rbnano_t *c)
+static int setup_codec(int card, const config_rbnano_t *c)
 {
     long line_out = LINE_OUT_MAX + lround(c->tx_level_db / 1.5);
     const mixer_setting_t S[] = {
@@ -102,7 +137,7 @@ static int setup_codec(const config_rbnano_t *c)
         {"Line Out Playback Switch",       1},
         {"Line Out Playback Volume",       line_out},
     };
-    return mixer_apply(CARD, S, (int)(sizeof(S) / sizeof(S[0])));
+    return mixer_apply(card, S, (int)(sizeof(S) / sizeof(S[0])));
 }
 
 static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const radio_events_t *ev)
@@ -114,6 +149,8 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
     r->c = c;
     r->ev = *ev;
     r->ptt_fd = r->cos_fd = r->ctcss_fd = -1;
+    r->cap.fd = r->play.fd = -1;
+    r->epfd = epfd;
 
     fm_rx_config_t rc = {
         .discriminator = c->rx_audio == AUDIO_FLAT,
@@ -145,16 +182,22 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         && (r->ctcss_fd = gpio_open(PIN_CTCSS, false, true, DEBOUNCE_MS, "ctcss")) < 0)
         goto fail;
 
-    if (setup_codec(c) < 0)
+    int card = mixer_find_card(CARD_NAME);
+    char device[16];
+    snprintf(device, sizeof(device), "hw:%d,0", card);
+    if (card < 0 || setup_codec(card, c) < 0)
         goto fail;
-    if (pcm_open(&r->cap, DEVICE, true, FM_RATE, 1, FM_BLOCK, PERIODS, 0) < 0)
+    if (pcm_open(&r->cap, device, true, FM_RATE, 1, FM_BLOCK, CAP_PERIODS, 0) < 0)
         goto fail;
-    if (pcm_open(&r->play, DEVICE, false, FM_RATE, 2, FM_BLOCK, PERIODS,
+    if (pcm_open(&r->play, device, false, FM_RATE, 2, FM_BLOCK, PLAY_PERIODS,
                  PREFILL_BLOCKS * FM_BLOCK) < 0)
         goto fail;
 
-    struct epoll_event e = {.events = EPOLLIN, .data.fd = r->cap.fd};
-    epoll_ctl(epfd, EPOLL_CTL_ADD, r->cap.fd, &e);
+    poll_capture(r, true);
+    if (!r->cap_polled) {
+        LOGE("rb-nano: epoll: %m\n");
+        goto fail;
+    }
     r->stall_deadline = monotonic_ms() + STALL_MS;
     if (noise_measuring(r))
         LOGW("rb-nano: rx_noise_ref is not set: the squelch stays CLOSED and the noise level "
@@ -187,7 +230,7 @@ static void rbnano_set_ptt(radio_t *r, bool on, uint64_t now)
     if (on) {
         /* Also a key-up during a burst: the burst stops and the tone is normal again. */
         r->releasing = false;
-        gpio_set(r->ptt_fd, true);
+        set_line(r, true);
         return;
     }
     int d = pcm_delay(&r->play);
@@ -211,6 +254,10 @@ static void log_xruns(radio_t *r)
 static void process_block(radio_t *r, uint64_t now)
 {
     const config_rbnano_t *c = r->c;
+    uint64_t t0 = bench_us();   /* BENCH (remove before release) */
+    /* Back from a stall with the transmitter still wanted. */
+    if (r->ptt)
+        set_line(r, true);
     int16_t frame[FM_FRAME];
     fm_rx_status_t st;
     /* With rx_access = or, a tone keeps the audio on with the noise squelch closed: the
@@ -241,6 +288,7 @@ static void process_block(radio_t *r, uint64_t now)
                 : c->rx_access == RX_ACCESS_OR    ? carrier || tone
                 :                                   carrier && tone;
 
+    uint64_t t1 = bench_us();   /* BENCH (remove before release) */
     r->have_tx = false;
     bool was = r->keyed;
     if (active && !was) {
@@ -261,6 +309,7 @@ static void process_block(radio_t *r, uint64_t now)
 
     if (r->ptt)
         r->ev.tx_tick(r->ev.arg, now);
+    uint64_t t2 = bench_us();   /* BENCH (remove before release) */
 
     /* After a release, the burst in the audio, then nothing. A chicken burst is no tone
      * with the transmitter still on. */
@@ -272,20 +321,37 @@ static void process_block(radio_t *r, uint64_t now)
     }
     int16_t out[2 * FM_BLOCK];
     fm_tx_process(&r->tx, r->have_tx ? r->txframe : NULL, mode, out);
-    if (pcm_write(&r->play, out, FM_BLOCK) < 0)
-        LOGE("rb-nano: playback write: %m\n");
+    if (pcm_write(&r->play, out, FM_BLOCK) < 0) {
+        /* Logged once; the stream is restarted each STALL_MS until a write goes. */
+        if (!r->play_failed)
+            LOGE("rb-nano: playback write: %m: RESTARTING playback\n");
+        r->play_failed = true;
+        if (now >= r->play_retry) {
+            r->play_retry = now + STALL_MS;
+            pcm_restart(&r->play);
+        }
+    } else if (r->play_failed) {
+        r->play_failed = false;
+        LOGI("rb-nano: playback BACK\n");
+    }
 
     if (r->releasing) {
         /* The last audio leaves the codec release_q blocks after the release; the
          * transmitter drops after the burst that follows it. */
         if (r->release_k == r->release_q + r->burst_blocks) {
-            gpio_set(r->ptt_fd, false);
+            set_line(r, false);
             r->releasing = false;
             LOGD("rb-nano: PTT line off, %d ms after the release\n", r->release_k * 20);
         }
         r->release_k++;
     }
-    log_xruns(r);
+
+    /* BENCH (remove before release): which part of a slow block took the time. */
+    uint64_t t3 = bench_us();
+    if (t3 - t0 > SLOW_US)
+        LOGW("BENCH rb-nano: SLOW block %llu us: rx dsp %llu, rx events %llu, tx %llu\n",
+             (unsigned long long)(t3 - t0), (unsigned long long)(t1 - t0),
+             (unsigned long long)(t2 - t1), (unsigned long long)(t3 - t2));
 }
 
 static bool rbnano_handle(radio_t *r, int fd)
@@ -295,9 +361,15 @@ static bool rbnano_handle(radio_t *r, int fd)
     for (;;) {
         int n = pcm_read(&r->cap, r->capbuf + r->capfill, FM_BLOCK - r->capfill);
         if (n < 0) {
-            LOGE("rb-nano: capture read: %m\n");
+            /* Out of the epoll set, or the error would wake the loop at once, forever;
+             * the stall timer restarts it. */
+            if (!r->stalled)   /* once, not at each retry */
+                LOGE("rb-nano: capture read: %m: RESTARTING within %d ms\n", STALL_MS);
+            poll_capture(r, false);
             break;
         }
+        if (r->cap.xruns != r->cap_xruns)
+            r->capfill = 0;   /* an overrun: the part block before it does not join the next */
         if (n == 0)
             break;
         r->capfill += n;
@@ -305,7 +377,10 @@ static bool rbnano_handle(radio_t *r, int fd)
             r->capfill = 0;
             uint64_t now = monotonic_ms();
             r->stall_deadline = now + STALL_MS;
-            r->stall_logged = false;
+            if (r->stalled) {
+                r->stalled = false;
+                LOGI("rb-nano: capture audio BACK\n");
+            }
             process_block(r, now);
         }
     }
@@ -315,15 +390,27 @@ static bool rbnano_handle(radio_t *r, int fd)
 
 static uint64_t rbnano_next_deadline(const radio_t *r)
 {
-    return r->stall_logged ? 0 : r->stall_deadline;
+    return r->stall_deadline;
 }
 
+/* A stall: the transmitter must not stay on with nothing driving its release, so the
+ * line drops now. Both streams start again; the next try is STALL_MS on. */
 static void rbnano_tick(radio_t *r, uint64_t now)
 {
-    if (!r->stall_logged && now >= r->stall_deadline) {
-        LOGE("rb-nano: no capture audio for %d ms\n", STALL_MS);
-        r->stall_logged = true;
-    }
+    if (now < r->stall_deadline)
+        return;
+    if (!r->stalled)
+        LOGE("rb-nano: no capture audio for %d ms: PTT line OFF, RESTARTING audio%s\n",
+             STALL_MS, r->ptt ? " (the transmitter comes back with it)" : "");
+    r->stalled = true;
+    r->stall_deadline = now + STALL_MS;
+    set_line(r, false);
+    r->releasing = false;
+    r->capfill = 0;
+    poll_capture(r, false);
+    if (pcm_restart(&r->cap) == 0)
+        poll_capture(r, true);
+    pcm_restart(&r->play);
 }
 
 static void rbnano_describe(const radio_t *r, char *buf, size_t len)
@@ -351,6 +438,16 @@ static void rbnano_destroy(radio_t *r)
     gpio_close(r->cos_fd);
     gpio_close(r->ctcss_fd);
     free(r);
+}
+
+int radio_rbnano_ptt_off(void)
+{
+    /* An output opens inactive, and gpio_close() sets it inactive again. */
+    int fd = gpio_open(PIN_PTT, true, false, 0, "ptt");
+    if (fd < 0)
+        return -1;
+    gpio_close(fd);
+    return 0;
 }
 
 const radio_ops_t radio_rbnano_ops = {

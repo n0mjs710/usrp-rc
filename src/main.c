@@ -195,10 +195,6 @@ static void on_port_ptt(void *arg, bool active, const char *reason)
 static void radio_tx_tick(void *arg, uint64_t now)
 {
     app_t *a = arg;
-    if (!port_ptt(a->port)) {
-        a->radio_ops->set_ptt(a->radio, false, now);
-        return;
-    }
     if (port_mmdvm_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
@@ -815,7 +811,7 @@ static void schedule_tick(app_t *a, uint64_t now)
 
 static void stats_tick(app_t *a, uint64_t now)
 {
-    stats_save(a->stats);
+    stats_save_async(a->stats);
     a->stats_deadline = now + STATS_SAVE_INTERVAL_MS;
 }
 
@@ -901,15 +897,17 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
-    bool check_only = false;
+    bool check_only = false, ptt_off = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
             check_only = true;
+        } else if (strcmp(argv[i], "--ptt-off") == 0) {
+            ptt_off = true;
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
@@ -927,7 +925,18 @@ int main(int argc, char *argv[])
     /* Carry on past a bad config far enough to check message content too, so
      * one run reports everything. Nothing below starts until all of it passes:
      * better off the air than on it with a setting quietly ignored. */
+    if (ptt_off)
+        log_set_level("error");
     int config_rc = config_load(&a->cfg, config_path);
+
+    /* systemd's ExecStopPost, after any exit, a crash too: a radio interface that drives
+     * a PTT line sets it off. The kernel does not when a process dies holding it. */
+    if (ptt_off) {
+        int rc = a->cfg.radio.interface == RADIO_RBNANO ? radio_rbnano_ptt_off() : 0;
+        config_free(&a->cfg);
+        free(a);
+        return rc < 0 ? 1 : 0;
+    }
 
     const char *vocab_dirs[] = {
         "user_8k", "vocab_8k",
@@ -1001,6 +1010,7 @@ int main(int argc, char *argv[])
     struct sigaction sa = { .sa_handler = sig_handler };
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT,  &sa, NULL);
+    sigaction(SIGHUP,  &sa, NULL);   /* a stop like the others: PTT off on the way out */
     signal(SIGPIPE, SIG_IGN);
 
     a->epfd = epoll_create1(0);
@@ -1067,6 +1077,10 @@ int main(int argc, char *argv[])
 
         /* Packets first: after a stall, one already waiting must refresh its
          * watchdog before the watchdog is checked. */
+        /* BENCH (remove before release): a pass slow enough to starve the codec's
+         * playback queue, and where the time went. The radio logs its own blocks. */
+        struct timespec b0, b1, b2;
+        clock_gettime(CLOCK_MONOTONIC, &b0);
         for (int i = 0; i < n; i++) {
             int fd = events[i].data.fd;
             if (a->radio_ops->handle(a->radio, fd))
@@ -1076,9 +1090,16 @@ int main(int argc, char *argv[])
             else if (a->crx)
                 crx_handle(a->crx, fd);
         }
+        clock_gettime(CLOCK_MONOTONIC, &b1);
         check_all_timers(a, monotonic_ms());
         if (a->crx && crx_connected(a->crx))
             crx_update_status(a);
+        clock_gettime(CLOCK_MONOTONIC, &b2);
+        long ev_us = (b1.tv_sec - b0.tv_sec) * 1000000L + (b1.tv_nsec - b0.tv_nsec) / 1000;
+        long tm_us = (b2.tv_sec - b1.tv_sec) * 1000000L + (b2.tv_nsec - b1.tv_nsec) / 1000;
+        if (ev_us + tm_us > 10000)
+            LOGW("BENCH loop: SLOW pass %ld us: events %ld, timers %ld\n",
+                 ev_us + tm_us, ev_us, tm_us);
     }
 
     printf("usrp-rc: stopping\n");
