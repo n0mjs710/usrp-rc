@@ -65,6 +65,17 @@ These changes apply when you update from 1.2.
    stats_reset = once daily 00:00 stats_zero
    ```
 
+4. In `[dtmf]`, `cover_message` replaces `cover_tone_hz`, `cover_tone_on_ms`,
+   `cover_tone_off_ms`, `local_cover_tone` and `link_cover_tone`. `--check` shows each old
+   setting, and `usrp-rc` does not start until you remove it.
+
+   | Old | New |
+   | --- | --- |
+   | No cover settings | Nothing to do. The default is `dtmf_cover`, the same beep. |
+   | Other cover tone values | Define a tone message, for example `my_cover = tone: 600:100 _900`, and set `cover_message = my_cover`. |
+   | `local_cover_tone = false` | `cover_message =` (empty) |
+   | `link_cover_tone` | Remove it. The link now always gets silence. |
+
 ### New functions
 
 | Function | Setting | MANUAL.md |
@@ -74,6 +85,8 @@ These changes apply when you update from 1.2.
 | Many schedule entries for one macro | `[schedule]` | 7.6 |
 | Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 10.2 |
 | Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 5.5 |
+| Time-out warning: a message again and again before a time-out, 20 s by default | `timers.timeout_warning`, `events.timeout_warning_message` | 6.3.1 |
+| Any message as the DTMF cover | `dtmf.cover_message` | 9.4 |
 
 ### Changes in operation
 
@@ -90,6 +103,12 @@ These changes apply when you update from 1.2.
   `codec = pcm` keys on Opus but cannot decode it: update every repeater that can hear an
   Opus repeater.
 - `link: RX ended` shows `codec=pcm` or `codec=opus`.
+- The time-out warning is on by default: a double beep, one time each second, in the
+  last 20 s before a time-out. To turn it off, set `timers.timeout_warning = 0`.
+- During a DTMF mute, the link gets silence, not the cover tone. At the second tone of one
+  entry, the link unkeys for the rest of the transmission. Before, the link stayed keyed.
+- The sample configuration says "time out" and "time out end" for `timeout_message` and
+  `timeout_cancel_message`. A configuration that sets them keeps its own messages.
 - New DTMF defaults, shorter: `max_tone_ms` 3000 (was 5000), `interdigit_ms` 2000 (was
   4000), `end_of_tx_ms` 4000 (was 8000), `mute_hang_ms` 1500 (was 2000). A configuration
   that sets `mute_hang_ms` to 2000 or more and not `interdigit_ms` does not load:

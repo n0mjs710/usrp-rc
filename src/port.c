@@ -90,6 +90,14 @@ struct port {
     size_t       mix_len;
     size_t       mix_pos;
 
+    /* The time-out warning, one cycle of timeout_warning_message, mixed again and again
+     * while a repeated source is near its time-out. Rendered when it starts, freed when
+     * it ends. An ID in mix_buf plays first. */
+    bool         warning;
+    int16_t     *warn_buf;
+    size_t       warn_len;
+    size_t       warn_pos;
+
     bool         link_up;
 
     int          tails_since_message;
@@ -1028,19 +1036,76 @@ void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now)
     update_ptt(p);
 }
 
-void port_mix_apply(port_t *p, int16_t *payload, uint64_t now)
+static void mix_into(int16_t *payload, const int16_t *src, size_t n)
 {
-    if (p->mix_pos >= p->mix_len)
-        return;
-    size_t n = p->mix_len - p->mix_pos;
-    if (n > 160)
-        n = 160;
     for (size_t i = 0; i < n; i++) {
-        int32_t s = (int32_t)payload[i] + (int32_t)p->mix_buf[p->mix_pos + i];
+        int32_t s = (int32_t)payload[i] + (int32_t)src[i];
         if (s > 32767)  s = 32767;
         if (s < -32768) s = -32768;
         payload[i] = (int16_t)s;
     }
+}
+
+/* The source near its time-out, if one is: repeated, its timer running, and no more than
+ * timers.timeout_warning left. NULL if none. */
+static const char *warning_source(const port_t *p, uint64_t now)
+{
+    uint64_t w = (uint64_t)(p->cfg->timers.timeout_warning * 1000.0);
+    if (!w || !p->ev->timeout_warning_message[0])
+        return NULL;
+    if (local_active(p) && p->local_timeout_deadline && now + w >= p->local_timeout_deadline)
+        return "local";
+    if (link_active(p) && p->link_timeout_deadline && now + w >= p->link_timeout_deadline)
+        return "link";
+    return NULL;
+}
+
+static void warning_stop(port_t *p)
+{
+    free(p->warn_buf);
+    p->warn_buf = NULL;
+    p->warn_len = p->warn_pos = 0;
+    p->warning = false;
+}
+
+static void warning_apply(port_t *p, int16_t *payload, uint64_t now)
+{
+    const char *src = warning_source(p, now);
+    if (!src) {
+        if (p->warning)
+            warning_stop(p);
+        return;
+    }
+    if (!p->warning) {
+        p->warning = true;
+        LOGI("timeout: WARNING  source=%s\n", src);
+        rendered_audio_t r = message_render(p->cfg, p->vocab, p->ev->timeout_warning_message, -1.0);
+        p->warn_buf = r.samples;
+        p->warn_len = r.samples ? r.n : 0;
+        p->warn_pos = 0;
+    }
+    for (size_t done = 0; done < 160 && p->warn_len; ) {
+        size_t n = p->warn_len - p->warn_pos;
+        if (n > 160 - done)
+            n = 160 - done;
+        mix_into(payload + done, p->warn_buf + p->warn_pos, n);
+        done += n;
+        p->warn_pos += n;
+        if (p->warn_pos >= p->warn_len)
+            p->warn_pos = 0;
+    }
+}
+
+void port_mix_apply(port_t *p, int16_t *payload, uint64_t now)
+{
+    if (p->mix_pos >= p->mix_len) {
+        warning_apply(p, payload, now);
+        return;
+    }
+    size_t n = p->mix_len - p->mix_pos;
+    if (n > 160)
+        n = 160;
+    mix_into(payload, p->mix_buf + p->mix_pos, n);
     p->mix_pos += n;
     if (p->mix_pos >= p->mix_len) {
         p->mix_len = 0;
@@ -1085,6 +1150,7 @@ void port_destroy(port_t *p)
     if (!p)
         return;
     free(p->ctrl.buf.data);
+    free(p->warn_buf);
     free(p->mix_buf);
     free(p->reply);
     free(p);

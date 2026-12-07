@@ -54,7 +54,10 @@ static const test_case_t CASES[] = {
     {"zero port",           BASE "[mmdvm]\nrpt_port = 0\n", "mmdvm.rpt_port: 0 is not a valid port"},
     {"bad codec",           BASE "codec = opsu\n", "link.codec: 'opsu' is not valid (expected one of: pcm, opus)"},
     {"removed access mode", "access_mode = cor\n" BASE, "access_mode: removed, delete this line"},
-    {"renamed beep",        BASE "[dtmf]\nbeep_hz = 600\n", "dtmf.beep_hz: renamed to dtmf.cover_tone_hz"},
+    {"renamed beep",        BASE "[dtmf]\nbeep_hz = 600\n", "dtmf.beep_hz: replaced by dtmf.cover_message"},
+    {"removed cover tone",  BASE "[dtmf]\ncover_tone_hz = 600\n", "dtmf.cover_tone_hz: replaced by dtmf.cover_message"},
+    {"removed local cover", BASE "[dtmf]\nlocal_cover_tone = false\n", "dtmf.local_cover_tone: replaced by dtmf.cover_message"},
+    {"removed link cover",  BASE "[dtmf]\nlink_cover_tone = false\n", "dtmf.link_cover_tone: removed, the link gets silence during the mute"},
     {"renamed pre_message", BASE "[audio]\npre_message_ms = 200\n", "audio.pre_message_ms: renamed to audio.keyup_delay_ms"},
     {"renamed post_message", BASE "[audio]\npost_message_ms = 200\n", "audio.post_message_ms: renamed to audio.message_gap_ms"},
     {"bad log level",       BASE "[log]\nlevel = loud\n", "log.level: 'loud' is not valid"},
@@ -239,7 +242,7 @@ static const test_case_t CASES[] = {
     {"schedule wrong section", BASE "[macros]\na = audio.hang=3\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: 'audio.hang' is not a setting (did you mean timers.hang?)"},
     {"schedule ambiguous",  BASE "[macros]\na = enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "'enabled' is in more than one section; write it as section.enabled"},
     {"schedule regen",      BASE "[macros]\na = regen_tone_ms=80\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.regen_tone_ms can't be in a macro: it only takes effect at startup"},
-    {"schedule beep",       BASE "[macros]\na = cover_tone_hz=600\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.cover_tone_hz can't be in a macro: it only takes effect at startup"},
+    {"schedule beep",       BASE "[macros]\na = cover_message=beep\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.cover_message can't be in a macro: it only takes effect at startup"},
     {"schedule startup only", BASE "[macros]\na = link.enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: link.enabled can't be in a macro: it only takes effect at startup"},
     {"schedule callsign",   BASE "[macros]\na = callsign=N0CALL\n[schedule]\na = wed 07:00-08:00 a\n", "callsign can't be in a macro: it only takes effect at startup"},
     {"schedule startup",    BASE "[macros]\na = startup_message=\n[schedule]\na = wed 07:00-08:00 a\n", "events.startup_message can't be in a macro: it only plays at startup"},
@@ -457,13 +460,13 @@ int main(void)
     rc = load_text(BASE);
     const config_elem_t *catalog = element("yellow_jacket", 2);
     check("available without being in the config", rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50);
-    check("all 28 tones and 9 built-in replies loaded", s_cfg.nmessages == 37);
+    check("all 30 tones and 9 built-in replies loaded", s_cfg.nmessages == 39);
     check("loud warning keeps its own level", element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9);
 
     rc = load_text(BASE "[messages]\nyellow_jacket = tone: 100:10\nmine = tone: 200:20\n");
     const config_message_t *over = config_find_message(&s_cfg, "yellow_jacket");
     check("same name replaces the catalog tone", rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100);
-    check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 38);
+    check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 40);
 
     printf("[5b] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
@@ -920,7 +923,7 @@ int main(void)
         char many[4096] = BASE "[messages]\n";
         for (int i = 0; i < 70; i++)
             snprintf(many + strlen(many), sizeof(many) - strlen(many), "m%d = cw: A\n", i);
-        check("no limit on how many are defined", load_text(many) == 0 && s_cfg.nmessages == 107);
+        check("no limit on how many are defined", load_text(many) == 0 && s_cfg.nmessages == 109);
     }
 
     printf("[11] clips and messages over 3 minutes\n");

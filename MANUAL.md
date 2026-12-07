@@ -128,11 +128,13 @@ The reply plays after the unkey, before the courtesy tone. A key-up stops the re
 During digit entry:
 
 - The repeater transmits a cover tone in place of the DTMF tones: a beep approximately
-  one time each second. The link gets the same cover tone, and stays keyed. The operator
-  can replace the cover tone with silence, on the repeater, on the link, or on both.
+  one time each second. The operator can replace it with another message, or with
+  silence.
+- The link gets silence. At the second digit, the link unkeys for the rest of the
+  transmission. A single false digit does not unkey the link.
 - The start of the first digit can go out as a short blip.
-- The cover tone stops a short time after the last digit. Then the repeater and the link
-  get the transmission again.
+- The cover tone stops a short time after the last digit. Then the repeater gets the
+  transmission again, and the link too if it did not unkey.
 - Every DTMF tone is muted, also tones that are not a command. To send DTMF to the
   system at the other end of the link, use DTMF regen ([2.6](#26-dtmf-regen)).
 - If the digits cannot be the start of a command, the repeater discards them at once.
@@ -214,7 +216,9 @@ Use this command to hear how your signal sounds through the repeater.
 | --- | --- |
 | Courtesy tone | The transmission has ended. The next station can transmit. Different tones can show local traffic, link traffic and link off. |
 | Cover tone: a beep, one time each second | A station enters a DTMF command. |
-| Short falling tones | The time-out timer stopped a long transmission. Unkey to reset the timer. |
+| A double beep, one time each second, over the repeated audio | The time-out timer stops this transmission soon. |
+| "Time out" | The time-out timer stopped a long transmission. Unkey to reset the timer. |
+| "Time out end" | The timed-out station unkeyed. The repeater operates again. |
 | "Repeater down" or "Repeater up" with no repeated audio | The repeater is timed out or down, and a control operator entered repeater down or up. |
 
 ### 2.9 Read a message
@@ -372,6 +376,7 @@ length and `hang` to 0. The transmitter stays on for `ct_delay`, then stops. See
 | `hang` | 2.5 s | Time from the end of the courtesy tone to transmitter stop. 0 is no hang. |
 | `timeout` | 180 s | Maximum local transmission time |
 | `link_timeout` | 180 s | Maximum link transmission time |
+| `timeout_warning` | 20 s | Time before either time-out when the warning starts |
 
 > **Note:** The log value `ptt: OFF ... duration` includes the carrier time, `ct_delay`,
 > the courtesy tone and `hang`.
@@ -738,8 +743,34 @@ During a local time-out, the repeater continues to decode DTMF from the receiver
 
 | Setting | Plays |
 | --- | --- |
+| `timeout_warning_message` | Near a time-out, again and again. See [6.3.1](#631-time-out-warning). |
 | `timeout_message` | When a time-out stops the transmission |
 | `timeout_cancel_message` | When the timed-out source unkeys, and the repeater operates again |
+
+The sample configuration sets `timeout_message` to `timeout_voice` ("time out") and
+`timeout_cancel_message` to `timeout_end_voice` ("time out end"), two messages in its
+`[messages]` section.
+
+#### 6.3.1 Time-out warning
+
+`timers.timeout_warning` seconds before a time-out, `timeout_warning_message` plays on the
+repeater, mixed with the repeated audio. It plays one time after the other, with no gap
+between them. The default is `timeout_beeps` from the tone catalog: a double beep at
+880 Hz, one time each second.
+
+| Source near its time-out | The warning plays |
+| --- | --- |
+| Local | While the local station is repeated |
+| Link | While the link is repeated. Link stations do not hear it. |
+| Both | One time, not two times |
+
+- The warning stops at the unkey, at the time-out, and when the timer resets.
+- A key-up before the courtesy tone does not reset the local timer. If less than
+  `timeout_warning` is left, the warning starts again at once.
+- An ID that plays over the repeated audio has priority. The warning continues after it.
+- 0 turns the warning off. A value that is not shorter than `timeout` gives a `--check`
+  warning: the warning then plays from the key-up.
+- The log shows `timeout: WARNING  source=local` or `source=link` when the warning starts.
 
 ### 6.4 Command replies
 
@@ -914,7 +945,7 @@ A macro can change each setting in these sections:
 
 - `[timers]`
 - `[audio]`, but not `ste_delay_ms` or `lead_trim_ms`
-- `[dtmf]`, but not `enabled`, `min_tone_ms`, the cover tone settings or the `regen_` settings
+- `[dtmf]`, but not `enabled`, `min_tone_ms`, `cover_message` or the `regen_` settings
 - `[events]`, but not `startup_message`
 
 The other settings take effect only at startup. `--check` rejects them in a macro.
@@ -1301,10 +1332,26 @@ programming commands.
 ### 9.4 Muting
 
 At the first valid tone, the repeater mutes the repeated audio and the audio to the link.
-The link stays keyed. A cover tone replaces the audio: a beep, 100 ms on and 900 ms off by
-default. `local_cover_tone` and `link_cover_tone` select the cover tone or silence for
-each path. The mute stops `mute_hang_ms` after the last tone. A new tone starts the mute
-again.
+On the repeater, `cover_message` replaces the audio. It plays from the start of the mute,
+one time after the other, and stops where the mute stops. The default is `dtmf_cover`
+from the tone catalog: a beep at 440 Hz, 100 ms on and 900 ms off. An empty
+`cover_message` is silence. The message is prepared at startup: a macro does not change
+its level.
+
+The link gets silence: a cover tone from this repeater must not sound like one from the
+repeater at the other end. At the second tone of one entry, the link unkeys, and the
+rest of the transmission stays local. One entry is the tones that the repeater keeps as
+one command: each pause is at most `interdigit_ms`. A digit that no code starts with is
+discarded at once, so a single false digit does not unkey the link.
+
+| Tones in the transmission | Repeater | Link |
+| --- | --- | --- |
+| One valid tone, no second tone of the same entry | `cover_message`, then the audio again | Silence, then the audio again |
+| Two or more tones of one entry, `#` and `D` included | `cover_message`, then the audio again | Silence, then unkeyed to the end of the transmission |
+
+The log shows `link: DTMF entry, this transmission stays local` when the link unkeys.
+
+The mute stops `mute_hang_ms` after the last tone. A new tone starts the mute again.
 
 Every valid tone starts the mute, also a tone that cannot be part of a command. Thus no
 DTMF goes out on the repeater or the link. Digits that no code starts with are discarded
@@ -1656,6 +1703,7 @@ the ports to agree with `MMDVM-Host.ini`. For the procedure, see
 | `hang` | `2.5` | 0-600 | Time that the transmitter stays on after the courtesy tone |
 | `timeout` | `180` | 0-3600 | Local time-out timer. It resets at the courtesy tone (the end of `ct_delay`), also with no tone set. 0 is off. |
 | `link_timeout` | `180` | 0-3600 | Link time-out timer. It resets each time the link unkeys. 0 is off. |
+| `timeout_warning` | `20` | 0-3600 | Time before either time-out when `events.timeout_warning_message` starts. 0 is off. See [6.3.1](#631-time-out-warning). |
 | `id_interval` | `600` | 1-86400 | ID timer, from the start of an ID. A value above 600 (the US limit of 10 minutes) causes a warning. See [6.1](#61-identification). |
 | `id_anxious` | `60` | 0-3600 | Anxious ID period before the ID timer expires. Must be less than `id_interval`. |
 | `tail_every` | `0` | 0-1000 | Tails between tail messages. 0 disables tail messages. |
@@ -1671,7 +1719,7 @@ the ports to agree with `MMDVM-Host.ini`. For the procedure, see
 | `morse_level` | `0.9` | 0-2 | CW level |
 | `impolite_morse_level` | `0.3` | 0-2 | CW level for an impolite ID |
 | `voice_level` | `0.9` | 0-2 | Voice clip level |
-| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`, and of the DTMF cover tone. The cover tone uses the value at startup. |
+| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
 | `ste_delay_ms` | `0` | 0-2000 | Delay of repeated audio and link audio, for squelch tail elimination. 0 is off. |
 | `lead_trim_ms` | `0` | 0-2000 | Mute at the start of each transmission. 0 is off. |
@@ -1705,11 +1753,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | `interdigit_ms` | `2000` | 100-60000 | A longer pause discards the digits before it. |
 | `end_of_tx_ms` | `4000` | 100-600000 | A longer time from the last digit to the unkey discards the entry. |
 | `mute_hang_ms` | `1500` | 0-60000 | Mute time after the last tone. Must be less than `interdigit_ms`. |
-| `cover_tone_hz` | `440` | 100-3400 | Cover tone frequency during the mute |
-| `cover_tone_on_ms` | `100` | 0-10000 | Cover tone length |
-| `cover_tone_off_ms` | `900` | 0-10000 | Time between cover tones |
-| `local_cover_tone` | `true` | true, false | The cover tone on the repeater during the mute. `false` is silence. |
-| `link_cover_tone` | `true` | true, false | The cover tone on the link during the mute. `false` is silence. |
+| `cover_message` | `dtmf_cover` | A message name, or empty | Plays on the repeater during the mute, one time after the other. Empty is silence. The link gets silence. See [9.4](#94-muting). |
 
 ### 11.8 `[stats]`
 
@@ -1746,6 +1790,7 @@ event's message in its place.
 | `ct_link_message` | Empty | No | [6.2](#62-courtesy-tones) |
 | `timeout_message` | Empty | No | [6.3](#63-time-out) |
 | `timeout_cancel_message` | Empty | No | [6.3](#63-time-out) |
+| `timeout_warning_message` | `timeout_beeps` | No | [6.3.1](#631-time-out-warning) |
 | `tail_messages` | Empty | Yes | [6.6](#66-tail-messages) |
 | `time_message` | `time_readback` | No | [6.4](#64-command-replies) |
 | `stats_message` | `stats_readback` | No | [6.4](#64-command-replies) |
@@ -2020,6 +2065,15 @@ Use these tones by name, for example `ct_link_on_message = yellow_jacket`. The t
 | Name | Notes | Sound |
 | --- | --- | --- |
 | `timeout_warn` | `1200:60@0.9 _20 1000:60@0.9 _20 800:60@0.9` | Loud, three falling notes |
+
+### Repeating
+
+One cycle each. The repeater plays them one time after the other.
+
+| Name | Notes | Sound |
+| --- | --- | --- |
+| `dtmf_cover` | `440:100 _900` | One beep each second. The default `dtmf.cover_message`. |
+| `timeout_beeps` | `880:50 _100 880:50 _800` | A double beep each second. The default `events.timeout_warning_message`. |
 
 ---
 

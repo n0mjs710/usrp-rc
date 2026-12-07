@@ -708,6 +708,13 @@ static void mmdvm_rx_frame(app_t *a, const int16_t frame_in[160], uint64_t now)
         if (command_session_frame(a->cmd, frame_in, &c))
             run_or_drop_command(a, &c);
         muted = command_session_muted(a->cmd);
+        /* The second tone of one entry: the link unkeys, as for regen and echo. A single
+         * false digit only mutes. */
+        if (a->local_to_link && command_session_entry(a->cmd)) {
+            LOGI("link: DTMF entry, this transmission stays local\n");
+            a->local_to_link = false;
+            update_link_tx(a);
+        }
     }
 
     /* Timed out or down, the receiver is still heard for commands, but its audio goes
@@ -723,13 +730,14 @@ static void mmdvm_rx_frame(app_t *a, const int16_t frame_in[160], uint64_t now)
     if (!ste_push(a->ste, frame_in, ste_out))
         memset(ste_out, 0, sizeof(ste_out));
 
-    /* During a DTMF mute each path carries the cover tone, or silence where it is off. */
+    /* During a DTMF mute the repeater carries dtmf.cover_message and the link silence:
+     * a cover tone from here must not pass for one at the far end. */
     int16_t cover[160], silence[160] = {0};
     const int16_t *local = ste_out, *link = ste_out;
     if (muted) {
         command_session_fill_mute(a->cmd, cover);
-        local = a->cfg.dtmf.local_cover_tone ? cover : silence;
-        link  = a->cfg.dtmf.link_cover_tone ? cover : silence;
+        local = cover;
+        link  = silence;
     }
 
     /* What was repeated, so the playback can't carry DTMF either. */
@@ -1155,6 +1163,10 @@ int main(int argc, char *argv[])
     if (a->cfg.dtmf.enabled && command_session_create(&a->cmd, &a->cfg) != 0) {
         LOGE("usrp-rc: failed to init DTMF control\n");
         return 1;
+    }
+    if (a->cmd && a->cfg.dtmf.cover_message[0]) {
+        rendered_audio_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, -1.0);
+        command_session_set_cover(a->cmd, r.samples, r.n);
     }
 
     if (a->cfg.link.enabled) {
