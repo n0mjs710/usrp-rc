@@ -18,6 +18,10 @@
  * from the moment the controller releases, against the playback delay at that moment,
  * so the transmitter drops when its last audio has left the codec.
  *
+ * The playback queue holds PREFILL_BLOCKS ahead of each write. After an underrun, the
+ * restart's silence plus the capture backlog would hold more, for good, as both run from
+ * one clock: a block that finds a whole block too many is dropped instead.
+ *
  * A capture stall (no audio for STALL_MS) or a capture error drops the PTT line at once
  * and restarts both streams, again each STALL_MS until audio is back; the transmitter
  * comes back on with the audio if the controller still wants it.
@@ -77,6 +81,7 @@ struct radio {
     int     burst_blocks;
 
     unsigned cap_xruns, play_xruns;
+    unsigned dropped;         /* blocks dropped to bring the playback queue back */
     unsigned blocks;
     uint64_t stall_deadline;  /* no capture audio by then: a stall */
     bool     stalled;
@@ -321,7 +326,14 @@ static void process_block(radio_t *r, uint64_t now)
     }
     int16_t out[2 * FM_BLOCK];
     fm_tx_process(&r->tx, r->have_tx ? r->txframe : NULL, mode, out);
-    if (pcm_write(&r->play, out, FM_BLOCK) < 0) {
+    /* PREFILL_BLOCKS ahead in steady running; a whole block more is left over from an
+     * underrun, not timing jitter. */
+    int q = pcm_delay(&r->play);
+    if (q >= (PREFILL_BLOCKS + 1) * FM_BLOCK) {
+        r->dropped++;
+        LOGW("rb-nano: playback queue %d ms: block DROPPED, %u in all\n",
+             q * 1000 / FM_RATE, r->dropped);
+    } else if (pcm_write(&r->play, out, FM_BLOCK) < 0) {
         /* Logged once; the stream is restarted each STALL_MS until a write goes. */
         if (!r->play_failed)
             LOGE("rb-nano: playback write: %m: RESTARTING playback\n");
