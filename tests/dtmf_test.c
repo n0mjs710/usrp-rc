@@ -540,8 +540,17 @@ static void test_commands(void)
     check("the unkey clears the mute", !command_session_muted(r.s));
     command_session_destroy(r.s);
 
-    /* Beep cadence: 100 ms on of every 1000. */
+    /* Beep cadence: 100 ms on of every 1000, as the catalog's dtmf_cover: the session
+     * plays the one cycle it is given again and again. */
     r = new_session();
+    {
+        size_t n;
+        int16_t *beep = tone_render(440.0, 0.0, 100, 0.5, &n);
+        int16_t *cycle = calloc(8000, sizeof(int16_t));
+        memcpy(cycle, beep, n * sizeof(int16_t));
+        free(beep);
+        command_session_set_cover(r.s, cycle, 8000);
+    }
     int16_t out[160];
     int on = 0, starts = 0, prev = 0;
     for (int f = 0; f < 500; f++) {
@@ -557,6 +566,34 @@ static void test_commands(void)
     }
     check("the cover tone repeats once a second", starts == 10);
     check("for about 100 ms", on >= 50 && on <= 60);
+    command_session_set_cover(r.s, NULL, 0);
+    command_session_fill_mute(r.s, out);
+    bool quiet = true;
+    for (int i = 0; i < 160; i++)
+        quiet = quiet && out[i] == 0;
+    check("no cover message: the mute is silence", quiet);
+    command_session_destroy(r.s);
+
+    /* The link unkeys at the second tone of one entry, never at a single false digit. */
+    r = new_session();
+    press(&r, '9');
+    check("a digit no code starts with mutes", command_session_muted(r.s));
+    check("... but is no entry", !command_session_entry(r.s));
+    press(&r, '9');
+    check("two false digits, each discarded, are no entry", !command_session_entry(r.s));
+    end(&r);
+    press(&r, '7');
+    check("one digit of a code is no entry yet", !command_session_entry(r.s));
+    press(&r, '2');
+    check("the second digit of an entry is", command_session_entry(r.s));
+    end(&r);
+    check("the unkey clears it", !command_session_entry(r.s));
+    press(&r, '7');
+    play(&SILENCE, s_cfg.dtmf.interdigit_ms + 200, session_frame, &r);
+    press(&r, '7');
+    check("a digit after interdigit_ms starts a new entry: no entry", !command_session_entry(r.s));
+    press(&r, 'D');
+    check("D after a digit is the entry's second tone", command_session_entry(r.s));
     command_session_destroy(r.s);
 
     /* Reset between uses of the same session must leave the decoder clean: a tone

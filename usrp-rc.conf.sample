@@ -36,10 +36,11 @@ impolite_id     = default_cw   # required: also the ID of last resort if mandato
 ct_link_off_message = yellow_jacket   # local traffic, link off or no link
 ct_link_on_message  = yellow_jacket   # local traffic, link on
 ct_link_message     = bumble_bee      # link traffic
-timeout_message = timeout_warn
+timeout_message         = timeout_voice
+timeout_cancel_message  = timeout_end_voice
+timeout_warning_message = timeout_beeps   # again and again near a time-out; see timers.timeout_warning
 #startup_message        =
 #anxious_id             =
-#timeout_cancel_message =
 #tail_messages          =               # see timers.tail_every; empty = none
 #time_message           = time_readback  # replies to DTMF commands; empty = no reply
 #stats_message          = stats_readback
@@ -77,6 +78,8 @@ timeout_message = timeout_warn
 # with the same name to replace a catalog tone.
 default_voice = voice: THISIS {call} REPEATER
 default_cw    = cw: {call}/R
+timeout_voice     = voice: TIME OUT
+timeout_end_voice = voice: TIME OUT END
 
 [macros]
 # Named sets of changes. The schedule executes them, and a control operator can too.
@@ -85,7 +88,7 @@ default_cw    = cw: {call}/R
 #
 # Any setting can change, except the ones that only take effect at startup: the top
 # of the file, [log], [radio], [mmdvm], [rb-nano], [link], [stats], [state], [crx], dtmf.enabled,
-# dtmf.min_tone_ms, the dtmf cover tone and regen_ settings,
+# dtmf.min_tone_ms, dtmf.cover_message, the regen_ settings,
 # audio.ste_delay_ms, audio.lead_trim_ms and events.startup_message. Write a setting by
 # its name, or as section.name. A list like mandatory_ids takes no spaces here. An empty
 # value turns a setting off. A new timer value applies the next time that timer starts.
@@ -202,6 +205,8 @@ default_cw    = cw: {call}/R
 #timeout     = 180     # local time-out timer (TOT); resets at the courtesy tone
                        # (the end of ct_delay, also with no tone); 0 = off
 #link_timeout = 180    # link time-out timer; resets each time the link unkeys; 0 = off
+#timeout_warning = 20  # events.timeout_warning_message plays this long before either
+                       # time-out, mixed with the repeated audio; 0 = off
 #id_interval = 600     # mandatory ID interval, from the start of an ID (US: at most 10 minutes)
 #id_anxious  = 60      # sneak an anxious ID this far before the deadline
 #tail_every  = 0       # play events.tail_messages every this many tails; 0 = off
@@ -227,11 +232,9 @@ default_cw    = cw: {call}/R
 #interdigit_ms   = 2000   # a longer gap between digits discards what came before
 #end_of_tx_ms    = 4000   # a longer gap from last digit to unkey discards the sequence
 #mute_hang_ms    = 2000   # repeat audio stays muted this long after the last tone
-#cover_tone_hz     = 440   # plays during the mute; level is audio.tone_level at startup
-#cover_tone_on_ms  = 100
-#cover_tone_off_ms = 900
-#local_cover_tone  = true  # false = silence on the repeater during the mute
-#link_cover_tone   = true  # false = silence on the link during the mute
+#cover_message   = dtmf_cover   # plays on the repeater during the mute, again and again;
+                                # empty = silence. The link gets silence, and unkeys at
+                                # the second tone of an entry.
 # Codes are 2 to 7 keys; the pad test and read prefixes can be 1. The pad test and
 # regen take every key after their code, # and D included, to the unkey, and the read
 # prefix takes the two digits after it, so no other code can start with theirs.

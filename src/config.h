@@ -175,6 +175,7 @@ typedef struct {
     double kerchunk;
     double timeout;        /* local; 0 = off */
     double link_timeout;   /* link; resets each time the link unkeys; 0 = off */
+    double timeout_warning;   /* s before either time-out: the warning plays; 0 = off */
     double id_interval;
     double id_anxious;
 } config_timers_t;
@@ -193,11 +194,8 @@ typedef struct {
     int  interdigit_ms;   /* a longer gap between digits discards what came before */
     int  end_of_tx_ms;    /* a longer gap from last digit to unkey discards the sequence */
     int  mute_hang_ms;    /* repeat audio stays muted this long after the last tone */
-    int  cover_tone_hz;
-    int  cover_tone_on_ms;
-    int  cover_tone_off_ms;
-    bool local_cover_tone;   /* false = the mute is silent on that path */
-    bool link_cover_tone;
+    char cover_message[CFG_NAME_STR];   /* plays again and again on the repeater during the
+                                           mute; empty = silence. The link gets silence. */
     char pad_test_prefix[CFG_DTMF_PREFIX_STR];   /* empty = pad test off */
     char time_code[CFG_DTMF_PREFIX_STR];         /* empty = command off, likewise below */
     char stats_code[CFG_DTMF_PREFIX_STR];
@@ -285,6 +283,7 @@ typedef struct {
     char repeater_down_message[CFG_NAME_STR];
     char timeout_message[CFG_NAME_STR];
     char timeout_cancel_message[CFG_NAME_STR];
+    char timeout_warning_message[CFG_NAME_STR];   /* again and again, mixed, near a time-out */
 } config_events_t;
 
 typedef struct {

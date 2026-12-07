@@ -51,7 +51,17 @@ void command_session_end_of_tx_discard(command_session_t *s, const char *why);
  * or not, until the mute hang expires with no further tone. */
 bool command_session_muted(const command_session_t *s);
 
-/* Replace a frame with what plays during the mute: silence and the cover tone cadence. */
+/* Two tones or more of one entry this transmission: the second tone found digits held.
+ * The link unkeys at it; a single false digit does not get this far. */
+bool command_session_entry(const command_session_t *s);
+
+/* What plays on the repeater during the mute: one cycle of dtmf.cover_message, again and
+ * again from the start of each mute, cut where the mute ends. The session owns the
+ * samples (malloc'd); NULL is silence. Rendered once at startup, so its levels don't
+ * follow a macro. */
+void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n);
+
+/* Replace a frame with what plays during the mute on the repeater. */
 void command_session_fill_mute(command_session_t *s, int16_t frame[160]);
 
 /* The voice clip name that speaks a digit: ZERO..NINE, A, B, C, D, STAR, POUND.

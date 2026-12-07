@@ -69,6 +69,7 @@ void config_defaults(config_t *cfg)
     cfg->timers.kerchunk    = 0.5;
     cfg->timers.timeout     = 180.0;
     cfg->timers.link_timeout = 180.0;
+    cfg->timers.timeout_warning = 20.0;
     cfg->timers.id_interval = 600.0;
     cfg->timers.id_anxious  = 60.0;
     cfg->timers.tail_every  = 0;
@@ -82,11 +83,11 @@ void config_defaults(config_t *cfg)
     cfg->dtmf.interdigit_ms = 2000;
     cfg->dtmf.end_of_tx_ms  = 4000;
     cfg->dtmf.mute_hang_ms  = 1500;
-    cfg->dtmf.cover_tone_hz     = 440;
-    cfg->dtmf.cover_tone_on_ms  = 100;
-    cfg->dtmf.cover_tone_off_ms = 900;
-    cfg->dtmf.local_cover_tone  = true;
-    cfg->dtmf.link_cover_tone   = true;
+    /* Catalog tones (tones.conf), which always exist: one cycle each, played again and
+     * again. */
+    snprintf(cfg->dtmf.cover_message, sizeof(cfg->dtmf.cover_message), "dtmf_cover");
+    snprintf(cfg->events.timeout_warning_message, sizeof(cfg->events.timeout_warning_message),
+             "timeout_beeps");
     cfg->dtmf.regen_tone_ms = 100;
     cfg->dtmf.regen_gap_ms  = 100;
     cfg->dtmf.regen_lead_ms = 200;
@@ -238,6 +239,7 @@ static const field_t FIELDS[] = {
     DBL("timers", "kerchunk",    timers.kerchunk, 0, 60),
     DBL("timers", "timeout",     timers.timeout, 0, 3600),   /* 0 = off */
     DBL("timers", "link_timeout", timers.link_timeout, 0, 3600),
+    DBL("timers", "timeout_warning", timers.timeout_warning, 0, 3600),   /* 0 = off */
     DBL("timers", "id_interval", timers.id_interval, 1, 86400),
     DBL("timers", "id_anxious",  timers.id_anxious, 0, 3600),
     INT("timers", "tail_every",  timers.tail_every, 0, 1000),
@@ -249,11 +251,7 @@ static const field_t FIELDS[] = {
     INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000),
     INT("dtmf",  "end_of_tx_ms",  dtmf.end_of_tx_ms, 100, 600000),
     INT("dtmf",  "mute_hang_ms",  dtmf.mute_hang_ms, 0, 60000),
-    INT("dtmf",  "cover_tone_hz",     dtmf.cover_tone_hz, 100, 3400),
-    INT("dtmf",  "cover_tone_on_ms",  dtmf.cover_tone_on_ms, 0, 10000),
-    INT("dtmf",  "cover_tone_off_ms", dtmf.cover_tone_off_ms, 0, 10000),
-    BOOL("dtmf", "local_cover_tone",  dtmf.local_cover_tone),
-    BOOL("dtmf", "link_cover_tone",   dtmf.link_cover_tone),
+    STR("dtmf",  "cover_message", dtmf.cover_message),
     STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix),
     STR("dtmf",  "time_code",     dtmf.time_code),
     STR("dtmf",  "stats_code",    dtmf.stats_code),
@@ -293,6 +291,7 @@ static const field_t FIELDS[] = {
     STR("events", "repeater_down_message",  events.repeater_down_message),
     STR("events", "timeout_message",        events.timeout_message),
     STR("events", "timeout_cancel_message", events.timeout_cancel_message),
+    STR("events", "timeout_warning_message", events.timeout_warning_message),
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
@@ -415,8 +414,15 @@ static void err_unknown_setting(const char *section, const char *key)
         cfg_err("%s: renamed to audio.message_gap_ms, which is also the gap between messages (see UPGRADE.md)\n", have);
         return;
     }
-    if (strcmp(section, "dtmf") == 0 && strncmp(key, "beep_", 5) == 0) {
-        cfg_err("%s: renamed to dtmf.cover_tone_%s (see UPGRADE.md)\n", have, key + 5);
+    if (strcmp(section, "dtmf") == 0
+        && (strncmp(key, "beep_", 5) == 0 || strncmp(key, "cover_tone_", 11) == 0
+            || strcmp(key, "local_cover_tone") == 0)) {
+        cfg_err("%s: replaced by dtmf.cover_message, a message (see UPGRADE.md)\n", have);
+        return;
+    }
+    if (strcmp(section, "dtmf") == 0 && strcmp(key, "link_cover_tone") == 0) {
+        cfg_err("%s: removed, the link gets silence during the mute; delete this line "
+                "(see UPGRADE.md)\n", have);
         return;
     }
     if ((strcmp(section, "audio") == 0 && strcmp(key, "voice_filter") == 0)
@@ -1504,8 +1510,7 @@ static const char *not_in_macro(const field_t *f)
 {
     static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx", NULL};
     static const char *const STARTUP_KEYS[] = {
-        "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_tone_hz", "dtmf.cover_tone_on_ms",
-        "dtmf.cover_tone_off_ms", "dtmf.local_cover_tone", "dtmf.link_cover_tone",
+        "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_message",
         "dtmf.regen_code", "dtmf.regen_tone_ms", "dtmf.regen_gap_ms", "dtmf.regen_lead_ms",
         "dtmf.regen_level",
         "audio.ste_delay_ms", "audio.lead_trim_ms", NULL,
@@ -2006,6 +2011,8 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
             if (names[j][0] && fn(arg, "events", FIELDS[i].key, names[j]))
                 return true;
     }
+    if (cfg->dtmf.cover_message[0] && fn(arg, "dtmf", "cover_message", cfg->dtmf.cover_message))
+        return true;
     for (int i = 0; i < CFG_READ_SLOTS; i++) {
         char key[16];
         snprintf(key, sizeof(key), "read_%02d", i);
@@ -2254,6 +2261,12 @@ static bool impolite_silent(const config_t *c)
 /* Settings that are legal but worth a second look. For a macro, only what it
  * changes: the file's own settings have already had their say. The ID warnings
  * cite US rules; elsewhere they may not apply, so they don't stop a start. */
+static bool warning_from_keyup(const config_t *c)
+{
+    return c->timers.timeout_warning > 0.0 && c->timers.timeout > 0.0
+        && c->timers.timeout_warning >= c->timers.timeout;
+}
+
 static void warn_settings(const config_t *cfg, const config_t *base)
 {
 #define NEWLY(member, test) (cfg->member test && !(base && base->member test))
@@ -2261,6 +2274,9 @@ static void warn_settings(const config_t *cfg, const config_t *base)
     if (NEWLY(timers.timeout, == 0.0))
         LOGW("config: " WHERE_FMT "timers.timeout is 0: a local carrier can hold the transmitter on with no limit\n",
              WHERE_ARGS);
+    if (NEWLY_P(warning_from_keyup))
+        LOGW("config: " WHERE_FMT "timers.timeout_warning (%g s) is not shorter than timers.timeout: "
+             "the warning plays from the key-up\n", WHERE_ARGS, cfg->timers.timeout_warning);
     if (cfg->link.enabled && NEWLY(timers.link_timeout, == 0.0))
         LOGW("config: " WHERE_FMT "timers.link_timeout is 0: the link can hold the transmitter on with no limit\n",
              WHERE_ARGS);

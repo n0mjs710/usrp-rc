@@ -1026,6 +1026,77 @@ static config_t timeout_cfg(const config_t *base)
         p = fresh_port(cfgp, vocab); cap_start(); body; log = cap_stop(); \
     } while (0)
 
+/* Ticks `ms`, mixing into silent repeat frames as main.c does while a source is repeated;
+ * returns the ms of frames that came out audible (the time-out warning). */
+static int warning_ms(port_t *p, int ms)
+{
+    int audible = 0;
+    for (int t = 0; t < ms; t += TICK_MS) {
+        g_now += TICK_MS;
+        port_check_timers(p, g_now);
+        if (!port_mmdvm_gate_open(p) && !port_link_gate_open(p))
+            continue;
+        int16_t frame[160] = {0};
+        port_mix_apply(p, frame, g_now);
+        for (int i = 0; i < 160; i++)
+            if (frame[i]) { audible += TICK_MS; break; }
+    }
+    return audible;
+}
+
+static bool scenario_timeout_warning(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[26] the time-out warning plays near either time-out, mixed with the repeat\n");
+    bool ok = true;
+    config_t cfg = timeout_cfg(base);
+    cfg.timers.timeout_warning = 3.0;
+    port_t *p;
+    char *log;
+    int before = 0, during = 0, after_unkey = 0, rekeyed = 0, link = 0;
+
+    RUN_CAPTURED(&cfg, {
+        key_local(p, true);
+        before = warning_ms(p, 6900);
+        during = warning_ms(p, 1000);
+        key_local(p, false);
+        after_unkey = warning_ms(p, 200);
+        key_local(p, true);    /* before the courtesy tone: the timer is not reset */
+        rekeyed = warning_ms(p, 400);
+        key_local(p, false);
+        wait_until_idle(p, 8000);
+    });
+    CHECK(before == 0, "nothing before the last 3 s (%d ms audible)", before);
+    CHECK(during >= 100 && during <= 160, "a double beep (2 x 50 ms) each second in the last 3 s (%d ms of 20 ms frames audible, of 1000)", during);
+    CHECK(after_unkey == 0, "the unkey stops it");
+    CHECK(rekeyed > 0, "a key-up before the courtesy tone starts it again at once");
+    CHECK(strstr(log, "timeout: WARNING  source=local") != NULL, "logged with its source");
+    free(log); port_destroy(p);
+
+    RUN_CAPTURED(&cfg, {
+        link_key(p, true);
+        warning_ms(p, 7200);
+        link = warning_ms(p, 2000);
+        link_key(p, false);
+        wait_until_idle(p, 8000);
+    });
+    CHECK(link > 0 && strstr(log, "source=link"), "link traffic near link_timeout gets it too");
+    free(log); port_destroy(p);
+
+    config_t off = cfg;
+    off.timers.timeout_warning = 0.0;
+    RUN_CAPTURED(&off, {
+        key_local(p, true);
+        during = warning_ms(p, 9800);
+        key_local(p, false);
+        wait_until_idle(p, 8000);
+    });
+    CHECK(during == 0 && !strstr(log, "WARNING"), "timeout_warning = 0: none");
+    free(log); port_destroy(p);
+
+    printf(ok ? "[26] PASS\n" : "[26] FAIL\n");
+    return ok;
+}
+
 static bool scenario_timeout_per_source(config_t *base, vocab_cache_t *vocab)
 {
     printf("\n[16] local and link have their own time-out timers\n");
@@ -1609,6 +1680,7 @@ int main(void)
         scenario_kerchunk_over_id,
         scenario_timeout_over_impolite_id,
         scenario_forced_id,
+        scenario_timeout_warning,
     };
     int n = (int)(sizeof(scenarios) / sizeof(scenarios[0]));
 

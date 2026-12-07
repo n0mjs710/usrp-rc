@@ -1,7 +1,5 @@
 #include "command.h"
 #include "dtmf.h"
-#include "tone.h"
-#include "sbuf.h"
 #include "log.h"
 
 #include <stddef.h>
@@ -28,10 +26,10 @@ struct command_session {
     int  last_tone_ms;      /* when a tone was last heard; drives the mute hang */
 
     bool muted;
+    bool entry;             /* a tone found digits held: an entry of two tones or more */
 
-    int16_t *cover;
+    int16_t *cover;         /* dtmf.cover_message, one cycle */
     size_t   cover_len;
-    size_t   cover_period;
     size_t   cover_pos;
 };
 
@@ -182,6 +180,12 @@ static void on_digit(command_session_t *s, char digit, bool *terminated)
         clear_digits(s);
     }
 
+    /* The second tone of one entry, or later: a single false digit never gets here. */
+    if (s->ndigits > 0 && !s->entry) {
+        s->entry = true;
+        LOGD("%s: two tones of one entry\n", s->label);
+    }
+
     if (!s->capturing && digit == '#') {
         /* ACC's cancel: forget everything entered so far this transmission. */
         if (s->ndigits > 0)
@@ -269,6 +273,7 @@ static void reset_for_next_tx(command_session_t *s)
     s->last_tone_ms = 0;
     s->tone_rejected = false;
     s->muted = false;
+    s->entry = false;
     s->cover_pos = 0;
 }
 
@@ -303,12 +308,20 @@ bool command_session_muted(const command_session_t *s)
     return s->muted;
 }
 
+bool command_session_entry(const command_session_t *s)
+{
+    return s->entry;
+}
+
 void command_session_fill_mute(command_session_t *s, int16_t frame[160])
 {
     for (int i = 0; i < FRAME_SAMPLES; i++) {
-        frame[i] = s->cover_pos < s->cover_len ? s->cover[s->cover_pos] : 0;
-        s->cover_pos++;
-        if (s->cover_pos >= s->cover_period)
+        if (!s->cover_len) {
+            frame[i] = 0;
+            continue;
+        }
+        frame[i] = s->cover[s->cover_pos];
+        if (++s->cover_pos >= s->cover_len)
             s->cover_pos = 0;
     }
 }
@@ -331,18 +344,12 @@ const char *command_digit_clip(char digit)
     }
 }
 
-/* Rendered once, at startup: this plays continuously during a mute, on the audio path,
- * so its levels don't follow a macro. */
-static void render_cover_tone(command_session_t *s)
+void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n)
 {
-    const config_t *cfg = s->cfg;
-    s->cover = tone_render((double)cfg->dtmf.cover_tone_hz, 0.0, cfg->dtmf.cover_tone_on_ms,
-                          cfg->audio.tone_level, &s->cover_len);
-    if (s->cover) {
-        sbuf_t b = {.data = s->cover, .len = s->cover_len, .cap = s->cover_len};
-        sbuf_scale(&b, cfg->audio.master_gain);
-    }
-    s->cover_period = s->cover_len + (size_t)cfg->dtmf.cover_tone_off_ms * (TONE_SAMPLE_RATE / 1000);
+    free(s->cover);
+    s->cover = samples;
+    s->cover_len = samples ? n : 0;
+    s->cover_pos = 0;
 }
 
 int command_session_create(command_session_t **out, const config_t *cfg)
@@ -358,7 +365,6 @@ int command_session_create(command_session_t **out, const config_t *cfg)
         return -1;
     }
 
-    render_cover_tone(s);
     *out = s;
     return 0;
 }
