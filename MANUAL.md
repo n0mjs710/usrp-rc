@@ -740,13 +740,13 @@ top of it.
 | Step | Sets | Signal |
 | --- | --- | --- |
 | 1. CTCSS | `tx_tone_level`, and `tx_level_db` if necessary | `--tx-level`, CTCSS only |
-| 2. Maximum deviation | `tx_limit`. Optional. | `--tx-level`, loud 1 kHz |
+| 2. Maximum deviation | `tx_limit` (clipper on), or `tx_level_db` (clipper off) | `--tx-level`, loud or clean 1 kHz |
 | 3. Repeat level | `rx_gain` | A test tone into the receiver |
 | 4. Controller audio | `[audio]` levels | IDs and courtesy tones |
 
-`usrp-rc --tx-level` keys the transmitter and sends the tone alone, or a loud 1 kHz tone
-through the transmit processing. It uses the settings of the configuration file. Keys
-change the levels, and each change shows a line with the values:
+`usrp-rc --tx-level` keys the transmitter and sends one of three test signals, each with
+the CTCSS tone. It uses the settings of the configuration file. Keys change the signal
+and the levels, and each change shows a line with the values:
 
 ```text
 CTCSS only   tx_level_db = 0.0   tx_tone_level = 0.070   tx_limit = -2.63
@@ -755,11 +755,17 @@ CTCSS only   tx_level_db = 0.0   tx_tone_level = 0.070   tx_limit = -2.63
 | Key | Function |
 | --- | --- |
 | `c` | CTCSS only |
-| `l` | Loud 1 kHz, with the CTCSS tone |
+| `s` | Clean 1 kHz: a sine at the highest voice level, with the CTCSS tone. The two together are full scale. The clipper does not change it. |
+| `l` | Loud 1 kHz: a 1 kHz tone at full scale into the clipper, with the CTCSS tone. Only when the clipper is on. |
 | `+`, `-` | `tx_tone_level` in steps of 0.005 (CTCSS only), or `tx_limit` in steps of 0.25 dB (loud 1 kHz) |
 | `<`, `>` | `tx_level_db` in steps of 1.5 dB |
 
 The transmitter stops after 3 minutes with no key, and at Ctrl-C.
+
+> **Note:** The loud 1 kHz tone is always clipped. This is intentional: the clipper
+> operates, so its level can be set. On an oscilloscope the wave is distorted, with
+> skewed, almost saw-tooth sides. This is correct. Use the clean 1 kHz tone to see an
+> undistorted sine.
 
 > **CAUTION:** `--tx-level` transmits with no ID. Use a dummy load, or a service monitor
 > with an attenuator.
@@ -776,10 +782,12 @@ Procedure:
 2. CTCSS, with `tx_level_db = 0`: push `+` or `-` until the CTCSS deviation is
    500 to 750 Hz. If the deviation is too high with `tx_tone_level` at its minimum,
    0.03, push `<` to decrease `tx_level_db`, then adjust the CTCSS level again.
-3. Maximum deviation: push `l`. The 1 kHz tone is loud enough to always clip. Push `-`
-   until the deviation is the maximum of the system, for example 5 kHz, CTCSS included.
-   If the transmitter does not reach the maximum, keep `tx_limit` at its highest value.
-   To use the clipper only to keep the audio inside the DAC, skip this step.
+3. Maximum deviation, for example 5 kHz, CTCSS included:
+
+   | Clipper | Push | Then |
+   | --- | --- | --- |
+   | On (`tx_limit` is not 0) | `l` | Push `-` until the deviation is the maximum. If the transmitter does not reach the maximum, keep `tx_limit` at its highest value. To use the clipper only to keep the audio inside the DAC, skip this step. |
+   | Off (`tx_limit = 0`) | `s` | Push `<` until the deviation is the maximum, or for a radio that limits its own input, until it just starts to limit. Then do step 2 again, because `tx_level_db` also changes the CTCSS level. |
 4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
    the values in the last line. If `tx_limit` is at its highest value, leave it out: it
    then follows `tx_tone_level`. Then do `usrp-rc --check`.
@@ -795,9 +803,10 @@ Procedure:
    `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
    if necessary.
 
-If the transmitter cannot reach its maximum deviation with `tx_level_db = 0` and
-`tx_limit` at its highest value, the transmitter needs more audio than the codec
-supplies: use an external amplifier.
+At `tx_level_db = 0`, full scale on MAIN is approximately 3.2 V p-p (measured). If the
+transmitter cannot reach its maximum deviation with `tx_level_db = 0` and `tx_limit` at
+its highest value, the transmitter needs more audio than the codec supplies: use an
+external amplifier.
 
 | Setting | Default | Function |
 | --- | --- | --- |

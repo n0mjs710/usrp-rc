@@ -612,14 +612,14 @@ int radio_rbnano_rx_level(void)
 int radio_rbnano_tx_level(const config_rbnano_t *cfg)
 {
     /* The transmit chain as in operation, from the config, with the levels stepped by
-     * keys. CTCSS mode: the CTCSS tone alone. Loud mode: a 1 kHz tone at full scale
-     * into the chain, which the clipper always clips, with the CTCSS tone. */
+     * keys. CTCSS mode: the CTCSS tone alone. Clean mode: a 1 kHz sine at the highest
+     * voice level, past the clipper, with the CTCSS tone: together full scale. Loud
+     * mode: a 1 kHz tone at full scale into the chain, which the clipper always clips,
+     * with the CTCSS tone. */
+    enum { MODE_CTCSS, MODE_CLEAN, MODE_LOUD } mode;
+    static const char *const MODE_NAME[] = {"CTCSS only", "clean 1 kHz", "loud 1 kHz"};
     config_rbnano_t c = *cfg;
     bool tone = c.tx_tone != TX_TONE_NONE;
-    if (!tone && c.tx_limit_off) {
-        LOGE("rb-nano: no CTCSS (tx_tone = none) and no clipper (tx_limit = 0): nothing to set\n");
-        return -1;
-    }
     int card = mixer_find_card(CARD_NAME);
     char device[16];
     snprintf(device, sizeof(device), "hw:%d,0", card);
@@ -646,17 +646,18 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
     fm_tx_init(&tx, &tc);
 
     bool keys = level_begin();
-    bool loud = !tone;
+    mode = tone ? MODE_CTCSS : MODE_CLEAN;
     printf("rb-nano transmit level. TRANSMITTING: use a dummy load or the service monitor.\n"
-           "c = CTCSS only%s, l = loud 1 kHz%s. + and - step %s, < and > step tx_level_db.\n"
-           "The transmitter stops after 3 minutes with no key. Ctrl-C to stop.\n",
-           tone ? "" : " (no CTCSS: tx_tone = none)",
-           c.tx_limit_off ? " (no clipper: tx_limit = 0, off)" : "",
-           "tx_tone_level (CTCSS only) or tx_limit (loud 1 kHz)");
+           "c = CTCSS only%s, s = clean 1 kHz, l = loud 1 kHz, clipped on purpose%s.\n"
+           "+ and - step tx_tone_level (CTCSS only) or tx_limit (loud 1 kHz).\n"
+           "< and > step tx_level_db. The transmitter stops after 3 minutes with no key.\n"
+           "Ctrl-C to stop.\n",
+           tone ? "" : " (none: tx_tone = none)",
+           c.tx_limit_off ? " (none: tx_limit = 0)" : "");
     gpio_set(ptt, true);
 
     int16_t frame[FM_FRAME], out[2 * FM_BLOCK];
-    long n = 0;
+    long n = 0, m = 0;
     bool show = true;
     int rc_out = 0;
     uint64_t last_key = monotonic_ms();
@@ -668,7 +669,7 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
             else
                 snprintf(lim, sizeof(lim), "%.2f", c.tx_limit_db);
             printf("%-12s tx_level_db = %.1f   tx_tone_level = %.3f   tx_limit = %s\n",
-                   loud ? "loud 1 kHz" : "CTCSS only", c.tx_level_db, c.tx_tone_level, lim);
+                   MODE_NAME[mode], c.tx_level_db, c.tx_tone_level, lim);
             show = false;
         }
         if (monotonic_ms() - last_key > TX_LEVEL_IDLE_MS) {
@@ -690,15 +691,18 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
                 last_key = monotonic_ms();
                 double max_db;
                 switch (k) {
-                case 'c': if (tone) loud = false; break;
-                case 'l': if (!c.tx_limit_off) loud = true; break;
+                case 'c': if (tone) mode = MODE_CTCSS; break;
+                case 's': mode = MODE_CLEAN; break;
+                case 'l': if (!c.tx_limit_off) mode = MODE_LOUD; break;
                 case '+': case '=': case '-': case '_': {
                     double d = (k == '+' || k == '=') ? 1.0 : -1.0;
-                    if (!loud) {
+                    if (mode == MODE_CTCSS) {
                         c.tx_tone_level = fmin(0.3, fmax(0.03, c.tx_tone_level + d * 0.005));
                         tx.c.tone_level = c.tx_tone_level;
-                    } else {
+                    } else if (mode == MODE_LOUD) {
                         c.tx_limit_db += d * 0.25;
+                    } else {
+                        continue;
                     }
                     /* The tone's share moves the highest tx_limit. */
                     max_db = config_tx_limit_max_db(&c);
@@ -725,12 +729,20 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
         if (!(pfd[0].revents & POLLOUT))
             continue;
         const int16_t *in = NULL;
-        if (loud) {
+        if (mode == MODE_LOUD) {
             for (int i = 0; i < FM_FRAME; i++, n++)
                 frame[i] = (int16_t)lrint(32000.0 * sin(2.0 * M_PI * 1000.0 * (double)n / 8000.0));
             in = frame;
         }
         fm_tx_process(&tx, in, FM_TONE_ON, out);
+        if (mode == MODE_CLEAN) {
+            /* On MAIN, with room left for a CTCSS tone there: the sum peaks at full scale. */
+            double amp = 32767.0 * (c.tx_tone == TX_TONE_MAIN ? 1.0 - c.tx_tone_level : 1.0);
+            for (int i = 0; i < FM_BLOCK; i++, m++) {
+                double v = out[2 * i] + amp * sin(2.0 * M_PI * 1000.0 * (double)m / FM_RATE);
+                out[2 * i] = (int16_t)lrint(fmax(-32767.0, fmin(32767.0, v)));
+            }
+        }
         if (pcm_write(&play, out, FM_BLOCK) < 0) {
             rc_out = -1;
             break;
