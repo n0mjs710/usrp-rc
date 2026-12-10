@@ -473,7 +473,7 @@ A setting that `rx_access` does not use gives a warning. It does not stop the st
 Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
 noise or the CTCSS tone.
 
-| `rx_audio` | COS source | CTCSS source | Result |
+| `rx_audio` | `rx_carrier` | `rx_tone` | Result |
 | --- | --- | --- | --- |
 | `processed` | `cos` | `input` | Valid. This also applies to a radio with one COS line that includes the CTCSS: use `rx_access = cos`. |
 | `processed` | any | `decode` | **Error** |
@@ -822,7 +822,7 @@ external amplifier.
 | PTT on | At once. The transmitter is on approximately 40 ms before its first audio. |
 | PTT off | When the last audio has left the codec, plus the burst |
 | Receiver to transmitter, repeated audio | Approximately 60 ms |
-| CTCSS decode | Approximately 100 ms; longer with a weak tone |
+| CTCSS decode | Approximately 120 ms; longer with a weak CTCSS tone |
 
 ---
 
