@@ -401,13 +401,13 @@ The rb-nano interface supports one radio port.
 | Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. It does not resample. |
 | Interface board | rb-nano |
 
-The board sets the connections. They have no settings.
+The interface board sets the connections. They have no settings.
 
 | Signal | Codec or GPIO | Direction | Active |
 | --- | --- | --- | --- |
-| Receive audio | MIC1, single-ended, through the level control on the board | Input | |
+| Receive audio | MIC1, single-ended, through the level control on the interface board | Input | |
 | MAIN TX audio | Line Out, left | Output | |
-| AUX TX audio | Line Out, right, through the CTCSS low-pass filter on the board | Output | |
+| AUX TX audio | Line Out, right, through the CTCSS low-pass filter on the interface board | Output | |
 | PTT | `PA6` | Output | High |
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
@@ -593,7 +593,7 @@ audio than the fade. A reverse burst ends the decode at once, with no tail.
 ### 5.6 Transmitter connection
 
 The MAIN output carries the voice. The AUX output carries only the CTCSS tone, through
-the low-pass filter on the board.
+the low-pass filter on the interface board.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
@@ -675,7 +675,7 @@ operates as for a key-up during the hang.
 
 #### Receive level
 
-Set the receive level with the level control on the board. `usrp-rc --rx-level` shows
+Set the receive level with the level control on the interface board. `usrp-rc --rx-level` shows
 the level at the codec input.
 
 Procedure:
@@ -699,7 +699,7 @@ Procedure:
    rx_boost_db = 0.0   peak  -1.6 dBFS  clipped 0     rx_noise_ref = -32.5
    ```
 
-4. Adjust the level control on the board:
+4. Adjust the level control on the interface board:
 
    | `rx_audio` | Signal | Level |
    | --- | --- | --- |
@@ -2535,7 +2535,7 @@ find the cause of a problem.
 | `ptt: OFF ... DAC CLIPPED` | The transmit audio was louder than the DAC full scale. Each clipped sample is distortion. | Decrease `rx_gain` or the `[audio]` levels. Make sure that `tx_limit` is not 0 (off). |
 | `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
 | `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
-| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the board. |
+| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the interface board. |
 | The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 

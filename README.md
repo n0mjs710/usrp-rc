@@ -12,10 +12,14 @@ usrp-rc does what a classic hardware controller does: IDs, courtesy tones, hang 
 time-out timers, tail messages, voice and CW announcements, and DTMF commands. It behaves
 the way hams, new and old, expect a repeater to behave.
 
-It connects to repeater hardware through MMDVM, with USRP radio interfaces on the way,
-and to upstream networks over USRP. It runs on any Linux host: on the same board as
-MMDVM-Host, or on a separate machine. With MMDVM-Host, it replaces FMGateway and the
-controller functions of MMDVM-Host.
+It connects to the repeater radio through one of these interfaces:
+
+- **MMDVM:** integrated with MMDVM-Host. `usrp-rc` replaces FMGateway and the controller
+  functions of MMDVM-Host.
+- **rb-nano:** standalone on a NanoPi NEO with the Repeater-Builder NanoPi NEO interface
+  board. No MMDVM.
+
+It connects to upstream networks over USRP.
 
 ## Why usrp-rc
 
@@ -67,7 +71,7 @@ Version: 1.2. To update from 1.1 or an earlier `main`, see [UPGRADE.md](UPGRADE.
 
 | Port | Protocol | Connects to |
 | --- | --- | --- |
-| mmdvm | MMDVM-Host FM Network protocol | MMDVM-Host, usually on the same computer |
+| radio | MMDVM-Host FM Network protocol, or the codec and GPIO lines of the rb-nano interface board | MMDVM-Host, usually on the same computer, or the radio through the interface board |
 | link | USRP, with PCM or Opus audio | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
 
 > **Note:** At this time, Opus audio operates only with other tools from the same author.
@@ -91,36 +95,40 @@ The controller functions are:
 All controller functions operate locally. They do not need a network connection or a
 remote ASL server.
 
-> **Note:** Earlier versions connected to MMDVM-Host with USRP. In 2026, MMDVM-Host
-> removed its USRP support. FM moved to its own protocol and a separate gateway program.
-> `usrp-rc` uses that protocol directly. The audio format did not change: 8 kHz, 20 ms
-> frames. The link port continues to use USRP.
+> **Note:** MMDVM interface: earlier versions connected to MMDVM-Host with USRP. In 2026,
+> MMDVM-Host removed its USRP support. FM moved to its own protocol and a separate
+> gateway program. `usrp-rc` uses that protocol directly. The audio format did not change:
+> 8 kHz, 20 ms frames. The link port continues to use USRP.
 
 ## Functional overview
 
 ```text
-MMDVM-Host (loopback)          usrp-rc                         Network
+Radio interface               usrp-rc                         Network
+(MMDVM-Host or rb-nano)
 
- FM Network ─► [mmdvm RX] ─┬─────────────────────────► [link TX] USRP
+ receiver ───► [radio RX] ─┬─────────────────────────► [link TX] USRP
                            │                           STE-delayed uplink
                            │   repeater controller
                            │
- FM Network ◄─ [mmdvm TX] ◄┴─────┬───────────────────── [link RX] USRP
+ transmitter ◄ [radio TX] ◄┴─────┬───────────────────── [link RX] USRP
                                  │                     jitter-buffered
              controller audio (IDs, CT, time-out, hang)
 ```
 
 | Audio | Source | Destination |
 | --- | --- | --- |
-| Local receive audio | mmdvm RX | mmdvm TX (repeat) and link TX (uplink) |
-| Link receive audio | link RX, through a jitter buffer | mmdvm TX |
-| Controller audio | `usrp-rc` | mmdvm TX |
+| Local receive audio | radio RX | radio TX (repeat) and link TX (uplink) |
+| Link receive audio | link RX, through a jitter buffer | radio TX |
+| Controller audio | `usrp-rc` | radio TX |
 
 ### Carrier detection
 
-MMDVM-Host sends a start marker and an end marker for each received transmission.
-`usrp-rc` uses these markers as COS. MMDVM-Host controls all radio hardware. MMDVM-Host
-also does CTCSS encode and decode.
+| Interface | COS | CTCSS |
+| --- | --- | --- |
+| MMDVM | The start and end markers of each received transmission from MMDVM-Host. MMDVM-Host controls all radio hardware. | MMDVM-Host encodes and decodes |
+| rb-nano | The ~COS input, or the noise squelch of `usrp-rc` | The ~CTCSS input, or the decoder of `usrp-rc`. `usrp-rc` encodes. |
+
+For rb-nano, see [MANUAL.md](MANUAL.md#53-receiver-connection) 5.3.
 
 ### Access
 
@@ -154,10 +162,10 @@ frame timing.
 
 | Item | Requirement |
 | --- | --- |
-| Computer | The Linux computer that operates MMDVM-Host. For rb-nano: a NanoPi NEO, see [rb-nano setup](#rb-nano-setup). |
+| Computer | MMDVM: the Linux computer that operates MMDVM-Host. rb-nano: a NanoPi NEO with the Repeater-Builder NanoPi NEO interface board, see [rb-nano setup](#rb-nano-setup). |
 | Operating system | Linux with systemd |
-| MMDVM-Host | Not used with rb-nano. A version with the FM Network protocol (2026 or later). For the full FM audio quality, commit `10a6c78` or later. |
-| MMDVM firmware | For the full FM audio quality, commit `1a3b2ec` or later |
+| MMDVM-Host | MMDVM interface only. A version with the FM Network protocol (2026 or later). For the full FM audio quality, commit `10a6c78` or later. |
+| MMDVM firmware | MMDVM interface only. For the full FM audio quality, commit `1a3b2ec` or later. |
 | Packages | `build-essential`, `pkg-config`, `libopus-dev` |
 
 ## Installation
@@ -299,14 +307,14 @@ the ports to agree with `MMDVM-Host.ini`.
 
 ## rb-nano setup
 
-With `[radio] interface = rb-nano`, `usrp-rc` connects to the radio through the rb-nano
-interface board on a NanoPi NEO, with no MMDVM. For the functions and the settings, see
-[MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
+With `[radio] interface = rb-nano`, `usrp-rc` connects to the radio through the
+Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. For the functions
+and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 
 | Item | Requirement |
 | --- | --- |
 | Computer | NanoPi NEO, Armbian (Debian) |
-| Interface board | rb-nano |
+| Interface board | Repeater-Builder NanoPi NEO interface board (rb-nano) |
 
 ### Procedure
 
