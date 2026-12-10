@@ -156,7 +156,7 @@ Then examine the configuration and restart:
 usrp-rc --check /etc/usrp-rc/usrp-rc.conf && sudo systemctl restart usrp-rc
 ```
 
-For more information, see MANUAL.md section 7.9 and Appendix C.
+For more information, see MANUAL.md section 9.9 and Appendix C.
 
 ## Tests
 

@@ -1062,7 +1062,7 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
                 snprintf(w->clip, sizeof(w->clip), "%.*s", (int)(len - 6), tok + 5);
             }
         } else if (strchr(tok, '{')) {
-            cfg_err("%s: unknown placeholder '%s' (see MANUAL.md 5.5 for the list; each must be its own word)\n",
+            cfg_err("%s: unknown placeholder '%s' (see MANUAL.md 7.5 for the list; each must be its own word)\n",
                     path, tok);
         } else if (parse_voice_gap(tok, &gap_ms)) {
             if (gap_ms > 60000)

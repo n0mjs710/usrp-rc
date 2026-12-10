@@ -20,7 +20,7 @@ local_port  = 34002
 codec       = pcm      # pcm or opus: what is sent; both are received
 #bind_address  = 0.0.0.0
 #opus_bitrate  = 8000   # 4000 to 64000; used when codec = opus
-#opus_frame_ms = 60     # 20, 40 or 60 only; 20 = least delay, 60 = fewest packets (MANUAL 8.1)
+#opus_frame_ms = 60     # 20, 40 or 60 only; 20 = least delay, 60 = fewest packets (MANUAL 10.1)
 #start_on      = true   # link state at startup; the DTMF link commands change it after that
 #auto_off_min  = 0      # turn the link off after this many minutes; 0 = never
 #auto_off_mode = idle   # idle: minutes with no link traffic. absolute: minutes after it
@@ -99,7 +99,7 @@ timeout_end_voice = voice: TIME OUT END
 #
 # id=NN lets a control operator execute (prefix 19 NN 1) and revert (prefix 19 NN 0) a
 # macro. One with no settings and no link= is just prefix 19 NN. announce= here plays
-# only when a command executes the macro. See MANUAL.md 7.5.
+# only when a command executes the macro. See MANUAL.md 9.5.
 #
 # On a list, = replaces it, += adds to it and -= removes from it. Use += and -= where
 # windows can overlap, so they don't cancel each other.
@@ -112,7 +112,7 @@ timeout_end_voice = voice: TIME OUT END
 # When to execute macros. A window executes its macro when it opens and reverts it when
 # it closes; a restart in the middle picks it back up. A one-shot, marked by once, only
 # executes it. Don't overlap windows that change the same setting: each close loads its
-# value from this file. Use two one-shots instead. See MANUAL.md 7.1.
+# value from this file. Use two one-shots instead. See MANUAL.md 9.1.
 #
 #     name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
 #     name = {producer.field} [macro] [announce=message]
@@ -126,7 +126,7 @@ timeout_end_voice = voice: TIME OUT END
 #
 # A window can also be open while a producer field has current words, alone or with days
 # and times. announce= plays once as the window opens or the one-shot is due, keying the
-# transmitter if the repeater is idle. See MANUAL.md 7.8 and 7.9.
+# transmitter if the repeater is idle. See MANUAL.md 9.8 and 9.9.
 #
 #reminder = wed 07:00-19:25 net_reminder
 #net      = wed 19:30-20:30 net_running
@@ -144,7 +144,7 @@ timeout_end_voice = voice: TIME OUT END
 
 #[radio]
 #interface = mmdvm     # mmdvm: through MMDVM-Host, [mmdvm]. rb-nano: the rb-nano board
-                       # on a NanoPi NEO, direct to the radio, no MMDVM, [rb-nano]. MANUAL 14.
+                       # on a NanoPi NEO, direct to the radio, no MMDVM, [rb-nano]. MANUAL 5.
 
 #[mmdvm]
 # Loopback link to MMDVM-Host's native FM Network protocol. usrp-rc takes the
@@ -161,17 +161,17 @@ timeout_end_voice = voice: TIME OUT END
 
 #[rb-nano]
 # Used when [radio] interface = rb-nano (NanoPi NEO). The board fixes the pins
-# (PTT PA6, ~COS PG11, ~CTCSS PG6) and the outputs (MAIN left, AUX right). MANUAL 14.
+# (PTT PA6, ~COS PG11, ~CTCSS PG6) and the outputs (MAIN left, AUX right). MANUAL 5.
 # rx_audio and tx_audio have no default: the wiring decides them.
 # flat: the radio's audio path is bypassed (discriminator out, modulator in), usrp-rc
 # does emphasis and filters. processed: the radio's own audio path does them.
 #rx_audio         =          # flat (discriminator) or processed (speaker/line out)
-#rx_access        = cos      # active with: cos, ctcss, or (either), and (both). MANUAL 14.3
+#rx_access        = cos      # active with: cos, ctcss, or (either), and (both). MANUAL 5.3
 #rx_carrier       = cos      # COS from: cos (~COS input) or noise (noise squelch, flat only)
 #rx_tone          =          # CTCSS from: input (~CTCSS input) or decode (flat only)
 #rx_tone_hz       =          # with decode: an EIA CTCSS tone, e.g. 100.0
 #rx_noise_ref     =          # noise with no signal, dBFS: leave out once, read it in the log
-#rx_noise_open    = 5        # dB of quieting: the squelch setting (MANUAL 14.4)
+#rx_noise_open    = 5        # dB of quieting: the squelch setting (MANUAL 5.4)
 #rx_gain          = 1.0
 #tx_audio         =          # flat (modulator) or processed (mic/line in); flat for tone main
 #tx_tone          = none     # none, main (added to the voice), or aux (own output)
@@ -221,7 +221,7 @@ timeout_end_voice = voice: TIME OUT END
 
 #[crx]
 # The control terminal, usrp-crx: DTMF entries and the live log for a logged-in
-# operator, members of group usrp-rc (MANUAL.md 9.9). Empty = off.
+# operator, members of group usrp-rc (MANUAL.md 11.9). Empty = off.
 #socket = /run/usrp-rc/crx.sock
 
 #[dtmf]
@@ -245,7 +245,7 @@ timeout_end_voice = voice: TIME OUT END
 #link_on_code    = 72
 #link_off_code   = 73
 #link_status_code = 70   # says link on or link off, without a change
-#control_op_prefix = 123  # control operator commands: prefix + fixed code (MANUAL.md 9.7),
+#control_op_prefix = 123  # control operator commands: prefix + fixed code (MANUAL.md 11.7),
                           # e.g. 123 01 = repeater down. CHANGE IT: the default is published.
                           # Empty = off. No other code can start with it.
 #regen_code      = 31     # + keys to send as fresh DTMF, here and over the link if it's on

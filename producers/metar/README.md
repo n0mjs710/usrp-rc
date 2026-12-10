@@ -128,7 +128,7 @@ usrp-rc --check /etc/usrp-rc/usrp-rc.conf && sudo systemctl restart usrp-rc
 ```
 
 Enter `417` on the air. The log shows `ACCEPTED command = read 17` and a `FRESH` line for
-each field. For more information, see MANUAL.md section 5.7 and Appendix C.
+each field. For more information, see MANUAL.md section 7.7 and Appendix C.
 
 ### Useful commands
 

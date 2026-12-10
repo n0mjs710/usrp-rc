@@ -129,8 +129,8 @@ the same as a local station. Link traffic gets its own courtesy tone, `ct_link_m
 Thus, listeners can hear the source of the traffic.
 
 Local traffic has priority over link traffic. During a local transmission, the repeater
-does not transmit link audio. For details, see [MANUAL.md](MANUAL.md#82-traffic-priority),
-section 8.2.
+does not transmit link audio. For details, see [MANUAL.md](MANUAL.md#102-traffic-priority),
+section 10.2.
 
 ### Squelch tail elimination
 
@@ -198,7 +198,7 @@ frame timing.
 | Path | Contents |
 | --- | --- |
 | `/usr/local/bin/usrp-rc` | Program |
-| `/usr/local/bin/usrp-crx` | Control terminal. See [MANUAL.md](MANUAL.md#99-control-terminal) 9.9. |
+| `/usr/local/bin/usrp-crx` | Control terminal. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9. |
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
 | `/etc/usrp-rc/usrp-rc.conf.sample` | Sample configuration, with all settings and their defaults |
 | `/usr/local/share/usrp-rc/tones.conf` | Tone catalog |
@@ -301,7 +301,7 @@ the ports to agree with `MMDVM-Host.ini`.
 
 With `[radio] interface = rb-nano`, `usrp-rc` connects to the radio through the rb-nano
 interface board on a NanoPi NEO, with no MMDVM. For the functions and the settings, see
-[MANUAL.md](MANUAL.md#14-radio-interface) section 14.
+[MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 
 | Item | Requirement |
 | --- | --- |
@@ -341,7 +341,7 @@ interface board on a NanoPi NEO, with no MMDVM. For the functions and the settin
    ```
 
 5. With `rx_carrier = noise`, measure the noise reference. See
-   [MANUAL.md](MANUAL.md#144-noise-squelch) 14.4.
+   [MANUAL.md](MANUAL.md#54-noise-squelch) 5.4.
 6. Start the service:
 
    ```bash
