@@ -34,6 +34,9 @@ typedef struct {
     uint64_t (*next_deadline)(const radio_t *r);   /* 0 = none */
     void     (*tick)(radio_t *r, uint64_t now);
     void     (*describe)(const radio_t *r, char *buf, size_t len);
+    /* Transmit samples clipped at the DAC since the last call, then 0 again. NULL: the
+     * interface has no DAC of its own. */
+    unsigned (*tx_clipped)(radio_t *r);
     void     (*destroy)(radio_t *r);
 } radio_ops_t;
 
@@ -46,3 +49,7 @@ int radio_rbnano_ptt_off(void);
  * level each 1 s until Ctrl-C; + and - step rx_boost_db. Uses no config and no GPIO.
  * 0 at Ctrl-C, -1 on an error, logged. */
 int radio_rbnano_rx_level(void);
+/* --tx-level: keys the transmitter and sends the tone alone or a loud 1 kHz through the
+ * transmit chain of `c`, with keys that step the levels, until Ctrl-C or 3 minutes with no
+ * key. 0 at the stop, -1 on an error, logged. */
+int radio_rbnano_tx_level(const config_rbnano_t *c);

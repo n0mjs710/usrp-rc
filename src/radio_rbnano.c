@@ -174,7 +174,8 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         .gain = c->rx_gain,
     };
     fm_tx_config_t tc = {
-        .preemphasis = c->tx_audio == AUDIO_FLAT, .limit = c->tx_limit,
+        .preemphasis = c->tx_audio == AUDIO_FLAT,
+        .limit = c->tx_limit_off ? 0.0 : pow(10.0, c->tx_limit_db / 20.0),
         .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
         .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
         .reverse_deg = REVERSE_DEG,
@@ -432,10 +433,15 @@ static void rbnano_describe(const radio_t *r, char *buf, size_t len)
     static const char *const TXT[] = {"none", "main", "aux"};
     static const char *const STE[] = {"none", "chicken", "reverse"};
     const config_rbnano_t *c = r->c;
-    snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, tone %s, ste %s, "
-             "limit %.2f, level %.1f dB, rx boost %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
+    char limit[24];
+    if (c->tx_limit_off)
+        snprintf(limit, sizeof(limit), "off");
+    else
+        snprintf(limit, sizeof(limit), "%.2f dBFS", c->tx_limit_db);
+    snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, CTCSS %s, ste %s, "
+             "limit %s, level %.1f dB, rx boost %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
              RXC[c->rx_carrier + 1], RXT[c->rx_tone + 1], AUD[c->tx_audio], TXT[c->tx_tone],
-             STE[c->tx_ste], c->tx_limit, c->tx_level_db,
+             STE[c->tx_ste], limit, c->tx_level_db,
              c->rx_boost_db);
 }
 
@@ -461,12 +467,40 @@ int radio_rbnano_ptt_off(void)
     return 0;
 }
 
-static volatile sig_atomic_t rx_level_stop;
+/* ── the level tools: --rx-level and --tx-level ─────────────────────── */
 
-static void rx_level_sigint(int sig)
+static volatile sig_atomic_t level_stop;
+static struct termios term_saved;
+
+static void level_signal(int sig)
 {
     (void)sig;
-    rx_level_stop = 1;
+    level_stop = 1;
+}
+
+/* Keys without Enter, Ctrl-C and SIGTERM to a clean stop. false: stdin is not a
+ * terminal, no keys. */
+static bool level_begin(void)
+{
+    level_stop = 0;
+    struct sigaction sa = {.sa_handler = level_signal};
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (tcgetattr(STDIN_FILENO, &term_saved) != 0)
+        return false;
+    struct termios raw = term_saved;
+    raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+    raw.c_cc[VMIN] = 0;
+    raw.c_cc[VTIME] = 0;
+    tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+    return true;
+}
+
+static void level_end(bool keys)
+{
+    if (keys)
+        tcsetattr(STDIN_FILENO, TCSANOW, &term_saved);
 }
 
 int radio_rbnano_rx_level(void)
@@ -492,22 +526,7 @@ int radio_rbnano_rx_level(void)
     }
     fm_rx_init(&rx, &rc);
 
-    /* Keys without Enter; Ctrl-C still stops, and the terminal is put back. */
-    struct termios saved;
-    bool keys = tcgetattr(STDIN_FILENO, &saved) == 0;
-    if (keys) {
-        struct termios raw = saved;
-        raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
-        raw.c_cc[VMIN] = 0;
-        raw.c_cc[VTIME] = 0;
-        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-    }
-    rx_level_stop = 0;
-    struct sigaction sa = {.sa_handler = rx_level_sigint};
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
-
-    setvbuf(stdout, NULL, _IOLBF, 0);
+    bool keys = level_begin();
     printf("rb-nano receive level, one line each second. %sCtrl-C to stop.\n",
            keys ? "+ and - step rx_boost_db. " : "");
 
@@ -518,7 +537,7 @@ int radio_rbnano_rx_level(void)
     unsigned clipped = 0;
     double noise_sum = 0;
     int rc_out = 0;
-    while (!rx_level_stop) {
+    while (!level_stop) {
         struct pollfd pfd[2] = {{.fd = cap.fd, .events = POLLIN},
                                 {.fd = keys ? STDIN_FILENO : -1, .events = POLLIN}};
         int pr = poll(pfd, 2, STALL_MS);
@@ -583,10 +602,153 @@ int radio_rbnano_rx_level(void)
         clipped = 0;
         noise_sum = 0;
     }
-    if (keys)
-        tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+    level_end(keys);
     pcm_close(&cap);
     return rc_out;
+}
+
+#define TX_LEVEL_IDLE_MS (3 * 60 * 1000)   /* --tx-level unkeys after this with no key */
+
+int radio_rbnano_tx_level(const config_rbnano_t *cfg)
+{
+    /* The transmit chain as in operation, from the config, with the levels stepped by
+     * keys. CTCSS mode: the CTCSS tone alone. Loud mode: a 1 kHz tone at full scale
+     * into the chain, which the clipper always clips, with the CTCSS tone. */
+    config_rbnano_t c = *cfg;
+    bool tone = c.tx_tone != TX_TONE_NONE;
+    if (!tone && c.tx_limit_off) {
+        LOGE("rb-nano: no CTCSS (tx_tone = none) and no clipper (tx_limit = 0): nothing to set\n");
+        return -1;
+    }
+    int card = mixer_find_card(CARD_NAME);
+    char device[16];
+    snprintf(device, sizeof(device), "hw:%d,0", card);
+    if (card < 0 || setup_codec(card, &c) < 0)
+        return -1;
+    pcm_t play = {.fd = -1};
+    if (pcm_open(&play, device, false, FM_RATE, 2, FM_BLOCK, PLAY_PERIODS,
+                 PREFILL_BLOCKS * FM_BLOCK) < 0) {
+        LOGE("rb-nano: the codec is in use: stop the service first (sudo systemctl stop usrp-rc)\n");
+        return -1;
+    }
+    int ptt = gpio_open(PIN_PTT, true, false, 0, "ptt");
+    if (ptt < 0) {
+        pcm_close(&play);
+        return -1;
+    }
+    fm_tx_config_t tc = {
+        .preemphasis = c.tx_audio == AUDIO_FLAT,
+        .limit = c.tx_limit_off ? 0.0 : pow(10.0, c.tx_limit_db / 20.0),
+        .tone_hz = tone ? c.tx_tone_hz : 0, .tone_level = c.tx_tone_level,
+        .tone_aux = c.tx_tone == TX_TONE_AUX,
+    };
+    fm_tx_t tx;
+    fm_tx_init(&tx, &tc);
+
+    bool keys = level_begin();
+    bool loud = !tone;
+    printf("rb-nano transmit level. TRANSMITTING: use a dummy load or the service monitor.\n"
+           "c = CTCSS only%s, l = loud 1 kHz%s. + and - step %s, < and > step tx_level_db.\n"
+           "The transmitter stops after 3 minutes with no key. Ctrl-C to stop.\n",
+           tone ? "" : " (no CTCSS: tx_tone = none)",
+           c.tx_limit_off ? " (no clipper: tx_limit = 0, off)" : "",
+           "tx_tone_level (CTCSS only) or tx_limit (loud 1 kHz)");
+    gpio_set(ptt, true);
+
+    int16_t frame[FM_FRAME], out[2 * FM_BLOCK];
+    long n = 0;
+    bool show = true;
+    int rc_out = 0;
+    uint64_t last_key = monotonic_ms();
+    while (!level_stop) {
+        if (show) {
+            char lim[24];
+            if (c.tx_limit_off)
+                snprintf(lim, sizeof(lim), "0 (off)");
+            else
+                snprintf(lim, sizeof(lim), "%.2f", c.tx_limit_db);
+            printf("%-12s tx_level_db = %.1f   tx_tone_level = %.3f   tx_limit = %s\n",
+                   loud ? "loud 1 kHz" : "CTCSS only", c.tx_level_db, c.tx_tone_level, lim);
+            show = false;
+        }
+        if (monotonic_ms() - last_key > TX_LEVEL_IDLE_MS) {
+            printf("No key for 3 minutes: transmitter OFF.\n");
+            break;
+        }
+        struct pollfd pfd[2] = {{.fd = play.fd, .events = POLLOUT},
+                                {.fd = keys ? STDIN_FILENO : -1, .events = POLLIN}};
+        int pr = poll(pfd, 2, STALL_MS);
+        if (pr < 0 && errno == EINTR)
+            continue;
+        if (pr < 0) {
+            rc_out = -1;
+            break;
+        }
+        if (pfd[1].revents & POLLIN) {
+            char k;
+            while (read(STDIN_FILENO, &k, 1) == 1) {
+                last_key = monotonic_ms();
+                double max_db;
+                switch (k) {
+                case 'c': if (tone) loud = false; break;
+                case 'l': if (!c.tx_limit_off) loud = true; break;
+                case '+': case '=': case '-': case '_': {
+                    double d = (k == '+' || k == '=') ? 1.0 : -1.0;
+                    if (!loud) {
+                        c.tx_tone_level = fmin(0.3, fmax(0.03, c.tx_tone_level + d * 0.005));
+                        tx.c.tone_level = c.tx_tone_level;
+                    } else {
+                        c.tx_limit_db += d * 0.25;
+                    }
+                    /* The tone's share moves the highest tx_limit. */
+                    max_db = config_tx_limit_max_db(&c);
+                    c.tx_limit_db = fmax(-30.0, fmin(max_db, c.tx_limit_db));
+                    tx.c.limit = c.tx_limit_off ? 0.0 : pow(10.0, c.tx_limit_db / 20.0);
+                    break;
+                }
+                case '<': case ',': case '>': case '.': {
+                    double v = c.tx_level_db + ((k == '>' || k == '.') ? 1.5 : -1.5);
+                    if (v <= 0.0 && v >= -30.0) {
+                        c.tx_level_db = v;
+                        mixer_setting_t s = {"Line Out Playback Volume",
+                                             LINE_OUT_MAX + lround(v / 1.5)};
+                        mixer_apply(card, &s, 1);
+                    }
+                    break;
+                }
+                default:
+                    continue;
+                }
+                show = true;
+            }
+        }
+        if (!(pfd[0].revents & POLLOUT))
+            continue;
+        const int16_t *in = NULL;
+        if (loud) {
+            for (int i = 0; i < FM_FRAME; i++, n++)
+                frame[i] = (int16_t)lrint(32000.0 * sin(2.0 * M_PI * 1000.0 * (double)n / 8000.0));
+            in = frame;
+        }
+        fm_tx_process(&tx, in, FM_TONE_ON, out);
+        if (pcm_write(&play, out, FM_BLOCK) < 0) {
+            rc_out = -1;
+            break;
+        }
+    }
+    gpio_set(ptt, false);
+    gpio_close(ptt);
+    level_end(keys);
+    pcm_close(&play);
+    printf("Transmitter OFF.\n");
+    return rc_out;
+}
+
+static unsigned rbnano_tx_clipped(radio_t *r)
+{
+    unsigned n = r->tx.clipped;
+    r->tx.clipped = 0;
+    return n;
 }
 
 const radio_ops_t radio_rbnano_ops = {
@@ -597,5 +759,6 @@ const radio_ops_t radio_rbnano_ops = {
     .next_deadline = rbnano_next_deadline,
     .tick          = rbnano_tick,
     .describe      = rbnano_describe,
+    .tx_clipped    = rbnano_tx_clipped,
     .destroy       = rbnano_destroy,
 };

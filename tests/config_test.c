@@ -79,11 +79,21 @@ static const test_case_t CASES[] = {
     {"rb-nano: burst with no tone", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_ste = chicken\n",
         "rb-nano.tx_ste needs a generated tone"},
-    {"rb-nano: limiter and tone above full scale", BASE RBNANO
+    {"rb-nano: tx_limit above the most with a tone on main", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\n"
-        "tx_limit = 0.75\ntx_tone_level = 0.1\n", "above full scale: lower tx_limit"},
-    {"rb-nano: no limiter is allowed", BASE RBNANO
+        "tx_limit = -2.5\ntx_tone_level = 0.1\n", "above -2.92 dBFS"},
+    {"rb-nano: tx_limit at the most with no tone", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -2\n", NULL},
+    {"rb-nano: tx_limit above -2 dBFS", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -1\n", "above -2.00 dBFS"},
+    {"rb-nano: tx_limit 0 is off, allowed", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = 0\n", NULL},
+    {"rb-nano: tx_limit 0.0 is off, also with a tone on main", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\ntx_limit = 0.0\n", NULL},
+    {"rb-nano: tx_limit below -30 dBFS", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -31\n", "out of range"},
+    {"rb-nano: tx_tone_level below the floor", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone_level = 0.02\n", "out of range"},
     {"rb-nano: level out of range", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_level_db = -40\n", "out of range"},
     {"rb-nano: settings ignored with mmdvm", BASE "[rb-nano]\nrx_audio = processed\nrx_carrier = noise\nrx_noise_ref = -30\n", NULL},

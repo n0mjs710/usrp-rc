@@ -40,8 +40,8 @@ void config_defaults(config_t *cfg)
     cfg->rbnano.tx_tone_level    = 0.1;
     cfg->rbnano.tx_ste           = TX_STE_NONE;
     cfg->rbnano.tx_audio         = -1;
-    cfg->rbnano.tx_limit         = 0.5;
-    cfg->rbnano.tx_level_db      = -10.0;
+    cfg->rbnano.tx_level_db      = 0.0;
+    cfg->rbnano.tx_limit         = NAN;   /* not set: the most */
 
     cfg->link.enabled       = true;
     cfg->link.remote_port  = 34001;
@@ -198,10 +198,10 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES),
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
-    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0, 1),
+    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3),
     CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
     CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
-    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, 0, 1),
+    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0),
     DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
 
     STR("mmdvm",  "local_address", mmdvm.local_address),
@@ -2367,17 +2367,24 @@ static void validate_rbnano(config_rbnano_t *c)
         cfg_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         cfg_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
-    if (c->tx_limit > 0 && c->tx_limit < 0.01)
-        cfg_err("rb-nano.tx_limit: %g is too low; 0 turns the limiter off\n", c->tx_limit);
 
-    /* After the splatter filter, a tone clipped hard peaks at 4/pi of the limit. */
-    double peak = c->tx_limit * 4.0 / M_PI + (c->tx_tone == TX_TONE_MAIN ? c->tx_tone_level : 0.0);
-    if (c->tx_limit > 0 && peak > 1.0)
-        cfg_err("rb-nano: tx_limit %.2f x 1.27%s is %.2f, above full scale: lower tx_limit\n",
-                c->tx_limit, c->tx_tone == TX_TONE_MAIN ? " + tx_tone_level" : "", peak);
-    if (c->tx_limit == 0)
-        LOGW("config: rb-nano.tx_limit = 0: no limiter. Use it only when the radio limits its own "
-             "modulator input, or the audio levels are set with care\n");
+    /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
+    double max_db = config_tx_limit_max_db(c);
+    c->tx_limit_off = c->tx_limit == 0.0;
+    c->tx_limit_db = isnan(c->tx_limit) || c->tx_limit_off ? max_db : c->tx_limit;
+    if (!c->tx_limit_off && c->tx_limit_db > max_db + 0.005)
+        cfg_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
+                "clipper its 2 dB%s; 0 = off\n", c->tx_limit_db, max_db,
+                c->tx_tone == TX_TONE_MAIN ? " and the CTCSS tone its share" : "");
+    if (c->tx_limit_off)
+        LOGW("config: rb-nano.tx_limit = 0: no clipper. Loud audio can clip the DAC and "
+             "overdeviate the transmitter\n");
+}
+
+double config_tx_limit_max_db(const config_rbnano_t *c)
+{
+    double share = c->tx_tone == TX_TONE_MAIN ? c->tx_tone_level : 0.0;
+    return -2.0 + 20.0 * log10(1.0 - share);
 }
 
 static void validate(const entries_t *es, const config_t *cfg)

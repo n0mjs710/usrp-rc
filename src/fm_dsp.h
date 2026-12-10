@@ -120,6 +120,7 @@ typedef struct {
     double osc_re, osc_im, rot_re, rot_im;      /* the tone, a rotating phasor */
     fm_tone_mode_t mode;  /* of the last block */
     bool   idle;          /* silence in and out: the chain is skipped until audio or tone */
+    unsigned clipped;     /* samples clipped at the DAC's full scale, counted up; the caller resets */
 } fm_tx_t;
 
 void fm_tx_init(fm_tx_t *t, const fm_tx_config_t *c);

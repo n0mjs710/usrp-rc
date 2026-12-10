@@ -343,7 +343,9 @@ interface board on a NanoPi NEO, with no MMDVM. For the functions and the settin
    usrp-rc --check /etc/usrp-rc/usrp-rc.conf
    ```
 
-6. Start the service:
+6. Set the transmit levels and the repeat level. See
+   [MANUAL.md](MANUAL.md#transmit-level), Transmit level.
+7. Start the service, and start it at boot:
 
    ```bash
    sudo systemctl enable --now usrp-rc

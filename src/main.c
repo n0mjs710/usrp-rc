@@ -183,10 +183,16 @@ static void on_port_ptt(void *arg, bool active, const char *reason)
     a->radio_ops->set_ptt(a->radio, active, now);
     if (active) {
         a->ptt_start_ms = now;
+        if (a->radio_ops->tx_clipped)
+            a->radio_ops->tx_clipped(a->radio);   /* count this transmission only */
         LOGI("ptt: ON   reason=%s\n", reason);
     } else {
         double duration_s = (double)(now - a->ptt_start_ms) / 1000.0;
-        LOGI("ptt: OFF  reason=%s  duration=%.1fs\n", reason, duration_s);
+        unsigned clipped = a->radio_ops->tx_clipped ? a->radio_ops->tx_clipped(a->radio) : 0;
+        if (clipped)
+            LOGW("ptt: OFF  reason=%s  duration=%.1fs  DAC CLIPPED %u\n", reason, duration_s, clipped);
+        else
+            LOGI("ptt: OFF  reason=%s  duration=%.1fs\n", reason, duration_s);
     }
 }
 
@@ -905,7 +911,7 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
-    bool check_only = false, ptt_off = false, rx_level = false;
+    bool check_only = false, ptt_off = false, rx_level = false, tx_level = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
             check_only = true;
@@ -913,11 +919,13 @@ int main(int argc, char *argv[])
             ptt_off = true;
         } else if (strcmp(argv[i], "--rx-level") == 0) {
             rx_level = true;
+        } else if (strcmp(argv[i], "--tx-level") == 0) {
+            tx_level = true;
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
@@ -972,6 +980,15 @@ int main(int argc, char *argv[])
     int defined = a->cfg.nmessages;
     config_prune_messages(&a->cfg);
     a->base = a->cfg;
+
+    /* rb-nano transmit level: the transmit settings of a config that passes. */
+    if (tx_level) {
+        if (a->cfg.radio.interface != RADIO_RBNANO) {
+            LOGE("usrp-rc: --tx-level needs [radio] interface = rb-nano\n");
+            return 1;
+        }
+        return radio_rbnano_tx_level(&a->cfg.rbnano) < 0 ? 1 : 0;
+    }
 
     if (check_only) {
         printf("usrp-rc: %s OK (%d messages defined, %d in use)\n", config_path, defined, a->cfg.nmessages);

@@ -471,7 +471,7 @@ do.
 A setting that `rx_access` does not use gives a warning. It does not stop the start.
 
 Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
-noise or the tone.
+noise or the CTCSS tone.
 
 | `rx_audio` | COS source | CTCSS source | Result |
 | --- | --- | --- | --- |
@@ -488,14 +488,14 @@ The active receiver is the carrier for all timers and events. See
 
 With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
 
-- `or` gives a tone user more range. The CTCSS decoder detects a tone at a lower signal
+- `or` gives a CTCSS user more range. The CTCSS decoder detects a CTCSS tone at a lower signal
   level than the noise squelch opens.
 - When a user radio without a reverse burst unkeys, the decode ends approximately 240 ms
-  after the carrier: the loss of the tone, then the tail (`rx_tone_tail_ms`). Noise
+  after the carrier: the loss of the CTCSS tone, then the tail (`rx_tone_tail_ms`). Noise
   passes in this time. A reverse burst from the user radio ends the decode with no tail.
-  All tone-only receivers have this limit.
+  All receivers with CTCSS access and no COS have this limit.
 - With `or` and `rx_carrier = noise`, the noise squelch does not mute the audio while the
-  tone is present.
+  CTCSS tone is present.
 
 #### Receive processing
 
@@ -565,29 +565,29 @@ The decoder does two tests on the audio below 300 Hz:
 
 | Test | Function |
 | --- | --- |
-| Level | The tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the tone, and near 0.02 with no tone. The tone is detected at 0.3, with the frequency in the gate for 60 ms, and lost below 0.15. These levels are fixed. |
+| Level | The CTCSS tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the CTCSS tone, and near 0.02 with no CTCSS tone. The CTCSS tone is detected at 0.3, with the frequency in the gate for 60 ms, and lost below 0.15. These levels are fixed. |
 | Frequency | The frequency of that tone. It must be nearer to `rx_tone_hz` than to the adjacent tones in the table: in 80 % of half the distance, on each side. |
 
-The frequency test rejects an adjacent tone. A frequency is measured much faster than
-two adjacent tones can be separated by a filter.
+The frequency test rejects an adjacent CTCSS tone. A frequency is measured much faster
+than two adjacent CTCSS tones can be separated by a filter.
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
-| `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the tone is lost. If the tone comes back in this time, the decode continues. 0 = no tail. |
+| `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
 
 The tail does for the CTCSS decode what the squelch tail does for a weak signal. Through a
 short fade the audio fades into noise and back, which a listener follows more easily than
-a cut to silence. It also prevents the time to detect the tone again, which removes more
+a cut to silence. It also prevents the time to detect the CTCSS tone again, which removes more
 audio than the fade. A reverse burst ends the decode at once, with no tail.
 
 | Item | Value |
 | --- | --- |
-| Time to detect, normal level | Approximately 120 ms. Longer with a weak tone or much noise. |
-| Adjacent tones | Rejected, also the closest pair, 150.0 and 151.4 Hz. At a key-up on an adjacent tone, a short false detection is possible but rare: 2 in 80 key-ups on the bench. |
-| Tone frequency error | Accepted up to 0.5 % on all tones. Up to approximately 0.37 % toward the closest tone of the 150.0 and 151.4 Hz pair. |
-| Tone lost | Approximately 100 ms after the tone stops, then `rx_tone_tail_ms` |
-| Fade | Bridged by the tail. On the bench, 200 ms of noise in the tone did not end the decode. |
+| Time to detect, normal level | Approximately 120 ms. Longer with a weak CTCSS tone or much noise. |
+| Adjacent CTCSS tones | Rejected, also the closest pair, 150.0 and 151.4 Hz. At a key-up on an adjacent CTCSS tone, a short false detection is possible but rare: 2 in 80 key-ups on the bench. |
+| CTCSS frequency error | Accepted up to 0.5 % on all CTCSS tones. Up to approximately 0.37 % toward the closest CTCSS tone of the 150.0 and 151.4 Hz pair. |
+| CTCSS lost | Approximately 100 ms after the CTCSS tone stops, then `rx_tone_tail_ms` |
+| Fade | Bridged by the tail. On the bench, 200 ms of noise in the CTCSS tone did not end the decode. |
 | Reverse burst from the user radio | The decode ends in approximately 60 ms, with no tail: the phase step fails the frequency test. Then no detection for 260 ms, because the burst continues at the new phase. |
 
 ### 5.6 Transmitter connection
@@ -597,20 +597,21 @@ the low-pass filter on the board.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
-| `tx_tone` | `none` | `usrp-rc` sends no tone. The radio can have a tone encoder that is always on. |
+| `tx_tone` | `none` | `usrp-rc` sends no CTCSS tone. The radio can have a CTCSS encoder that is always on. |
 | | `main` | `usrp-rc` adds the CTCSS tone to the voice on MAIN. MAIN must go to a modulator input. |
 | | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
 | `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
 | | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [5.7](#57-squelch-tail-elimination). |
 
-A microphone input removes low frequencies, so a tone on MAIN needs `tx_audio = flat`. Squelch tail elimination changes the tone, so
-it needs a tone from `usrp-rc`.
+A microphone input removes low frequencies, so a CTCSS tone on MAIN needs
+`tx_audio = flat`. Squelch tail elimination changes the CTCSS tone, so it needs a CTCSS
+tone from `usrp-rc`.
 
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
 | `none` | `flat`, `processed` | `none` | Valid |
-| `none` | any | `chicken`, `reverse` | **Error**. There is no tone to change. |
+| `none` | any | `chicken`, `reverse` | **Error**. There is no CTCSS tone to change. |
 | `main` | `flat` | any | Valid |
 | `main` | `processed` | any | **Error** |
 | `aux` | `flat`, `processed` | any | Valid |
@@ -622,27 +623,31 @@ it needs a tone from `usrp-rc`.
 | Conversion to 24000 Hz, low-pass filter 3000 Hz | Always |
 | Voice high-pass filter, 300 Hz | When `tx_tone` is `main` or `aux` |
 | Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_audio = flat` |
-| Peak limiter at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
+| Clipper at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
 | CTCSS tone at `tx_tone_level`, added to MAIN | When `tx_tone = main` |
 | CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |
 | Line Out gain, `tx_level_db` (analog) | Always |
 
 The voice high-pass filter keeps voice out of the CTCSS band. The tone is added after
-the limiter, so the limiter does not change the tone level.
+the clipper, so the clipper does not change the CTCSS level.
 
-The limiter clips at `tx_limit`. The low-pass filter after it removes the harmonics of
-the clipping. A tone that is clipped hard becomes a square wave, and the fundamental of a
-square wave is 4/π (1.27) times the clip level. Thus the peak after the filter can be up
-to 1.27 × `tx_limit`. Set `tx_limit` with a deviation meter and loud, high-pitched audio.
+The clipper clips at `tx_limit`, in dBFS. The low-pass filter after it removes the
+harmonics of the clipping, so no squared-off audio goes to the transmitter. The filter
+needs 2 dB of headroom, and a CTCSS tone on MAIN needs its share of full scale. Thus the
+highest `tx_limit` is −2 dBFS, less the share of the CTCSS tone when `tx_tone = main`. This is also
+the default: the clipper then only keeps the audio inside the DAC. `usrp-rc --check`
+shows an error, with the highest value, if `tx_limit` is above it.
 
-`usrp-rc --check` shows an error if the limiter output can clip at full scale:
+A lower `tx_limit` is a deviation limiter: set it with the transmit level procedure.
+See [Transmit level](#transmit-level).
 
-> 1.27 × `tx_limit` + `tx_tone_level` (when `tx_tone = main`) must be 1 or less.
+`tx_limit = 0` turns the clipper off. No clip level can be 0, so 0 means off. Use it
+only when the radio limits its own modulator input, for example the Motorola MTR2000.
+`usrp-rc --check` shows a warning.
 
-`tx_limit = 0` turns the limiter off. A modulator input with no limiter is not good
-practice. Use `tx_limit = 0` only when the radio limits its own modulator input, for
-example the Motorola MTR2000, or the audio levels are set with care. `usrp-rc --check`
-shows a warning.
+Loud, low-pitched audio can pass the clipper with more than 2 dB of overshoot. If the DAC
+clips, the `ptt: OFF` line in the log shows `DAC CLIPPED` and the number of samples. Each
+clipped sample is distortion that goes to the transmitter.
 
 ### 5.7 Squelch tail elimination
 
@@ -652,8 +657,8 @@ carrier stops. Users then do not hear a noise burst at the end of each transmiss
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
 | `none` | The transmitter stops. | 0 ms |
-| `chicken` | The tone stops. The transmitter stays on with no tone, then stops. | 200 ms |
-| `reverse` | The phase of the tone shifts −120°. The transmitter stays on, then stops. | 180 ms |
+| `chicken` | The CTCSS tone stops. The transmitter stays on with no CTCSS tone, then stops. | 200 ms |
+| `reverse` | The phase of the CTCSS tone shifts −120°. The transmitter stays on, then stops. | 180 ms |
 
 The reverse burst follows the Motorola convention. Other manufacturers use 180° for
 150 ms.
@@ -663,7 +668,7 @@ The controller releases the transmitter at the end of the hang. See
 During the burst, the transmitter sends no audio. The burst time is not included in
 `ptt: OFF ... duration` in the log.
 
-A key-up during the burst stops the burst. The tone returns to normal and the repeater
+A key-up during the burst stops the burst. The CTCSS tone returns to normal and the repeater
 operates as for a key-up during the hang.
 
 ### 5.8 Levels and timing
@@ -702,7 +707,7 @@ Procedure:
    | `processed` | Best: a 1 kHz tone at the maximum deviation of the system. Good: receiver noise, no signal. | A peak of −3 dBFS |
 
    > **Note:** With `flat` audio, do not use a 1 kHz tone. The receiver noise is louder
-   > than the tone, so a level set with the tone makes the noise clip.
+   > than the 1 kHz tone, so a level set with the 1 kHz tone makes the noise clip.
 
    If the receiver cannot supply this level, a lower level should also operate well. The
    codec has much more dynamic range than an FM channel. Down to a peak of approximately
@@ -729,17 +734,76 @@ Procedure:
 
 #### Transmit level
 
-> **Note:** The transmit level procedures are written after the bench tests.
+Set the transmit levels in this order. The CTCSS tone is first: the other levels go on
+top of it.
 
-The digital audio keeps its full resolution. `tx_level_db` sets the analog gain of the
-codec Line Out, in steps of 1.5 dB. The range stops at −30 dB, so that the audio stays
-well above the output noise of the codec.
+| Step | Sets | Signal |
+| --- | --- | --- |
+| 1. CTCSS | `tx_tone_level`, and `tx_level_db` if necessary | `--tx-level`, CTCSS only |
+| 2. Maximum deviation | `tx_limit`. Optional. | `--tx-level`, loud 1 kHz |
+| 3. Repeat level | `rx_gain` | A test tone into the receiver |
+| 4. Controller audio | `[audio]` levels | IDs and courtesy tones |
+
+`usrp-rc --tx-level` keys the transmitter and sends the tone alone, or a loud 1 kHz tone
+through the transmit processing. It uses the settings of the configuration file. Keys
+change the levels, and each change shows a line with the values:
+
+```text
+CTCSS only   tx_level_db = 0.0   tx_tone_level = 0.070   tx_limit = -2.63
+```
+
+| Key | Function |
+| --- | --- |
+| `c` | CTCSS only |
+| `l` | Loud 1 kHz, with the CTCSS tone |
+| `+`, `-` | `tx_tone_level` in steps of 0.005 (CTCSS only), or `tx_limit` in steps of 0.25 dB (loud 1 kHz) |
+| `<`, `>` | `tx_level_db` in steps of 1.5 dB |
+
+The transmitter stops after 3 minutes with no key, and at Ctrl-C.
+
+> **CAUTION:** `--tx-level` transmits with no ID. Use a dummy load, or a service monitor
+> with an attenuator.
+
+Procedure:
+
+1. Stop the service. The repeater is off the air until step 5.
+
+   ```bash
+   sudo systemctl stop usrp-rc
+   sudo usrp-rc --tx-level /etc/usrp-rc/usrp-rc.conf
+   ```
+
+2. CTCSS, with `tx_level_db = 0`: push `+` or `-` until the CTCSS deviation is
+   500 to 750 Hz. If the deviation is too high with `tx_tone_level` at its minimum,
+   0.03, push `<` to decrease `tx_level_db`, then adjust the CTCSS level again.
+3. Maximum deviation: push `l`. The 1 kHz tone is loud enough to always clip. Push `-`
+   until the deviation is the maximum of the system, for example 5 kHz, CTCSS included.
+   If the transmitter does not reach the maximum, keep `tx_limit` at its highest value.
+   To use the clipper only to keep the audio inside the DAC, skip this step.
+4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
+   the values in the last line. If `tx_limit` is at its highest value, leave it out: it
+   then follows `tx_tone_level`. Then do `usrp-rc --check`.
+5. Repeat level. Set `[dtmf] enabled = false`, because the DTMF mute stops a DTMF test
+   tone. Start the service. Put a 1 kHz tone at 3 kHz deviation (wideband) into the
+   receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz. Subtract the
+   CTCSS deviation at the input and at the output.
+
+   Without a signal generator: measure the deviation of a portable radio with DTMF `3`
+   held, less its CTCSS deviation. Then transmit DTMF `3` through the repeater, and
+   adjust `rx_gain` until the repeater deviation, less its CTCSS deviation, is the same.
+6. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
+   `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
+   if necessary.
+
+If the transmitter cannot reach its maximum deviation with `tx_level_db = 0` and
+`tx_limit` at its highest value, the transmitter needs more audio than the codec
+supplies: use an external amplifier.
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `tx_level_db` | −10 | Line Out gain, −30 to 0 dB. Both outputs. |
-| `tx_limit` | 0.5 | Clip level of the limiter, fraction of full scale. 0 = off. |
-| `tx_tone_level` | 0.1 | Level of the CTCSS tone, fraction of full scale |
+| `tx_level_db` | 0 | Analog attenuator after the DAC, −30 to 0 dB in steps of 1.5 dB. Both outputs. |
+| `tx_tone_level` | 0.1 | Level of the CTCSS tone, 0.03 to 0.3 of full scale |
+| `tx_limit` | The highest value | Clip level of the clipper, dBFS. 0 = off. |
 
 #### Timing
 
@@ -2123,11 +2187,11 @@ board sets the pins and the codec device: they have no settings.
 | `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-levels-and-timing). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
-| `tx_tone_level` | `0.1` | 0-1 | |
+| `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#transmit-level). |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [5.7](#57-squelch-tail-elimination) |
 | `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
-| `tx_limit` | `0.5` | 0, or 0.01-1 | 0 = no limiter, with a warning |
-| `tx_level_db` | `-10` | -30 to 0 | Line Out gain, dB |
+| `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
+| `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, dB |
 
 `rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
 default gives audio that operates but is incorrect.
@@ -2459,6 +2523,7 @@ find the cause of a problem.
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
 | `gpio: ... Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |
 | `gpio: ctcss GPIO 'PG6' ...` at start | The `uart1` overlay uses `PG6`. | Remove `uart1` from `overlays=`. See [README.md](README.md#rb-nano-setup). |
+| `ptt: OFF ... DAC CLIPPED` | The transmit audio was louder than the DAC full scale. Each clipped sample is distortion. | Decrease `rx_gain` or the `[audio]` levels. Make sure that `tx_limit` is not 0 (off). |
 | `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
 | `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
 | The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the board. |

@@ -135,9 +135,15 @@ typedef struct {
     double tx_tone_level;
     int    tx_ste;             /* tx_ste_t */
     int    tx_audio;           /* audio_path_t */
-    double tx_limit;           /* 0 = no limiter */
+    double tx_limit;           /* as in the file: dBFS, 0 = off, NAN = not set: the most */
+    bool   tx_limit_off;       /* from tx_limit: no clipper */
+    double tx_limit_db;        /* from tx_limit: the clip level, dBFS */
     double tx_level_db;        /* the codec's analog line output */
 } config_rbnano_t;
+
+/* The highest tx_limit, dBFS: the clipper and its filter need 2 dB of headroom, and a
+ * tone on MAIN needs its share of full scale. */
+double config_tx_limit_max_db(const config_rbnano_t *c);
 
 typedef struct {
     bool         enabled;   /* false = standalone local repeater; no link socket at all */

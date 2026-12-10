@@ -177,10 +177,11 @@ timeout_end_voice = voice: TIME OUT END
 #tx_audio         =          # flat (modulator) or processed (mic/line in); flat for tone main
 #tx_tone          = none     # none, main (added to the voice), or aux (own output)
 #tx_tone_hz       =          # with main or aux: an EIA CTCSS tone
-#tx_tone_level    = 0.1
+#tx_tone_level    = 0.1      # 0.03 to 0.3 of full scale: set with usrp-rc --tx-level
 #tx_ste           = none     # none, chicken (no tone 200 ms), reverse (-120 deg, 180 ms)
-#tx_limit         = 0.5      # 0 = no limiter (warning): only if the radio limits its input
-#tx_level_db      = -10      # codec Line Out gain, -30 to 0 dB
+#tx_limit         =          # clip level, dBFS; not set = the highest (-2 dBFS, less a CTCSS tone on main);
+                             # 0 = no clipper (warning): only if the radio limits its input
+#tx_level_db      = 0        # analog attenuator after the DAC, -30 to 0 dB
 
 #[audio]
 # master_gain is a final multiplier on ALL generated controller audio: set it
