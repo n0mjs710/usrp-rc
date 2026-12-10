@@ -174,6 +174,19 @@ static void send_link_key(app_t *a, bool keyup)
     send(a->link_sock, buf, n, 0);
 }
 
+/* BENCH (remove before release): where the time of one loop pass goes, by handler. */
+static struct {
+    long dtmf, repeat, link_tx, rx_key, tx_tick, link_rx;
+    int  rx_frames, tx_ticks, link_calls;
+} bench;
+
+static long bench_us(void)   /* BENCH (remove before release) */
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000000L + ts.tv_nsec / 1000;
+}
+
 /* ── port PTT callback ───────────────────────────────────────────────────── */
 
 static void on_port_ptt(void *arg, bool active, const char *reason)
@@ -204,6 +217,7 @@ static void radio_tx_tick(void *arg, uint64_t now)
     if (port_mmdvm_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
+    long b0 = bench_us();   /* BENCH (remove before release) */
     int16_t frame[160];
     if (port_link_gate_open(a->port))
         jitter_buffer_pull(a->jb, frame);
@@ -211,6 +225,8 @@ static void radio_tx_tick(void *arg, uint64_t now)
         port_ctrl_pull(a->port, frame, now);
     port_mix_apply(a->port, frame, now);
     send_radio_voice(a, frame);
+    bench.tx_tick += bench_us() - b0;   /* BENCH (remove before release) */
+    bench.tx_ticks++;
 }
 
 /* ── radio RX handling ─────────────────────────────────────────────────── */
@@ -626,6 +642,8 @@ static void local_unkey_edge(app_t *a, uint64_t now)
 static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
 {
     app_t *a = arg;
+    long b0 = bench_us();   /* BENCH (remove before release) */
+    bench.rx_frames++;
     /* Ahead of the delay line, so with STE on the mute beats the tone out. */
     bool muted = false;
     if (a->cmd) {
@@ -641,6 +659,9 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
             update_link_tx(a);
         }
     }
+
+    long b1 = bench_us();   /* BENCH (remove before release) */
+    bench.dtmf += b1 - b0;
 
     /* Timed out or down, the receiver is still heard for commands, but its audio goes
      * nowhere. */
@@ -677,20 +698,25 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
     memcpy(frame, local, sizeof(frame));
     port_mix_apply(a->port, frame, now);
     send_radio_voice(a, frame);
+    long b2 = bench_us();   /* BENCH (remove before release) */
+    bench.repeat += b2 - b1;
 
     /* Flow 2: radio RX -> link TX. */
     if (a->link_keyed && a->local_to_link)
         send_link_voice(a, link);
+    bench.link_tx += bench_us() - b2;   /* BENCH (remove before release) */
 }
 
 static void radio_rx_key(void *arg, bool keyed, uint64_t now)
 {
     app_t *a = arg;
+    long b0 = bench_us();   /* BENCH (remove before release) */
     a->rx_keyed = keyed;
     if (keyed)
         local_key_edge(a, now);
     else
         local_unkey_edge(a, now);
+    bench.rx_key += bench_us() - b0;   /* BENCH (remove before release) */
 }
 
 /* ── link RX handling ──────────────────────────────────────────────────── */
@@ -1120,8 +1146,12 @@ int main(int argc, char *argv[])
             int fd = events[i].data.fd;
             if (a->radio_ops->handle(a->radio, fd))
                 continue;
-            if (fd == a->link_sock)
+            if (fd == a->link_sock) {
+                long l0 = bench_us();   /* BENCH (remove before release) */
                 handle_link(a);
+                bench.link_rx += bench_us() - l0;
+                bench.link_calls++;
+            }
             else if (a->crx)
                 crx_handle(a->crx, fd);
         }
@@ -1133,8 +1163,12 @@ int main(int argc, char *argv[])
         long ev_us = (b1.tv_sec - b0.tv_sec) * 1000000L + (b1.tv_nsec - b0.tv_nsec) / 1000;
         long tm_us = (b2.tv_sec - b1.tv_sec) * 1000000L + (b2.tv_nsec - b1.tv_nsec) / 1000;
         if (ev_us + tm_us > 10000)
-            LOGW("BENCH loop: SLOW pass %ld us: events %ld, timers %ld\n",
-                 ev_us + tm_us, ev_us, tm_us);
+            LOGW("BENCH loop: SLOW pass %ld us: events %ld (%d fds), timers %ld; rx_frame x%d: "
+                 "dtmf %ld, repeat %ld, link tx %ld; rx_key %ld; tx_tick x%d %ld; link rx x%d %ld\n",
+                 ev_us + tm_us, ev_us, n, tm_us, bench.rx_frames, bench.dtmf, bench.repeat,
+                 bench.link_tx, bench.rx_key, bench.tx_ticks, bench.tx_tick, bench.link_calls,
+                 bench.link_rx);
+        memset(&bench, 0, sizeof(bench));   /* BENCH (remove before release) */
     }
 
     printf("usrp-rc: stopping\n");
