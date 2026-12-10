@@ -35,6 +35,7 @@ void config_defaults(config_t *cfg)
     cfg->rbnano.rx_noise_tail_ms = 250;
     cfg->rbnano.rx_tone_tail_ms  = 200;
     cfg->rbnano.rx_gain          = 1.0;
+    cfg->rbnano.rx_boost_db      = 0.0;
     cfg->rbnano.tx_tone          = TX_TONE_NONE;
     cfg->rbnano.tx_tone_level    = 0.1;
     cfg->rbnano.tx_ste           = TX_STE_NONE;
@@ -193,6 +194,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000),
     INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000),
+    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6),
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES),
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
@@ -2350,6 +2352,8 @@ static void validate_rbnano(config_rbnano_t *c)
 
     if (c->rx_audio == AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
         cfg_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
+    if (c->rx_carrier == RX_CARRIER_NOISE && c->rx_noise_ref == 0)
+        cfg_err("rb-nano.rx_noise_ref is required with rx_carrier = noise: measure it with usrp-rc --rx-level\n");
     if (c->rx_audio == AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
         cfg_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
     if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))

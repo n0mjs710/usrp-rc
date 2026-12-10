@@ -432,7 +432,7 @@ The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
 | --- | --- |
 | Capture source | MIC1 only |
 | `Mic1 Boost` | 0 (0 dB) |
-| `ADC Gain` | 0 dB |
+| `ADC Gain` | `rx_boost_db`, 0 to 6 dB. See [5.8](#58-levels-and-timing). |
 | `DAC` | 0 dB. The DAC output goes to Line Out only. |
 | `Line Out` | On, at `tx_level_db`. See [5.8](#58-levels-and-timing). |
 
@@ -501,12 +501,13 @@ With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
 
 | Step | `flat` | `processed` |
 | --- | --- | --- |
+| Boost, `rx_boost_db` (analog, before the ADC) | Yes | Yes |
 | Noise squelch, from the audio before the filters | When `rx_carrier = noise` | No |
 | CTCSS decode, from the audio before the filters | When `rx_tone = decode` | No |
 | CTCSS high-pass filter, 300 Hz | Yes | No |
 | De-emphasis, 6 dB per octave (750 µs), 0 dB at 300 Hz | Yes | No |
 | Low-pass filter 3000 Hz, and conversion to 8000 Hz | Yes | Yes |
-| `rx_gain` | Yes | Yes |
+| `rx_gain` (digital): the level to the rest of `usrp-rc` | Yes | Yes |
 
 No filter has gain: each one is 0 dB at its highest point. Thus the processing cannot
 clip audio that the codec did not clip. De-emphasis is always on with `flat`
@@ -548,20 +549,15 @@ relative to it. Usually, do not change the advanced settings.
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Measure it, see the procedure. |
+| `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Necessary. |
 | `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
 | `rx_noise_close` | -3 | Advanced. The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
 | `rx_noise_strong` | 3 | Advanced. The strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
 | `rx_noise_tail_ms` | 250 | Advanced. The tail after a weak signal, ms |
 
-Procedure: measure `rx_noise_ref`
-
-1. Set `rx_carrier = noise` and do not set `rx_noise_ref`.
-2. Start `usrp-rc` with no signal on the receiver frequency. The squelch stays closed.
-3. Read the `rb-nano: noise level` lines in the log. One line comes each 5 s.
-4. Set `rx_noise_ref` to that level, for example `rx_noise_ref = -32.5`.
-5. Restart `usrp-rc`. The log line `rb-nano: RX started  quieting=N dB` shows the
-   quieting of each signal.
+Measure `rx_noise_ref` with the receive level procedure, after the level is set. See
+[Receive level](#receive-level). The log line `rb-nano: RX started  quieting=N dB` shows
+the quieting of each signal.
 
 ### 5.5 CTCSS decode
 
@@ -672,19 +668,68 @@ operates as for a key-up during the hang.
 
 ### 5.8 Levels and timing
 
-> **Note:** The level procedures are written after the bench tests.
-
 #### Receive level
 
-The level control on the board sets the receive level. With discriminator audio, the
-noise with no signal is much louder than voice. A small quantity of clipping on full
-noise is acceptable.
+Set the receive level with the level control on the board. `usrp-rc --rx-level` shows
+the level at the codec input.
+
+Procedure:
+
+1. Stop the service. The repeater is off the air until step 7.
+
+   ```bash
+   sudo systemctl stop usrp-rc
+   ```
+
+2. If the receive audio is squelch-gated, open the squelch of the receiver.
+3. Start the measurement:
+
+   ```bash
+   sudo usrp-rc --rx-level
+   ```
+
+   One line comes each second:
+
+   ```text
+   rx_boost_db = 0.0   peak  -1.6 dBFS  clipped 0     rx_noise_ref = -32.5
+   ```
+
+4. Adjust the level control on the board:
+
+   | `rx_audio` | Signal | Level |
+   | --- | --- | --- |
+   | `flat` | Receiver noise, no signal | Increase until `clipped` is more than 0. Then decrease to a peak of −1 to −2 dBFS. |
+   | `processed` | Best: a 1 kHz tone at the maximum deviation of the system. Good: receiver noise, no signal. | A peak of −3 dBFS |
+
+   > **Note:** With `flat` audio, do not use a 1 kHz tone. The receiver noise is louder
+   > than the tone, so a level set with the tone makes the noise clip.
+
+   If the receiver cannot supply this level, a lower level should also operate well. The
+   codec has much more dynamic range than an FM channel. Down to a peak of approximately
+   −15 dBFS, the codec noise should stay well below the noise of a good receiver at full
+   quieting. The noise squelch operates at much lower levels.
+
+5. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
+   increase `rx_boost_db` until the peak is −15 dBFS or more. `-` decreases it. Each step
+   is 1.5 dB, to a maximum of 6 dB.
+6. Set `rx_boost_db` in `[rb-nano]` to the value shown, if it is not 0. If
+   `rx_carrier = noise`, set `rx_noise_ref` to the value shown with no signal.
+7. Stop the measurement with Ctrl-C, and start the service:
+
+   ```bash
+   sudo systemctl start usrp-rc
+   ```
+
+`--rx-level` does not read the configuration file and does not operate PTT.
 
 | Setting | Default | Function |
 | --- | --- | --- |
-| `rx_gain` | 1.0 | Multiplier on the received audio, after the filters |
+| `rx_boost_db` | 0 | Analog boost before the ADC, 0 to 6 dB in steps of 1.5 dB. Only for a receiver that cannot supply the level. It changes the level that `--rx-level` shows. |
+| `rx_gain` | 1.0 | Digital multiplier after the ADC and the receive filters. It sets the level of the received audio that goes to the rest of `usrp-rc`: the repeat path, the link and the DTMF decoder. |
 
 #### Transmit level
+
+> **Note:** The transmit level procedures are written after the bench tests.
 
 The digital audio keeps its full resolution. `tx_level_db` sets the analog gain of the
 codec Line Out, in steps of 1.5 dB. The range stops at −30 dB, so that the audio stays
@@ -2068,13 +2113,14 @@ board sets the pins and the codec device: they have no settings.
 | `rx_carrier` | `cos` | `cos`, `noise` | The COS source. Used when `rx_access` is `cos`, `or` or `and`. |
 | `rx_tone` | None | `input`, `decode` | The CTCSS source. Necessary when `rx_access` is `ctcss`, `or` or `and`. |
 | `rx_tone_hz` | None | EIA CTCSS tones | Necessary when `rx_tone = decode` |
-| `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. See [5.4](#54-noise-squelch). |
+| `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. Necessary when `rx_carrier = noise`. See [Receive level](#receive-level). |
 | `rx_noise_open` | `5` | 0-60 | Quieting that opens the noise squelch, dB |
 | `rx_noise_close` | `-3` | -60 to 0 | Advanced. Close point, dB relative to `rx_noise_open` |
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
-| `rx_gain` | `1.0` | 0-10 | See [5.8](#58-levels-and-timing) |
+| `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#receive-level). |
+| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-levels-and-timing). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0-1 | |
@@ -2408,7 +2454,7 @@ find the cause of a problem.
 | The usage count does not reset | No macro with `stats=reset` executes. | Add a one-shot. See [12.2](#122-reset). |
 | Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
 | No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_on = false`. |
-| `rb-nano: rx_noise_ref is not set` | The noise squelch has no reference. It stays closed. | Measure the reference. See [5.4](#54-noise-squelch). |
+| `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#receive-level). |
 | `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
 | `gpio: ... Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |

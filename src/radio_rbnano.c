@@ -37,8 +37,15 @@
 #include "util.h"
 #include "log.h"
 #include <math.h>
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <termios.h>
+#include <unistd.h>
 
 #define CARD_NAME        "H3 Audio Codec"   /* found by name: a USB card may come first */
 #define PIN_PTT          "PA6"
@@ -52,9 +59,11 @@
 #define CHICKEN_BLOCKS   10   /* 200 ms */
 #define REVERSE_BLOCKS   9    /* 180 ms */
 #define REVERSE_DEG      -120.0
-#define NOISE_LOG_BLOCKS 250  /* 5 s */
+#define LEVEL_BLOCKS     50   /* --rx-level: one line each 1 s */
 #define STALL_MS         1000
 #define LINE_OUT_MAX     31   /* 0 dB; 1.5 dB a step */
+#define ADC_GAIN_0DB     3    /* ADC gain step for 0 dB; 1.5 dB a step, up to 7 (+6 dB) */
+#define ADC_GAIN_MAX     7
 
 struct radio {
     const config_rbnano_t *c;
@@ -114,16 +123,13 @@ static void poll_capture(radio_t *r, bool on)
         r->cap_polled = on;
 }
 
-static bool noise_measuring(const radio_t *r)
-{
-    return r->c->rx_carrier == RX_CARRIER_NOISE && r->c->rx_noise_ref == 0;
-}
-
 /* The codec's analog path. MIC1 is the only input; nothing of the input reaches the
- * output in analog. Gains are at 0 dB, except the line output, the transmit level. */
+ * output in analog. Gains are at 0 dB, except the ADC gain (rx_boost_db, for a weak
+ * receiver) and the line output (the transmit level). */
 static int setup_codec(int card, const config_rbnano_t *c)
 {
     long line_out = LINE_OUT_MAX + lround(c->tx_level_db / 1.5);
+    long adc_gain = ADC_GAIN_0DB + lround(c->rx_boost_db / 1.5);
     const mixer_setting_t S[] = {
         {"Mic1 Capture Switch",            1},
         {"Mic2 Capture Switch",            0},
@@ -131,7 +137,7 @@ static int setup_codec(int card, const config_rbnano_t *c)
         {"Mixer Capture Switch",           0},
         {"Mixer Reversed Capture Switch",  0},
         {"Mic1 Boost Volume",              0},
-        {"ADC Gain Capture Volume",        3},    /* 0 dB */
+        {"ADC Gain Capture Volume",        adc_gain},
         {"Mic1 Playback Switch",           0},
         {"Mic2 Playback Switch",           0},
         {"Line In Playback Switch",        0},
@@ -204,9 +210,6 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         goto fail;
     }
     r->stall_deadline = monotonic_ms() + STALL_MS;
-    if (noise_measuring(r))
-        LOGW("rb-nano: rx_noise_ref is not set: the squelch stays CLOSED and the noise level "
-             "is logged each 5 s; set rx_noise_ref to it with no signal\n");
     *out = r;
     return 0;
 
@@ -274,11 +277,6 @@ static void process_block(radio_t *r, uint64_t now)
 
     bool carrier = c->rx_carrier == RX_CARRIER_COS   ? gpio_get(r->cos_fd) == 1
                  : c->rx_carrier == RX_CARRIER_NOISE ? st.carrier : false;
-    if (noise_measuring(r)) {
-        carrier = false;
-        if (r->blocks % NOISE_LOG_BLOCKS == 0)
-            LOGI("rb-nano: noise level %.1f dBFS\n", -r->rx.quieting_db);
-    }
     bool tone = c->rx_tone == RX_TONE_INPUT ? tone_in
               : c->rx_tone == RX_TONE_DECODE && st.tone;
     /* BENCH (remove before release): each change of the CTCSS decode. */
@@ -435,9 +433,10 @@ static void rbnano_describe(const radio_t *r, char *buf, size_t len)
     static const char *const STE[] = {"none", "chicken", "reverse"};
     const config_rbnano_t *c = r->c;
     snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, tone %s, ste %s, "
-             "limit %.2f, level %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
+             "limit %.2f, level %.1f dB, rx boost %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
              RXC[c->rx_carrier + 1], RXT[c->rx_tone + 1], AUD[c->tx_audio], TXT[c->tx_tone],
-             STE[c->tx_ste], c->tx_limit, c->tx_level_db);
+             STE[c->tx_ste], c->tx_limit, c->tx_level_db,
+             c->rx_boost_db);
 }
 
 static void rbnano_destroy(radio_t *r)
@@ -460,6 +459,134 @@ int radio_rbnano_ptt_off(void)
         return -1;
     gpio_close(fd);
     return 0;
+}
+
+static volatile sig_atomic_t rx_level_stop;
+
+static void rx_level_sigint(int sig)
+{
+    (void)sig;
+    rx_level_stop = 1;
+}
+
+int radio_rbnano_rx_level(void)
+{
+    /* No config: the level is set before the config is done. The codec is set as at
+     * start, with rx_boost_db stepped by the + and - keys; the line output level does
+     * not matter, nothing plays. No GPIO: PTT stays as it is. The noise level is
+     * measured as the squelch measures it, with a reference of 0 dBFS, so it reads
+     * straight as rx_noise_ref. */
+    config_rbnano_t c = {.tx_level_db = -30.0, .rx_boost_db = 0};
+    fm_rx_config_t rc = {.discriminator = true, .noise_squelch = true, .noise_ref_db = 0,
+                         .open_db = 1000, .close_db = 1000, .strong_db = 1000, .gain = 1.0};
+    fm_rx_t rx;
+    pcm_t cap = {.fd = -1};
+    int card = mixer_find_card(CARD_NAME);
+    char device[16];
+    snprintf(device, sizeof(device), "hw:%d,0", card);
+    if (card < 0 || setup_codec(card, &c) < 0)
+        return -1;
+    if (pcm_open(&cap, device, true, FM_RATE, 1, FM_BLOCK, CAP_PERIODS, 0) < 0) {
+        LOGE("rb-nano: the codec is in use: stop the service first (sudo systemctl stop usrp-rc)\n");
+        return -1;
+    }
+    fm_rx_init(&rx, &rc);
+
+    /* Keys without Enter; Ctrl-C still stops, and the terminal is put back. */
+    struct termios saved;
+    bool keys = tcgetattr(STDIN_FILENO, &saved) == 0;
+    if (keys) {
+        struct termios raw = saved;
+        raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
+        raw.c_cc[VMIN] = 0;
+        raw.c_cc[VTIME] = 0;
+        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+    }
+    rx_level_stop = 0;
+    struct sigaction sa = {.sa_handler = rx_level_sigint};
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    printf("rb-nano receive level, one line each second. %sCtrl-C to stop.\n",
+           keys ? "+ and - step rx_boost_db. " : "");
+
+    int16_t buf[FM_BLOCK], frame[FM_FRAME];
+    int fill = 0, blocks = 0, peak = 0;
+    int settle = LEVEL_BLOCKS;   /* the first second is not shown: the codec's start
+                                  * transient and the noise envelope settling */
+    unsigned clipped = 0;
+    double noise_sum = 0;
+    int rc_out = 0;
+    while (!rx_level_stop) {
+        struct pollfd pfd[2] = {{.fd = cap.fd, .events = POLLIN},
+                                {.fd = keys ? STDIN_FILENO : -1, .events = POLLIN}};
+        int pr = poll(pfd, 2, STALL_MS);
+        if (pr < 0 && errno == EINTR)
+            continue;
+        if (pr <= 0) {
+            LOGE("rb-nano: no capture audio\n");
+            rc_out = -1;
+            break;
+        }
+        if (pfd[1].revents & POLLIN) {
+            char k;
+            while (read(STDIN_FILENO, &k, 1) == 1) {
+                long step = lround(c.rx_boost_db / 1.5);
+                if ((k == '+' || k == '=') && ADC_GAIN_0DB + step < ADC_GAIN_MAX)
+                    step++;
+                else if ((k == '-' || k == '_') && step > 0)
+                    step--;
+                else
+                    continue;
+                c.rx_boost_db = step * 1.5;
+                mixer_setting_t s = {"ADC Gain Capture Volume", ADC_GAIN_0DB + step};
+                mixer_apply(card, &s, 1);
+                /* A new second from here, after the change settles. */
+                blocks = peak = 0;
+                clipped = 0;
+                noise_sum = 0;
+                settle = 5;
+            }
+        }
+        if (!(pfd[0].revents & POLLIN))
+            continue;
+        int n = pcm_read(&cap, buf + fill, FM_BLOCK - fill);
+        if (n < 0) {
+            rc_out = -1;
+            break;
+        }
+        fill += n;
+        if (fill < FM_BLOCK)
+            continue;
+        fill = 0;
+        fm_rx_status_t st;
+        fm_rx_process(&rx, buf, frame, &st);
+        if (settle > 0) {
+            settle--;
+            continue;
+        }
+        noise_sum += -rx.quieting_db;
+        for (int i = 0; i < FM_BLOCK; i++) {
+            int a = abs(buf[i]);
+            if (a > peak)
+                peak = a;
+            if (buf[i] == INT16_MAX || buf[i] == INT16_MIN)
+                clipped++;
+        }
+        if (++blocks < LEVEL_BLOCKS)
+            continue;
+        double peak_db = peak > 0 ? 20.0 * log10(peak / 32768.0) : -99.9;
+        printf("rx_boost_db = %.1f   peak %5.1f dBFS  clipped %-4u  rx_noise_ref = %.1f\n",
+               c.rx_boost_db, peak_db, clipped, noise_sum / blocks);
+        blocks = peak = 0;
+        clipped = 0;
+        noise_sum = 0;
+    }
+    if (keys)
+        tcsetattr(STDIN_FILENO, TCSANOW, &saved);
+    pcm_close(&cap);
+    return rc_out;
 }
 
 const radio_ops_t radio_rbnano_ops = {

@@ -122,12 +122,13 @@ typedef struct {
     int    rx_carrier;         /* rx_carrier_t */
     int    rx_tone;            /* rx_tone_t */
     double rx_tone_hz;
-    double rx_noise_ref;       /* dBFS; 0 = not measured yet */
+    double rx_noise_ref;       /* dBFS; 0 = not set */
     double rx_noise_open;      /* dB of quieting */
     double rx_noise_close;     /* dB relative to rx_noise_open, 0 or below */
     double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
     int    rx_noise_tail_ms;
     int    rx_tone_tail_ms;    /* decode: tail after the tone is lost */
+    double rx_boost_db;        /* codec ADC gain, 0 to 6 dB, 1.5 dB a step */
     double rx_gain;
     int    tx_tone;            /* tx_tone_t */
     double tx_tone_hz;

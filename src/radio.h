@@ -42,3 +42,7 @@ extern const radio_ops_t radio_rbnano_ops;
 
 /* The rb-nano PTT line off, for a stop after a crash; -1 on error, logged. */
 int radio_rbnano_ptt_off(void);
+/* --rx-level: prints rx_boost_db, the codec input peak, clipped samples and the noise
+ * level each 1 s until Ctrl-C; + and - step rx_boost_db. Uses no config and no GPIO.
+ * 0 at Ctrl-C, -1 on an error, logged. */
+int radio_rbnano_rx_level(void);

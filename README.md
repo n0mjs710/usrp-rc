@@ -321,7 +321,9 @@ interface board on a NanoPi NEO, with no MMDVM. For the functions and the settin
 
 2. Make sure that the codec is present. `aplay -l` shows `H3 Audio Codec`.
 3. Install the program. See [Installation](#installation).
-4. Set the interface and the radio wiring. Replace the values with those of the radio:
+4. Set the receive level, and with a noise squelch, read `rx_noise_ref`. See
+   [MANUAL.md](MANUAL.md#receive-level), Receive level.
+5. Set the interface and the radio wiring. Replace the values with those of the radio:
 
    ```bash
    sudo tee -a /etc/usrp-rc/usrp-rc.conf <<'CONF'
@@ -330,18 +332,17 @@ interface board on a NanoPi NEO, with no MMDVM. For the functions and the settin
    interface = rb-nano
 
    [rb-nano]
-   rx_audio   = flat
-   rx_carrier = noise
-   tx_audio   = flat
-   tx_tone    = main
-   tx_tone_hz = 100.0
-   tx_ste     = reverse
+   rx_audio     = flat
+   rx_carrier   = noise
+   rx_noise_ref = -32.5
+   tx_audio     = flat
+   tx_tone      = main
+   tx_tone_hz   = 100.0
+   tx_ste       = reverse
    CONF
    usrp-rc --check /etc/usrp-rc/usrp-rc.conf
    ```
 
-5. With `rx_carrier = noise`, measure the noise reference. See
-   [MANUAL.md](MANUAL.md#54-noise-squelch) 5.4.
 6. Start the service:
 
    ```bash

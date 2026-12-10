@@ -905,22 +905,28 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
-    bool check_only = false, ptt_off = false;
+    bool check_only = false, ptt_off = false, rx_level = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
             check_only = true;
         } else if (strcmp(argv[i], "--ptt-off") == 0) {
             ptt_off = true;
+        } else if (strcmp(argv[i], "--rx-level") == 0) {
+            rx_level = true;
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check | --ptt-off] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
         }
     }
+
+    /* rb-nano receive level: before the config, which may not be done yet. */
+    if (rx_level)
+        return radio_rbnano_rx_level() < 0 ? 1 : 0;
 
     /* Too large for the thread stack: config_t's schedule alone is tens of kB. */
     app_t *a = calloc(1, sizeof(*a));
