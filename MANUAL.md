@@ -945,9 +945,8 @@ id   = voice: {call} REPEATER _ {msg:temp}
 
 ### 7.7 Producer variables
 
-A producer is a separate program that writes words for messages, for example a weather
-report. Declare each producer in `[external]`. Then use its fields in `voice:` segments as
-`{producer.field}`:
+Declare each producer ([Appendix C](#appendix-c-producer-interface)) in `[external]`. Then
+use its fields in `voice:` segments as `{producer.field}`:
 
 ```ini
 [external]
@@ -962,30 +961,25 @@ wx_unavailable = voice: WEATHER NOT AVAILABLE
 - `wx_unavailable` is the fallback. It is optional. It plays in place of each variable
   that has no current data. With no fallback, nothing plays for that variable.
 - If a message plays nothing, the transmitter does not key for it.
-- The producer selects the words in each field. Write the messages to agree with them.
-
-For the producer interface, and for how to write messages for a producer, see
-[Appendix C](#appendix-c-producer-interface). For the settings, see
-[13.14](#1314-external).
+- The producer chooses the words in each field, so write the messages around them. See
+  [C.4](#c4-messages-for-a-producer).
 
 ### 7.8 Site voice clips
 
 To add a clip, or to replace a stock clip:
 
-1. Prepare an 8 kHz, mono, 16-bit WAV file. Its maximum length is 3 minutes.
-2. Put the file in `/usr/local/share/usrp-rc/user_8k/`. The file name without `.wav` is
-   the clip name.
+1. Prepare an 8 kHz, mono, 16-bit WAV file, 3 minutes or shorter. See
+   [user_8k/README.md](user_8k/README.md).
+2. Put it in `/usr/local/share/usrp-rc/user_8k/`. The file name without `.wav` is the clip
+   name, not case-sensitive. A site clip replaces a stock clip with the same name.
 3. Restart the service.
 
-A clip in `user_8k/` replaces a stock clip with the same name. Clip names are not
-case-sensitive.
+`usrp-rc` does not equalize clips. It only scales them, by `audio.voice_level` and
+`audio.master_gain`.
 
-`usrp-rc` applies no equalization to clips. It changes only their level, with
-`audio.voice_level` and `audio.master_gain`.
-
-> **Note:** Do not normalize clips to full scale. A clip with peaks near 0 dBFS is
-> louder than repeat audio. MMDVM-Host pre-emphasis also increases high frequencies to the
-> transmitter. Start with peaks near -10 dBFS. Then adjust by ear or with a deviation meter.
+> **Note:** Do not normalize clips to full scale: they will be louder than repeat audio,
+> and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
+> with a deviation meter.
 
 ### 7.9 Limits
 
@@ -1006,12 +1000,11 @@ exists. This includes the built-in replies.
   `{keyups}` needs the clip `THOUSAND`, also at 12 key-ups.
 - A missing clip is an error. `usrp-rc` shows the clip name and does not start.
 - A message longer than 3 minutes is an error.
-- A clip longer than 3 minutes is not loaded. `usrp-rc` records this in the log. This is
-  an error only if a message uses the clip.
-- Messages that no event uses get the same validation. An error in such a message also
-  stops the start.
+- A clip longer than 3 minutes is not loaded, and the log says so. That is an error only
+  if a message uses the clip.
+- Messages that nothing uses are checked too, and an error in one stops the start.
 
-> **Note:** The validation cannot hear the audio. Listen to each new message on the air.
+Validation cannot hear the audio. Listen to each new message on the air.
 
 ### 7.11 Unused messages
 
@@ -1029,74 +1022,34 @@ usrp-rc: 34 messages defined, 9 in use
 ## 8. Events
 
 Each `[events]` setting names the message for one occasion. An empty setting plays
-nothing.
+nothing. No event falls back to another event's message.
 
 ### 8.1 Identification
 
 | Setting | Plays | Lists |
 | --- | --- | --- |
-| `initial_ids` | At the end of the first transmission when no ID timer operates | Yes |
-| `mandatory_ids` | When the ID timer (`timers.id_interval`) expires and no station transmits. In a tail, the ID plays in full. The courtesy tone and the end of the hang wait for it. | Yes |
-| `anxious_id` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires. Thus, the ID does not have to key the transmitter later. | No |
-| `impolite_id` | When the ID timer expires during a transmission. The ID mixes with the conversation. CW plays at `audio.impolite_morse_level`. **Necessary.** | No |
+| `initial_ids` | At the end of the first transmission when no ID timer is running | Yes |
+| `mandatory_ids` | When the ID timer (`timers.id_interval`) expires and no station transmits. The courtesy tone and the end of the hang wait for it. | Yes |
+| `anxious_id` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires | No |
+| `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. CW plays at `audio.impolite_morse_level`. **Required.** | No |
 
-A setting with a list rotates through the list. Each ID is the next name in the list.
-
-A control operator can also send an ID of each type by DTMF. See
-[11.7](#117-control-operator-commands).
+A setting with a list rotates: each ID is the next name in the list. A control operator
+can also send each type of ID by DTMF ([11.7](#117-control-operator-commands)).
 
 #### ID rules
 
-1. A transmission makes an ID necessary.
-2. An ID of any type satisfies this requirement.
-3. When the ID timer expires, the repeater sends an ID only if one is necessary. If no ID
-   is necessary, the timer expires and nothing plays.
-4. If no transmission occurs after an ID, no new ID plays until the next transmission.
+1. A transmission makes an ID necessary. An ID of any type satisfies it.
+2. When the ID timer expires, an ID plays only if one is necessary. A single key-up with
+   an initial ID needs no other ID.
+3. The ID timer starts when an ID starts.
 
-Thus, a single key-up with an initial ID needs no other ID.
+Without an initial ID, the ID that follows activity is, in order of priority: the anxious
+ID if a tail falls in the anxious period, then the mandatory ID, then the impolite ID.
 
-If `initial_ids` is empty, the ID remains necessary after the first transmission. When
-the ID timer expires, the repeater sends one of these IDs, in this sequence of priority:
-
-1. The anxious ID, if a tail occurs in the anxious period
-2. The mandatory ID
-3. The impolite ID
-
-#### ID protection
-
-`impolite_id` is necessary. `usrp-rc` does not start without it.
-
-If `mandatory_ids` is empty when an ID is necessary, `impolite_id` plays in its place. The
-repeater keys the transmitter for this ID if necessary. `--check` shows a warning for an
-empty `mandatory_ids`.
-
-This protects ID integrity against configuration mistakes.
-
-> **CAUTION:** Do not use this protection as the ID configuration. Always set
-> `mandatory_ids`.
-
-`anxious_id` has no protection. If it is empty, the repeater waits for the mandatory ID.
-
-#### US rules
-
-In the US, FCC §97.119 applies to the ID. `--check` shows a warning for each of these
-items. It does not stop the start, because the rules of other countries are different.
-
-| Rule | Warning |
-| --- | --- |
-| An ID at least each 10 minutes (§97.119(a)) | `id_interval` is more than 600 |
-| An automatic CW ID at 20 words per minute or less (§97.119(b)(1)) | `morse_wpm` is more than 20 and an ID uses CW |
-| The ID must be heard | An ID level is 0: `master_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
-
-- Each ID must contain the call sign. Use `{call}`, or a site voice clip that speaks the
-  call sign. `--check` does not examine this.
-- The ID timer starts when an ID starts. Thus, the time from the start of one ID to the
-  start of the next is `id_interval`, plus `keyup_delay_ms` if the ID keys the
-  transmitter.
-- The rule asks for an ID at the end of each communication. Without an initial ID, the
-  ID after a short communication comes when the ID timer expires. This is the usual
-  practice of repeater controllers. For an ID nearer to the end of each communication,
-  set `initial_ids` and `anxious_id`.
+`usrp-rc` does not start without `impolite_id`. If `mandatory_ids` is empty when an ID is
+due, `impolite_id` plays in its place, and keys the transmitter if it has to. `--check`
+warns about an empty `mandatory_ids`. This is a safety net for configuration mistakes,
+not an ID configuration: always set `mandatory_ids`.
 
 #### Key-up during an ID
 
@@ -1105,92 +1058,82 @@ items. It does not stop the start, because the rules of other countries are diff
 | Voice | The ID stops. The impolite ID plays in its place. |
 | CW | The ID continues under the repeated audio. |
 
-This applies to each ID type. In both cases, the ID counts as sent, and the ID timer
-starts again when it ends.
+Either way, the ID counts as sent.
+
+#### US rules
+
+`--check` warns about each of these. It does not stop the start, because other countries
+have other rules.
+
+| FCC §97.119 | Warning |
+| --- | --- |
+| An ID at least every 10 minutes | `id_interval` is more than 600 |
+| A CW ID at 20 WPM or less | `morse_wpm` is more than 20 and an ID uses CW |
+| The ID must be heard | An ID level is 0: `master_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
+
+`--check` cannot tell whether an ID contains the call sign: use `{call}` or a site clip
+that speaks it. When an ID keys the transmitter, `keyup_delay_ms` adds to the time between
+IDs. For an ID closer to the end of each conversation, set `initial_ids` and `anxious_id`.
 
 ### 8.2 Courtesy tones
 
 | Setting | Plays after |
 | --- | --- |
-| `ct_link_off_message` | Local traffic with the link off, or with no link (`[link]` `enabled = false`) |
+| `ct_link_off_message` | Local traffic with the link off, or with no link |
 | `ct_link_on_message` | Local traffic with the link on |
 | `ct_link_message` | Link traffic |
 
-- Each setting is independent. An empty setting plays no tone. It does not use one of
-  the other tones.
-- To play one tone for all traffic, set the same message in all three settings.
-- A courtesy tone can be any message, also a voice message.
-- A different tone for link off shows the link state to listeners.
-- The local time-out timer resets at the end of `ct_delay`, also when no tone is set.
-  See [8.3](#83-time-out).
+A courtesy tone can be any message, voice included. For one tone for all traffic, set the
+same message in all three. An empty setting plays no tone; it does not borrow one of the
+others.
 
 ### 8.3 Time-out
 
-Local traffic and link traffic have separate time-out timers. A value of 0 disables a
-timer.
+Local and link traffic have separate time-out timers. 0 disables a timer.
 
 | Timer | Setting | Resets |
 | --- | --- | --- |
-| Local | `timers.timeout` | At the courtesy tone, which is the end of `ct_delay`, also with no tone set. Also when a local station keys up during link traffic, or immediately after it. |
+| Local | `timers.timeout` | At the end of `ct_delay`, with or without a courtesy tone. Also when a local station keys up during or just after link traffic. |
 | Link | `timers.link_timeout` | Each time the link unkeys. Link stations cannot hear the courtesy tone. |
 
-A local station that keys up before the courtesy tone does not reset the local timer.
-Thus, local stations must wait for the courtesy tone. With no courtesy tone, they must
-wait for the end of `ct_delay`.
+A local station that keys up before the end of `ct_delay` does not reset its timer, so
+local stations must wait for the courtesy tone.
 
-When a timer expires, the repeater stops the audio from that source until the source
-unkeys:
+When a timer expires, the repeater stops repeating that source until it unkeys. A timed-out
+local station does not go to the link; the link is still repeated, and the other way round.
+If neither source is repeated, `timeout_message` plays and the transmitter drops. When the
+timed-out source unkeys, `timeout_cancel_message` plays and the repeater is back in
+service.
 
-| Source timed out | Other source |
-| --- | --- |
-| Local | Link traffic is repeated. Local audio does not go to the link. |
-| Link | Local traffic is repeated as usual. |
-
-If neither source is repeated, the repeater plays `timeout_message` and the transmitter
-stops. When the timed-out source unkeys, the repeater plays `timeout_cancel_message` and
-operates again.
-
-During a local time-out, the repeater continues to decode DTMF from the receiver:
-
-- A command must end with `D`. The carrier of a timed-out station does not drop, thus
-  an unkey cannot enter the command. An entry without `D` is discarded at the unkey.
-- Only control operator commands are available. See [11.7](#117-control-operator-commands).
-- The repeater keys the transmitter for the reply. It does not repeat the receiver audio.
+During a local time-out, the repeater still decodes DTMF from the receiver, but accepts
+only control operator commands ([11.7](#117-control-operator-commands)). End the command
+with `D`: the carrier of a timed-out station does not drop, so an unkey cannot enter it.
+The reply keys the transmitter without repeating the receiver.
 
 > **CAUTION:** With `link_timeout = 0`, a link that stays keyed holds the transmitter on
-> with no limit. Use this value only for a link with a continuous stream, for example a
-> remote base. `--check` shows a warning for each timer set to 0.
+> with no limit. Use 0 only for a link with a continuous stream, for example a remote
+> base. `--check` warns about each timer set to 0.
 
 | Setting | Plays |
 | --- | --- |
 | `timeout_warning_message` | Near a time-out, again and again. See [8.3.1](#831-time-out-warning). |
 | `timeout_message` | When a time-out stops the transmission |
-| `timeout_cancel_message` | When the timed-out source unkeys, and the repeater operates again |
+| `timeout_cancel_message` | When the timed-out source unkeys |
 
-The sample configuration sets `timeout_message` to `timeout_voice` ("time out") and
-`timeout_cancel_message` to `timeout_end_voice` ("time out end"), two messages in its
-`[messages]` section.
+The sample configuration sets these to "time out" and "time out end".
 
 #### 8.3.1 Time-out warning
 
-`timers.timeout_warning` seconds before a time-out, `timeout_warning_message` plays on the
-repeater, mixed with the repeated audio. It plays one time after the other, with no gap
-between them. The default is `timeout_beeps` from the tone catalog: a double beep at
-880 Hz, one time each second.
+`timers.timeout_warning` seconds before a time-out, `timeout_warning_message` plays back to
+back, mixed with the repeated audio of the source that is about to time out. The default is
+`timeout_beeps`, a double beep each second. Link stations do not hear it. With both
+sources near a time-out, it plays once, not twice.
 
-| Source near its time-out | The warning plays |
-| --- | --- |
-| Local | While the local station is repeated |
-| Link | While the link is repeated. Link stations do not hear it. |
-| Both | One time, not two times |
-
-- The warning stops at the unkey, at the time-out, and when the timer resets.
-- A key-up before the courtesy tone does not reset the local timer. If less than
-  `timeout_warning` is left, the warning starts again at once.
-- An ID that plays over the repeated audio has priority. The warning continues after it.
-- 0 turns the warning off. A value that is not shorter than `timeout` gives a `--check`
-  warning: the warning then plays from the key-up.
-- The log shows `timeout: WARNING  source=local` or `source=link` when the warning starts.
+- It stops at the unkey, at the time-out, and when the timer resets.
+- An ID mixed with the repeated audio has priority. The warning continues after it.
+- 0 turns the warning off. A value not shorter than `timeout` gets a `--check` warning:
+  the warning would play from the key-up.
+- The log shows `timeout: WARNING  source=local` or `source=link`.
 
 ### 8.4 Command replies
 
@@ -1200,17 +1143,14 @@ between them. The default is `timeout_beeps` from the tone catalog: a double bee
 | `stats_message` | Reply to the usage command | `stats_readback` |
 | `echo_message` | Prompt for the echo test | `echo_reply`: "Echo test ready" |
 | `echo_cancel_message` | Echo test with no key-up before the tail ends | `echo_cancel_reply`: "Echo test cancel" |
-| `link_on_message` | Reply to the link-on command | `link_on_reply` |
-| `link_off_message` | Reply to the link-off command | `link_off_reply` |
+| `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply` |
+| `link_off_message` | Reply to link off, to link status with the link off, and at auto-off | `link_off_reply` |
 | `link_none_message` | Reply to a link command when the repeater has no link | `link_none_reply` |
 | `repeater_up_message` | Reply to repeater up | `repeater_up_reply` |
 | `repeater_down_message` | Reply to repeater down. An ID follows it. | `repeater_down_reply` |
 
-The link-status command replies with `link_on_message` or `link_off_message`.
-
-If a reply setting is empty, the command operates without a reply.
-
-To change the words of a reply, define a message with the built-in name:
+An empty reply setting leaves the command working, with no reply. To change the words of a
+reply, define a message with the default's name:
 
 ```ini
 [messages]
@@ -1219,33 +1159,26 @@ stats_readback = voice: {keyups_local} KEY UP _S _ {minutes_local} MINUTES
 
 ### 8.5 Startup message
 
-`startup_message` plays one time when `usrp-rc` starts.
+`startup_message` plays once when `usrp-rc` starts.
 
 ### 8.6 Tail messages
 
-`tail_messages` is a list of messages. Commas separate the names. Each tail message is the
-next name in the list.
-
-A tail message plays at the end of a hang, immediately before the transmitter stops. A
-tail message never keys the transmitter.
+`tail_messages` is a list that rotates. A tail message plays at the end of a hang, just
+before the transmitter drops, when both conditions are true:
 
 | Setting | Condition |
 | --- | --- |
-| `timers.tail_every` | Minimum number of tails since the last tail message. `1` is each tail. `0` disables tail messages. Default: 0. |
-| `timers.tail_min_interval` | Minimum number of seconds since the last tail message started. `0` is no limit. Default: 0. |
+| `timers.tail_every` | At least this many tails since the last tail message. `1` is every tail. `0` (the default) turns tail messages off. |
+| `timers.tail_min_interval` | At least this many seconds since the last tail message started. `0` (the default) is no limit. |
 
-At the end of each hang, the message plays if both conditions are true. If not, the tail
-ends as usual. Tail messages are off by default: to use them, set `tail_messages` and
-`tail_every`. If `tail_messages` is set and `tail_every` is 0, `--check` shows a warning.
+For example, `tail_every = 1` and `tail_min_interval = 300` play a tail message at the end
+of the first hang after 5 minutes have passed.
 
-- A tail message does not wait in a queue. It plays a maximum of one time in each tail.
-- If a key-up interrupts a tail message, the message counts as played.
-- A message with nothing to say also counts as played, for example a producer variable
-  with no current data and no fallback. The tail ends as usual, and the next tail message is the next name
-  in the list. The log shows `tail: 'name' SILENT, nothing to say`.
-
-Example: set `tail_every = 1` and `tail_min_interval = 300`. A tail message then plays
-at the end of a hang if 5 minutes have passed since the last tail message started.
+- A tail message never keys the transmitter, and never waits for a later tail.
+- A tail message that a key-up interrupts counts as played. So does one with nothing to
+  say, for example a producer variable with no current data and no fallback. The log then
+  shows `tail: 'name' SILENT, nothing to say`.
+- With `tail_messages` set and `tail_every = 0`, `--check` warns.
 
 ---
 
@@ -1253,30 +1186,27 @@ at the end of a hang if 5 minutes have passed since the last tail message starte
 
 ### 9.1 Function
 
-A macro is a named set of changes. It changes the operation of the repeater until a
-later change or a restart. A macro does not change the configuration file.
+A macro is a named set of changes to the operation of the repeater. The changes last
+until a later change or a restart. A macro never changes the configuration file.
 
-A macro executes from the schedule or from a control operator command. There are two
-types of schedule entry:
+A macro runs from the schedule or from a control operator command. The schedule has two
+types of entry:
 
-| Type | Function | Use it for |
-| --- | --- | --- |
-| One-shot | Executes a macro one time | A change with no end, or a change that must not go back to the value from the configuration file |
-| Window | Executes a macro when it opens, and reverts the macro when it closes | A change with a start and an end, or a producer field |
+| Type | Function |
+| --- | --- |
+| One-shot | Executes a macro once |
+| Window | Executes a macro when it opens, and reverts it when it closes |
 
-To revert a macro is to load the values of the items that it changed from the
-configuration file.
-
-The last change has priority. `usrp-rc` does not keep a record of earlier changes.
+To revert a macro is to reload, from the configuration file, the items that it changed.
+The last change wins: `usrp-rc` keeps no history of earlier changes.
 
 #### Select the type of entry
 
-- If nothing else changes the same items during the window, use a window. One line does
-  the change and the revert.
-- If other macros change the same items in that time, use two one-shots and two macros.
-  The first macro makes the change. The second macro sets the values that you want after
-  it.
-- For a producer field, use a window.
+- A change with a start and an end, where nothing else changes the same items in between:
+  use a window. One line does the change and the revert.
+- Other macros change the same items in that time: use two one-shots and two macros, one
+  to make the change and one to set the values you want after it.
+- A producer field: use a window.
 
 One net, as a window:
 
@@ -1303,13 +1233,10 @@ net_end   = once tue 20:30 net_off
 
 #### Windows that overlap
 
-Do not let two windows that change the same item overlap. `usrp-rc` permits it, but the
-result can be different from what you expect.
-
-With one-shots, only macros change an item. To find its value, find the last macro that
-changed it. With windows, values also come from the configuration file: each close acts as
-a one-shot that loads them. The close does not go back to the value before the window
-opened, and it does not examine other open windows.
+Do not let two windows that change the same item overlap. `usrp-rc` allows it, but the
+result may not be what you expect: a window's close reloads the configuration file value.
+It does not go back to the value before the window opened, and it ignores other open
+windows.
 
 In this example, the configuration file has `timeout = 180`. Window A has `timeout=300`
 and window B has `timeout=600`:
@@ -1341,22 +1268,18 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 | `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
 
-- A change to a value that already applies does nothing. The announcement and
-  `stats=reset` occur each time that the macro executes.
-- If two settings in one macro change the same item, the last one has priority. The
-  sequence of the other parts has no effect.
-- The announcement plays the usage from before the reset.
-- The sequence of the lines in `[macros]` has no effect.
-- If nothing can execute a macro, `--check` shows a warning.
+- Setting a value that already applies does nothing. The announcement and `stats=reset`
+  happen each time the macro executes.
+- If one macro changes the same item twice, the last one wins. Otherwise order does not
+  matter, within a macro or between the lines of `[macros]`.
+- If nothing can execute a macro, `--check` warns.
 
 #### Link on and off
 
-- `72`, `73` and auto-off operate as usual at all times. The last change has priority.
-- A revert puts the link in the state of `link.start_on`. If the link is already in that
-  state, nothing happens.
-- The auto-off timer starts again when a macro executes with `link=on`, also if the link is
-  already on, and when a revert turns the link on. See [10.1](#101-link-state).
-- If `link.enabled = false`, `link=` does nothing. `--check` shows a warning.
+- `72`, `73` and auto-off work as usual at all times. The last change wins.
+- A revert puts the link back to `link.start_on`.
+- `link=on` restarts the auto-off timer ([10.1](#101-link-state)).
+- If `link.enabled = false`, `link=` does nothing, and `--check` warns.
 - The log shows `link: turned OFF by macro 'net'`.
 
 ### 9.3 Settings
@@ -1370,20 +1293,17 @@ A macro can change each setting in these sections:
 
 The other settings take effect only at startup. `--check` rejects them in a macro.
 
-- Write a setting by its name, for example `hang=1`. The name `section.name` is also
-  correct, for example `timers.hang=1`.
+- Write a setting by its name, for example `hang=1`, or as `timers.hang=1`.
 - Each value has the same range as in its own section.
 - An empty value disables an event or a code: `tail_messages=`.
 - Lists use commas with no spaces: `mandatory_ids=id1,id2`.
-- `--check` examines each macro together with the settings in the file. It applies the
-  same rules as to the file. For example, a macro cannot set `time_code` to a code
-  that another command uses. A macro that sets `timeout=0` causes a warning.
-- `--check` also examines the length of each message with each macro that changes
-  `[audio]` settings. A message must be 3 minutes or shorter with each macro.
-- `--check` does not examine two macros together.
+- `--check` checks each macro against the rest of the file, by the same rules. For
+  example, a macro cannot give `time_code` a code that another command uses, and
+  `timeout=0` gets a warning. It also checks that each message stays within 3 minutes
+  with each macro's `[audio]` changes. It does not check two macros together.
 
-A new value has effect the next time that it is used. A timer that runs when the macro
-executes or reverts keeps its value. The new value applies when the timer starts again.
+A new value takes effect the next time it is used. A timer that is running keeps its old
+value until it starts again.
 
 ### 9.4 List operators
 
@@ -1395,8 +1315,8 @@ These operators apply to `initial_ids`, `mandatory_ids` and `tail_messages`:
 | `tail_messages+=a` | Adds the name to the list, if the list does not contain it |
 | `tail_messages-=a` | Removes the name from the list, if the list contains it |
 
-`+=` and `-=` change only the names that they give, when they execute and when they
-revert. Use them for windows that overlap. Then the windows do not cancel each other:
+`+=` and `-=` touch only the names they give, on execute and on revert, so windows that
+overlap do not cancel each other:
 
 ```ini
 [messages]
@@ -1431,7 +1351,7 @@ A name that a revert adds goes to the end of the list.
 
 - `-=` does not remove the last mandatory ID. One ID stays in the list. `--check` shows a
   warning. If a revert removes the last ID, the list in the configuration file applies.
-- `mandatory_ids=` with an empty value leaves only the [ID protection](#id-protection).
+- `mandatory_ids=` with an empty value leaves only the impolite ID in its place ([8.1](#81-identification)).
   `--check` shows a warning.
 - A macro can change `impolite_id`. A macro cannot set `impolite_id` to empty.
 
@@ -1463,14 +1383,13 @@ stats_zero = id=08 stats=reset
 
 A window and a command can use the same macro:
 
-- If a control operator executes the macro before the window opens, the macro executes
-  again when the window opens.
-- If a control operator enters `0` to end a net early, the values load from the
-  configuration file. When the window closes, they load again, and nothing changes unless
-  another change occurred after the `0`.
+- Executed by command before the window opens, the macro executes again when it opens.
+- Reverted by command (`0`) to end a net early, the values reload from the configuration
+  file. The window's close reloads them again, which changes nothing unless something
+  else changed them in between.
 
-An entry that does not agree with the macro is rejected: `1` or `0` for a macro with
-nothing to revert, or no `1` or `0` for a macro that can revert. See [11.6](#116-log).
+A `1` or `0` on a macro with nothing to revert, or none on a macro that can revert, is
+rejected ([11.6](#116-log)).
 
 The log shows `macro: 'wx_net' EXECUTED by command`.
 
@@ -1526,9 +1445,9 @@ An entry has a macro, an `announce=`, or both. It has no more than one macro.
 
 To play the same message for a command and for the schedule, put `announce=` on both lines.
 
-If the repeater is idle, the transmitter keys for the message. An ID is then necessary,
-as after any transmission. No courtesy tone and no hang follow. If a station
-transmits, the message plays after the station unkeys, before the courtesy tone.
+On an idle repeater, the transmitter keys for the message, with no courtesy tone or hang
+after it, and an ID becomes due as after any transmission. If a station is transmitting,
+the message plays after the unkey, before the courtesy tone.
 
 ### 9.9 Producer windows
 
@@ -1561,8 +1480,7 @@ nws   = daily 07:00-22:00 {nws.alert} alert_tail announce=wx_alert
 - Windows open and close, and one-shots are due, at the start of each minute.
 - In the same minute, windows close first. Then the other entries execute in the sequence
   of the lines in `[schedule]`.
-- The schedule uses the system clock and time zone. Keep the clock and time zone of the
-  computer correct.
+- The schedule uses the system clock and time zone. Keep them correct.
 - If `usrp-rc` does not operate at the time of a one-shot, the one-shot does not execute
   until its next time.
 - When the clock goes forward for daylight saving time, a one-shot in the skipped hour does
@@ -1619,31 +1537,22 @@ This is the window in [9.1](#91-function). For a one-shot, the first line is
 | `enabled = false` | The repeater has no link. `70`, `72` and `73` reply with `link_none_message`: "No link service". |
 | `start_on = false` | The link is off at start. `72` turns it on. |
 
-A macro can also turn the link on or off. See [Link on and off](#link-on-and-off).
-
-- When the link is off, `usrp-rc` sends nothing to the link. It ignores all audio from
-  the link.
-- `usrp-rc` does not keep the link state after a restart. At each start, the link state
-  is the value of `start_on`, unless an open window changes it.
-- To hear the link state without a change, use the link-status command, `70`.
-- To show the link state with each courtesy tone, set different messages in
-  `ct_link_on_message` and `ct_link_off_message`. See [8.2](#82-courtesy-tones).
-- Each station can use `72` and `73`. A control operator command to lock out the link
-  commands is planned.
-- At this time, `codec = opus` operates only with other tools from the same author.
-- `usrp-rc` plays link audio in PCM or Opus, with any Opus frame size. `codec` and
-  `opus_frame_ms` set only what it sends.
+- With the link off, `usrp-rc` sends nothing to the link and ignores all audio from it.
+- The link state is not kept across a restart. At start it is `start_on`, unless an open
+  window changes it.
+- `72`, `73`, a macro ([Link on and off](#link-on-and-off)) and auto-off all change the
+  state. Any station can use `72` and `73`.
+- `usrp-rc` receives PCM and Opus at any Opus frame size. `codec` and `opus_frame_ms` set
+  only what it sends. At this time, `codec = opus` works only with other tools from the
+  same author.
 - An Opus transmission is all Opus: 20 ms of encoded silence keys it, and a packet with no
-  audio unkeys it. A PCM-only peer, for example ASL, ignores it.
-- The log line `link: RX ended` shows the codec of each received transmission, for
-  example `codec=opus`.
+  audio unkeys it. A PCM-only peer such as ASL ignores it.
+- The log line `link: RX ended` shows the codec of each received transmission.
 
 #### Opus frame size
 
-The only valid values of `opus_frame_ms` are 20, 40 and 60. Each repeater sets its own,
-and each repeater receives all three.
-
-Measured at `opus_bitrate = 8000`, with the USRP and IP/UDP headers:
+`opus_frame_ms` is 20, 40 or 60. Each repeater sets its own and receives all three.
+Measured at `opus_bitrate = 8000`, headers included:
 
 | Frame | Bandwidth | Packets/s | Added delay | One lost packet |
 | --- | --- | --- | --- | --- |
@@ -1652,18 +1561,14 @@ Measured at `opus_bitrate = 8000`, with the USRP and IP/UDP headers:
 | 60 ms | 14.7 kbps | 16.7 | +40 ms | 60 ms gap |
 | PCM | 152 kbps | 50 | none | 20 ms gap |
 
-- Use 20 ms on most links, for example cable, fiber or cellular with spare capacity. It
-  has the least delay and the shortest gap for a lost packet.
-- Use 60 ms where the number of packets is the limit, for example an RF mesh such as
-  AREDN, or satellite. It sends one third of the packets of PCM or 20 ms.
-- 40 ms is between the two.
-- The Opus codec itself does not get more efficient with longer frames. A longer frame
-  only sends fewer headers.
+Use 20 ms on most links. Use 60 ms where the packet rate is the limit, for example an RF
+mesh such as AREDN, or satellite. Longer frames only save headers: Opus itself is no more
+efficient.
 
 #### Auto-off
 
-The auto-off timer turns the link off after a time. Use it if the link must not stay
-on all day. The timer is off by default.
+The auto-off timer turns the link off after a time, for a link that must not stay on all
+day. It is off by default.
 
 ```ini
 [link]
@@ -1673,34 +1578,25 @@ auto_off_mode = idle
 
 | `auto_off_mode` | The link turns off |
 | --- | --- |
-| `idle` | `auto_off_min` minutes after the last link traffic, in either direction. The timer starts again with each transmission, so it cannot expire during one. |
-| `absolute` | `auto_off_min` minutes after the link turns on, also during traffic. Use this mode for a link with no carrier detect, for example an HF radio with no COS, where the link is never idle. |
+| `idle` | `auto_off_min` minutes after the last link traffic in either direction. It cannot expire during a transmission. |
+| `absolute` | `auto_off_min` minutes after the link turns on, even during traffic. For a link that is never idle, for example an HF radio with no COS. |
 
-- The timer starts again each time the link turns on: at startup, with `72` or a macro
-  with `link=on`, also when the link is already on, and when a revert turns it on.
-- When the timer expires, the repeater plays `link_off_message`, as for `73`. The log
-  shows `link: turned OFF by auto-off`.
+- The timer restarts each time the link turns on: at startup, by `72`, or by a macro or a
+  revert, even when the link is already on.
+- At expiry, `link_off_message` plays, as for `73`. The log shows
+  `link: turned OFF by auto-off`.
 
 ### 10.2 Traffic priority
 
-Local traffic has priority over link traffic.
+Local traffic has priority over link traffic. While a local station transmits, link audio
+is not repeated. When the local station unkeys, link audio that is still arriving is
+repeated again.
 
-| Condition | Result |
-| --- | --- |
-| A local station transmits during link traffic | The repeater repeats the local station. The link audio stops. |
-| Link traffic arrives during a local transmission | The repeater does not transmit the link audio. |
-| The local station unkeys and link traffic continues | The repeater transmits the link audio again. |
-
-- During a local transmission, `usrp-rc` sends the local audio to the link, also when link
-  traffic arrives at the same time.
+- Local audio goes to the link even while link traffic arrives. The link is full duplex:
+  the system at the other end decides what to do with simultaneous traffic.
 - The repeater stays in one transmission while either source is active. The tail starts
-  when both sources have stopped.
-- The courtesy tone is for the source that was active last.
-- Each source has its own time-out timer. A local station that keys up during link
-  traffic starts with a full timer. See [8.3](#83-time-out).
-- `usrp-rc` operates the link as full duplex. It sends local audio to the link and
-  receives link audio at the same time. The system at the other end of the link is the
-  arbiter of simultaneous traffic. Its behavior is not controlled by `usrp-rc`.
+  when both stop, and the courtesy tone is for the source that was active last.
+- Each source has its own time-out timer ([8.3](#83-time-out)).
 
 ---
 
@@ -1708,10 +1604,9 @@ Local traffic has priority over link traffic.
 
 ### 11.1 Function
 
-`usrp-rc` decodes DTMF from the repeater receiver only. It does not decode tones from the
-link. For command entry, see [section 2](#2-over-the-air-operation). The control terminal
-is a second receiver, on the computer that runs `usrp-rc`. See
-[11.9](#119-control-terminal).
+`usrp-rc` decodes DTMF from the repeater receiver only, never from the link. The control
+terminal ([11.9](#119-control-terminal)) is a second receiver on the computer. For command
+entry, see [section 2](#2-over-the-air-operation).
 
 ```ini
 [dtmf]
@@ -1723,62 +1618,45 @@ stats_code   =
 
 ### 11.2 Codes
 
-- A code can contain `0` to `9`, `*`, `A`, `B` and `C`.
-- The length of a code is 2 to 7 keys. The DTMF pad test prefix and the read prefix can also be
-  1 key, for the `5` and `4` defaults.
-- `#` and `D` are not available in codes. They cancel and execute.
-- An empty code disables its command. In the example above, `stats_code` is empty.
-- The DTMF pad test prefix and the regen code take each key after them, to the unkey. Thus,
-  no other code can start with one of them. With the defaults, no code can start with
-  `5` or `31`. `--check` shows each code that does.
-- The read prefix takes the two digits after it. No other code can start with it.
-- No code can start with the control operator prefix. See
-  [11.7](#117-control-operator-commands).
+- A code has 2 to 7 keys from `0` to `9`, `*`, `A`, `B` and `C`. The pad test prefix and
+  the read prefix can also be 1 key, as the defaults `5` and `4` are.
+- `#` and `D` cannot be in a code: they cancel and execute.
+- An empty code disables its command, as `stats_code` in the example above.
+- No other code can start with the pad test prefix, the regen code, the read prefix or
+  the control operator prefix, because these take the keys after them. `--check` reports
+  each code that does.
 
-> **Note:** DTMF gives no security. A station that monitors the repeater can hear a code
-> and use it. Select the enabled commands with this risk in mind.
+> **Note:** DTMF gives no security. Anyone who monitors the repeater can hear a code and
+> use it. Enable commands with that in mind.
 
 ### 11.3 Command levels
 
-The commands follow the ACC model: user commands, control operator commands and
-programming commands.
-
-| Level | Codes | Section |
-| --- | --- | --- |
-| User | Each code is a setting. Each station can use them. | [2.1](#21-default-user-dtmf-commands) |
-| Control operator | Fixed codes behind a prefix that the operator sets | [11.7](#117-control-operator-commands) |
-| Programming | None. The configuration file replaces DTMF programming. The level stays in the design for possible future use. | |
+The commands follow the ACC model. User commands each have a code setting ([2.1](#21-default-user-dtmf-commands)).
+Control operator commands are fixed codes behind a prefix ([11.7](#117-control-operator-commands)).
+There are no programming commands: the configuration file replaces DTMF programming.
 
 ### 11.4 Muting
 
-At the first valid tone, the repeater mutes the repeated audio and the audio to the link.
-On the repeater, `cover_message` replaces the audio. It plays from the start of the mute,
-one time after the other, and stops where the mute stops. The default is `dtmf_cover`
-from the tone catalog: a beep at 440 Hz, 100 ms on and 900 ms off. An empty
-`cover_message` is silence. The message is prepared at startup: a macro does not change
-its level.
-
-The link gets silence: a cover tone from this repeater must not sound like one from the
-repeater at the other end. At the second tone of one entry, the link unkeys, and the
-rest of the transmission stays local. One entry is the tones that the repeater keeps as
-one command: each pause is at most `interdigit_ms`. A digit that no code starts with is
-discarded at once, so a single false digit does not unkey the link.
+Every valid DTMF tone mutes the repeated audio and the audio to the link, even a tone that
+cannot be part of a command, so no DTMF goes out. The mute ends `mute_hang_ms` after the
+last tone.
 
 | Tones in the transmission | Repeater | Link |
 | --- | --- | --- |
-| One valid tone, no second tone of the same entry | `cover_message`, then the audio again | Silence, then the audio again |
+| One tone | `cover_message`, then the audio again | Silence, then the audio again |
 | Two or more tones of one entry, `#` and `D` included | `cover_message`, then the audio again | Silence, then unkeyed to the end of the transmission |
 
-The log shows `link: DTMF entry, this transmission stays local` when the link unkeys.
-
-The mute stops `mute_hang_ms` after the last tone. A new tone starts the mute again.
-
-Every valid tone starts the mute, also a tone that cannot be part of a command. Thus no
-DTMF goes out on the repeater or the link. Digits that no code starts with are discarded
-at once, but the mute continues to `mute_hang_ms` after the tone.
-
-If `audio.ste_delay_ms` is 0, the start of the first tone goes out before the mute
-starts. To prevent this blip, set `audio.ste_delay_ms` longer than `min_tone_ms`.
+- `cover_message` plays back to back for the length of the mute. The default is
+  `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is rendered at startup, so
+  a macro does not change its level.
+- The link gets silence, not the cover tone, so that it is not mistaken for the cover tone
+  of the repeater at the other end. The log shows
+  `link: DTMF entry, this transmission stays local` when the link unkeys.
+- One entry is the tones the repeater keeps as one command, with no pause longer than
+  `interdigit_ms`. A digit that no code starts with is discarded at once, so a single
+  talk-off digit mutes briefly but does not unkey the link.
+- With `audio.ste_delay_ms = 0`, the start of the first tone goes out before the mute.
+  Set `ste_delay_ms` longer than `min_tone_ms` to hide it.
 
 ### 11.5 Adjustment
 
@@ -1818,14 +1696,14 @@ An `ABANDONED` line also names the timer that expired, if a timer expired. At
 
 ### 11.7 Control operator commands
 
-Control operator commands are not for general use. Each command is the control operator
-prefix, then a fixed 2-digit code, then the parameters, if the command has them. The
-codes are fixed and published in this manual. Only the prefix protects them.
+Control operator commands are not for general use. Each is the control operator prefix,
+a fixed 2-digit code, and parameters if the command has any. The codes are published here,
+so only the prefix protects them.
 
-The prefix is `control_op_prefix`. The default is `123`, the factory prefix of ACC
-controllers. Thus, the commands operate on a new installation without more setup.
+The prefix is `control_op_prefix`. The default, `123`, is the factory prefix of ACC
+controllers, so the commands work on a new installation with no setup.
 
-> **CAUTION:** Each station that reads this manual knows the default prefix. Change
+> **CAUTION:** Anyone who reads this manual knows the default prefix. Change
 > `control_op_prefix` before the repeater goes on the air. An empty prefix disables all
 > control operator commands.
 
@@ -1837,89 +1715,75 @@ controllers. Thus, the commands operate on a new installation without more setup
 | `123` `33` `1` | Send the impolite ID | The ID |
 | `123` `33` `2` | Send the anxious ID | The ID |
 | `123` `33` `3` | Send the mandatory ID | The ID |
-| `123` `19` NN `1` | Execute the macro with `id=NN` | The macro's `announce=`, if set |
+| `123` `19` NN `1` | Execute the macro with `id=NN` | Its `announce=`, if set |
 | `123` `19` NN `0` | Revert the macro with `id=NN` | None |
-| `123` `19` NN | Execute the macro with `id=NN`, if it has nothing to revert | The macro's `announce=`, if set |
+| `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
 
-The codes `00`, `01` and `33` are ACC codes. Where ACC has a code for the same function,
-`usrp-rc` uses that code. ACC has no code to execute a macro in this way. `19` is an ACC
-autopatch code, a function that `usrp-rc` does not have. For macros, see
+`00`, `01` and `33` are the ACC codes for the same functions. `19` is an ACC autopatch
+code, a function `usrp-rc` does not have. For macros, see
 [9.5](#95-execute-and-revert-by-command).
 
-- After the prefix, a code can use the same digits as a user code. No user code can start
-  with the prefix. `--check` shows each user code that does.
-- Control operator commands operate when the repeater is down, and during a local
-  time-out. Down stops the repeated audio, not the controller: the replies and the IDs
-  key the transmitter.
+- After the prefix, a code can reuse the digits of a user code.
+- Control operator commands work when the repeater is down and during a local time-out.
+  Down stops the repeated audio, not the controller: replies and IDs still key the
+  transmitter.
 
 #### Send an ID
 
-The ID plays after the unkey, as a command reply. It is a usual ID:
+The ID plays after the unkey, as a command reply, and does not go to the link. It counts
+as a normal ID: it takes the next name in a list, satisfies the ID requirement and
+restarts the ID timer ([8.1](#81-identification)).
 
-- An ID from a list (`initial_ids`, `mandatory_ids`) is the next ID in the list. The
-  rotation moves to the ID after it.
-- The ID satisfies the ID requirement and starts the ID timer again. See
-  [8.1](#81-identification).
-- The impolite ID plays at `audio.impolite_morse_level`. It plays in the tail, not
-  mixed with a conversation.
+- The impolite ID plays in the tail at `audio.impolite_morse_level`, not mixed with a
+  conversation.
 - If `initial_ids` or `anxious_id` is empty, that command does nothing. If
   `mandatory_ids` is empty, the impolite ID plays in its place.
-- The ID does not go to the link.
 
 #### Repeater down and up
 
 When the repeater is down:
 
-- No audio goes through the repeater: no local repeat, no local audio to the link, and
-  no link audio to the transmitter.
-- The repeater continues to decode DTMF from the receiver, but accepts only control
-  operator commands.
-- No courtesy tones, tail messages, automatic IDs or time-outs occur.
-- The down state stays after a restart. It is kept in `[state] file`. The startup message
-  does not play.
+- Nothing is repeated: no local repeat, no local audio to the link, no link audio to the
+  transmitter.
+- DTMF from the receiver is still decoded, but only control operator commands are
+  accepted.
+- No courtesy tones, tail messages, automatic IDs or time-outs.
+- The down state survives a restart (it is kept in `[state] file`), and the startup
+  message does not play.
 
-The reply "Repeater down" is a transmission. Thus, the repeater sends a mandatory ID
-immediately after it. No other ID is then necessary while the repeater is down.
+The "Repeater down" reply is a transmission, so a mandatory ID follows it right away. No
+other ID is then needed while the repeater stays down.
 
-If a station enters repeater up with `D` and stays keyed, the repeater repeats that
-station immediately. The reply plays in its tail.
+A station that enters repeater up with `D` and stays keyed is repeated at once. The reply
+plays in its tail.
 
 ### 11.8 DTMF regen
 
-`regen_code` is `31` by default. For use, see [2.6](#26-dtmf-regen). To turn the
-command off, set it empty:
+For use, see [2.6](#26-dtmf-regen). To turn the command off, set `regen_code` empty.
 
-```ini
-[dtmf]
-enabled    = true
-regen_code =
-```
-
-> **CAUTION:** Each station that hears the code can send DTMF to the system at the other
-> end of the link. If this risk is not acceptable, set the code empty.
+> **CAUTION:** Anyone who hears the regen code can send DTMF to the system at the other end
+> of the link. If that is not acceptable, set the code empty.
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `regen_tone_ms` | `100` | Length of each tone |
-| `regen_gap_ms` | `100` | Silence between tones. On the link, silence of 2 × this time also follows the last tone, before the unkey. |
-| `regen_lead_ms` | `200` | Silence on the link before the first tone. Some decoders do not detect a tone that starts at the key-up. |
-| `regen_level` | `0.5` | Level of the tones. The two frequencies of each tone have the same level. |
+| `regen_gap_ms` | `100` | Silence between tones. On the link, 2 × this time also follows the last tone, before the unkey. |
+| `regen_lead_ms` | `200` | Silence on the link before the first tone, for decoders that miss a tone right at the key-up |
+| `regen_level` | `0.5` | Tone level. Both frequencies of each tone are at the same level. |
 
-- These settings take effect only at startup. A macro cannot change them.
-- `audio.master_gain` applies to the tones on the repeater transmitter. It does not
-  apply to the tones on the link.
-- The tones on the link do not wait for the tones on the transmitter. They start
-  immediately after the unkey.
-- The log shows `link: KEY -> peer (DTMF)` at the start and `link: DTMF sent` at the
-  end. Link off, repeater down or a stop of `usrp-rc` stops the tones. The log then shows
+- These settings apply only at startup. A macro cannot change them.
+- `audio.master_gain` applies to the tones on the transmitter, not on the link.
+- The tones on the link start right after the unkey. They do not wait for the tones on
+  the transmitter.
+- The log shows `link: KEY -> peer (DTMF)` at the start and `link: DTMF sent` at the end.
+  Link off, repeater down or a stop of `usrp-rc` cuts the tones short, with
   `link: DTMF cut short`.
 
 ### 11.9 Control terminal
 
 The control terminal, `usrp-crx`, is a control receiver on the computer that runs
-`usrp-rc`. An operator who is logged in enters DTMF keys, and the repeater operates as if
-the keys came from a receiver. The terminal also shows the log as it occurs, and the state
-of the repeater. Thus, the operator can follow the repeater without a radio.
+`usrp-rc`. A logged-in operator enters DTMF keys as if from a radio, and sees the log and
+the repeater state live, with no radio needed.
 
 ```text
 14:06:02 crx (cort): '12301': ACCEPTED command = repeater down
@@ -1933,16 +1797,10 @@ crx> 123 00
 
 #### Entries
 
-- Each line is one entry, as one transmission. Enter is the unkey.
-- The keys and the codes are the same as on the air. All commands operate: user
-  commands and control operator commands. The control operator prefix is necessary.
-- `#` cancels and `D` executes, as on the air.
-- Spaces are permitted for clarity, for example `123 33 1`. Lowercase `a` to `d` are
-  the same as `A` to `D`.
-- The terminal has no time limits between keys. The timers for DTMF from a receiver do
-  not apply.
-- The same rules apply as for a receiver. For example, when the repeater is down, only
-  control operator commands operate.
+Each line is one entry, as one transmission: Enter is the unkey. The keys, the codes and
+the rules are the same as on the air (the control operator prefix included), except that
+there are no time limits between keys. Spaces are allowed, for example `123 33 1`, and
+`a` to `d` are the same as `A` to `D`.
 
 | Key | Function |
 | --- | --- |
@@ -1956,10 +1814,9 @@ crx> 123 00
 
 #### Display
 
-- The log area shows the log at the `info` level, with the time. At connection, it
-  shows the last 25 lines first. `debug` lines do not go to the terminal.
-- The lines of an entry at the terminal start with `crx (user):`. Lines from the
-  receiver start with `dtmf:`.
+- The log area shows the `info` level log with the time, starting with the last 25 lines.
+  `debug` lines do not go to the terminal.
+- Entries from the terminal show as `crx (user):`, entries from the receiver as `dtmf:`.
 - The status line shows the callsign, the repeater state (`UP`, `DOWN` or `TIMED OUT`),
   the link state, the transmitter, the active receiver and the ID timer. `DOWN` and
   `TIMED OUT` show in reverse video. The link state does not show if no link is set.
@@ -1980,28 +1837,20 @@ The program sends the entry, shows the log lines that the entry caused, and stop
 | 1 | No command operated: an error, or the command was dropped. |
 | 2 | No connection to `usrp-rc` |
 
-Put `#` and `*` in quotes, for example `usrp-crx '5#'`. The shell gives a special
-meaning to them.
+Quote `#` and `*` for the shell, for example `usrp-crx '5#'`.
 
 #### Access
 
-- Members of the group `usrp-rc` can use the terminal. `make install` creates the group
-  and adds the user `mmdvm`, if it exists. To add a different user:
-
-  ```bash
-  sudo usermod -aG usrp-rc <user>
-  ```
-
-  The change applies at the next login. Without the group, only `root` can use the
-  terminal.
-- The terminal is available only on the computer that runs `usrp-rc`. For remote
-  access, log in with SSH.
-- Two connections are permitted: for example, a session and one entry from a script. A
-  third connection closes the oldest. That terminal shows `taken over`. Push Enter there
-  to connect again. Thus, a session that a bad network connection left open cannot lock
-  out the operator.
-- If `usrp-rc` stops, the terminal connects again every 2 seconds.
-- If the terminal cannot be made, `usrp-rc` operates without it and logs a warning.
+- `root` and members of the group `usrp-rc` can use the terminal. `make install` creates
+  the group and adds the user `mmdvm` if it exists. To add another user, see
+  [README.md](README.md#install-the-program).
+- The terminal runs only on the computer that runs `usrp-rc`. For remote use, log in with
+  SSH.
+- Two connections are allowed, for example a session and a script. A third closes the
+  oldest, which shows `taken over`: push Enter there to reconnect. A session left open by
+  a dropped network connection cannot lock the operator out.
+- If `usrp-rc` stops, the terminal reconnects every 2 seconds.
+- If the terminal socket cannot be created, `usrp-rc` runs without it and logs a warning.
 
 ---
 
@@ -2009,22 +1858,17 @@ meaning to them.
 
 ### 12.1 Function
 
-`usrp-rc` counts key-ups and minutes of traffic. Local traffic and link traffic both
-count, separately and as a total. The count starts at the last reset. Kerchunks and
-time-outs do not count.
+`usrp-rc` counts key-ups and minutes of traffic since the last reset, for local and link
+traffic separately and as a total. Kerchunks and time-outs do not count. When local and
+link traffic overlap, the whole time counts for the source that stops last.
 
-The usage command (`38`) and the `{keyups}` and `{minutes}` variables speak these values.
-See [7.5](#75-variables).
-
-If local and link traffic overlap, all of the time counts for the source that stops last.
-
-`usrp-rc` keeps no history. For usage by hour, day or month, use a producer. See
-[Appendix C](#appendix-c-producer-interface).
+The usage command (`38`) and the `{keyups}` and `{minutes}` variables
+([7.5](#75-variables)) speak these values. `usrp-rc` keeps no history: for usage by hour,
+day or month, use a producer ([Appendix C](#appendix-c-producer-interface)).
 
 ### 12.2 Reset
 
-A macro with `stats=reset` resets the count. Without such a macro, the count is never
-reset.
+Only a macro with `stats=reset` resets the count. Without one, the count never resets.
 
 ```ini
 [macros]
@@ -2034,9 +1878,9 @@ stats_zero = id=08 stats=reset
 daily_reset = once daily 00:00 stats_zero
 ```
 
-- With `id=`, a control operator can also reset the count by command. See
-  [9.5](#95-execute-and-revert-by-command).
-- An `announce=` speaks the values from before the reset.
+- With `id=`, a control operator can also reset by command
+  ([9.5](#95-execute-and-revert-by-command)).
+- An `announce=` on the macro speaks the values from before the reset.
 - The largest value that a message can speak is 99,999.
 - The log shows `stats: RESET by macro 'stats_zero'`.
 
@@ -2136,10 +1980,6 @@ board sets the pins and the codec device: they have no settings.
 `rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
 default gives audio that operates but is incorrect.
 
-> **Note:** `[audio] ste_delay_ms` is a different function. It delays received audio to
-> remove the squelch tail of the repeater receiver. `tx_ste` removes the squelch tail in
-> the receivers of the users.
-
 ### 13.6 `[link]`
 
 | Setting | Default | Range | Function |
@@ -2163,8 +2003,8 @@ default gives audio that operates but is incorrect.
 | `kerchunk` | `0.5` | 0-60 | The repeater ignores a carrier shorter than this time. |
 | `ct_delay` | `0.5` | 0-60 | Time from carrier stop to the courtesy tone |
 | `hang` | `2.5` | 0-600 | Time that the transmitter stays on after the courtesy tone |
-| `timeout` | `180` | 0-3600 | Local time-out timer. It resets at the courtesy tone (the end of `ct_delay`), also with no tone set. 0 is off. |
-| `link_timeout` | `180` | 0-3600 | Link time-out timer. It resets each time the link unkeys. 0 is off. |
+| `timeout` | `180` | 0-3600 | Local time-out timer. 0 is off. See [8.3](#83-time-out). |
+| `link_timeout` | `180` | 0-3600 | Link time-out timer. 0 is off. |
 | `timeout_warning` | `20` | 0-3600 | Time before either time-out when `events.timeout_warning_message` starts. 0 is off. See [8.3.1](#831-time-out-warning). |
 | `id_interval` | `600` | 1-86400 | ID timer, from the start of an ID. A value above 600 (the US limit of 10 minutes) causes a warning. See [8.1](#81-identification). |
 | `id_anxious` | `60` | 0-3600 | Anxious ID period before the ID timer expires. Must be less than `id_interval`. |
@@ -2764,15 +2604,12 @@ Add an ending after a word: `voice: KEY UP _S`.
 ## Appendix C: Producer interface
 
 A producer is a separate program that writes words for messages, for example a weather
-report. This appendix gives the rules for a producer, and how to write messages for one.
-`usrp-rc` reads the files of a producer when a message plays. It does not run the
-producer and does not wait for it.
+report. `usrp-rc` reads its files when a message plays. It does not run the producer or
+wait for it. Anyone can write a producer, in any language, with no change to `usrp-rc`.
 
-Producers are third-party extensions. `usrp-rc` supplies the interface in this appendix.
-The author of each producer is responsible for that producer: its data source, its
-words, its installation and its support. Each word must be a clip in the `usrp-rc`
-vocabulary, or a clip that the producer supplies for `user_8k/` ([7.8](#78-site-voice-clips)). Any person can write a producer, in any
-language, without changes to `usrp-rc`.
+Producers are third-party extensions. Each author is responsible for their producer: its
+data source, its words, its installation and its support. Each word must be a stock clip
+or a clip that the producer supplies for `user_8k/` ([7.8](#78-site-voice-clips)).
 
 ### C.1 Files
 
@@ -2780,8 +2617,8 @@ language, without changes to `usrp-rc`.
   `/run/usrp-rc/ext`. The producer name is its name in `[external]`.
 - The `usrp-rc` user must be able to read the directories and the files.
 - The modification time of the file is the time of the data, not the time of the write.
-- Write a temporary file in the same directory, then rename it. Then `usrp-rc` never reads
-  a part of a file.
+- Write a temporary file in the same directory, then rename it, so `usrp-rc` never reads a
+  half-written file.
 - A file holds a maximum of 1024 bytes and 32 words. A number counts as the words that
   it speaks.
 - A window can open on a field ([9.9](#99-producer-windows)). The schedule
