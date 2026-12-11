@@ -21,7 +21,7 @@ AllStarLink, SvxLink and similar projects are networks, and they do networking w
 usrp-rc is about the local repeater: local control, and only what a fast, great-sounding
 repeater needs.
 
-It is a single-threaded C program with one library dependency (Opus). Each received audio
+It is a C program with one library dependency (Opus), and all audio and control run in one thread. Each received audio
 frame is repeated the moment it arrives, with no buffering of its own beyond an optional
 squelch-tail delay. So it adds very little latency, and it leaves the host free for
 MMDVM-Host and anything else running there. When you want a network, link usrp-rc to one.
@@ -32,17 +32,6 @@ Buffington, N0MJS.
 For operation and the settings reference, see [MANUAL.md](MANUAL.md).
 
 Version: 1.2. To update from 1.1 or an earlier `main`, see [UPGRADE.md](UPGRADE.md).
-
-> [!NOTE]
-> **FM audio quality.** MMDVM firmware and MMDVM-Host from before 13 November 2026 have
-> defects that decrease the audio quality of FM mode: crackles, distortion and an
-> incorrect frequency response (EQ). The fixes are merged upstream. For the full audio
-> quality, both must include them:
->
-> | Program | Fix | First commit with the fix |
-> | --- | --- | --- |
-> | MMDVM firmware | [g4klx/MMDVM#365](https://github.com/g4klx/MMDVM/pull/365) | `1a3b2ec`, 14 November 2026 |
-> | MMDVM-Host | [g4klx/MMDVM-Host#902](https://github.com/g4klx/MMDVM-Host/pull/902) | `10a6c78`, 13 November 2026 |
 
 ## Contents
 
@@ -61,21 +50,20 @@ Version: 1.2. To update from 1.1 or an earlier `main`, see [UPGRADE.md](UPGRADE.
 
 ## Description
 
-`usrp-rc` is one compiled C program. It operates in one thread. It has two ports:
+`usrp-rc` is one compiled C program. Audio and control run in one thread; only the statistics file is written from a second one. It has two ports:
 
 | Port | Protocol | Connects to |
 | --- | --- | --- |
 | radio | MMDVM-Host FM Network protocol, or the codec and GPIO lines of the rb-nano interface board | MMDVM-Host, usually on the same computer, or the radio through the interface board |
-| link | USRP, with PCM or Opus audio | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
-
-> **Note:** At this time, Opus audio operates only with other tools from the same author.
+| link | USRP, with PCM or Opus audio (Opus works only with other tools from the same author, for now) | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
 
 The controller functions are:
 
 - Station identification: initial, mandatory, anxious and impolite IDs
 - Courtesy tones, with different tones for local traffic, link traffic and link off
 - Hang timer, kerchunk filter and time-out timer
-- Squelch tail elimination
+- Squelch tail elimination, on receive and on transmit (rb-nano)
+- rb-nano: noise squelch, CTCSS decode and encode, and audio processing, with no MMDVM
 - CW, voice, tone and DTMF messages, and tail messages
 - Macros that change settings, by command or by a clock and calendar schedule
 - Schedule windows that a producer opens, for example a site alarm that
@@ -115,42 +103,23 @@ Radio interface               usrp-rc                         Network
 | Link receive audio | link RX, through a jitter buffer | radio TX |
 | Controller audio | `usrp-rc` | radio TX |
 
-### Carrier detection
+A key-up on either port opens the repeater, and link traffic gets its own courtesy tone.
+Local traffic has priority over link traffic ([MANUAL.md](MANUAL.md#102-traffic-priority)
+10.2).
 
-| Interface | COS | CTCSS |
-| --- | --- | --- |
-| MMDVM | The start and end markers of each received transmission from MMDVM-Host. MMDVM-Host controls all radio hardware. | MMDVM-Host encodes and decodes |
-| rb-nano | The ~COS input, or the noise squelch of `usrp-rc` | The ~CTCSS input, or the decoder of `usrp-rc`. `usrp-rc` encodes. |
+### Receive squelch tail delay
 
-For rb-nano, see [MANUAL.md](MANUAL.md#53-receiver-connection) 5.3.
-
-### Access
-
-A key-up on either port gives access to the repeater. A link station opens the repeater
-the same as a local station. Link traffic gets its own courtesy tone, `ct_link_message`.
-Thus, listeners can hear the source of the traffic.
-
-Local traffic has priority over link traffic. During a local transmission, the repeater
-does not transmit link audio. For details, see [MANUAL.md](MANUAL.md#102-traffic-priority),
-section 10.2.
-
-### Squelch tail elimination
-
-`audio.ste_delay_ms` delays local receive audio. The delay applies to the repeat path and
-to the link uplink. At the end of a transmission, `usrp-rc` discards the delayed audio.
-Thus, the squelch tail and DTMF blips do not go out.
-
-The delay applies to audio only. Key-up and unkey are not delayed. At the start of a
-transmission, silence fills the gap until the delayed audio arrives.
+`audio.ste_delay_ms` delays local receive audio, to the repeat path and to the link. At
+the end of a transmission, the delayed audio is thrown away, so the squelch tail and DTMF
+blips never go out. Key-up and unkey are not delayed: silence fills the start of the
+transmission until the delayed audio arrives. For transmit squelch tail elimination on
+rb-nano (`tx_ste`), see [MANUAL.md](MANUAL.md#57-transmit-squelch-tail-elimination) 5.7.
 
 ### Leading-edge trim
 
-`audio.lead_trim_ms` mutes the start of local receive audio in each transmission. The
-trim applies to the repeat path and to the link uplink. It removes noise that MMDVM-Host
-can send before the carrier audio is stable.
-
-The muted part goes out as silence. Thus, the trim adds no delay and does not change the
-frame timing.
+`audio.lead_trim_ms` mutes the start of local receive audio in each transmission, to the
+repeat path and to the link, for example noise before the receiver audio is stable. The
+muted audio goes out as silence, so the trim adds no delay.
 
 ## Requirements
 
@@ -158,8 +127,8 @@ frame timing.
 | --- | --- |
 | Computer | MMDVM: the Linux computer that operates MMDVM-Host. rb-nano: a NanoPi NEO with the Repeater-Builder NanoPi NEO interface board, see [rb-nano setup](#rb-nano-setup). |
 | Operating system | Linux with systemd |
-| MMDVM-Host | MMDVM interface only. A version with the FM Network protocol (2026 or later). For the full FM audio quality, commit `10a6c78` or later. |
-| MMDVM firmware | MMDVM interface only. For the full FM audio quality, commit `1a3b2ec` or later. |
+| MMDVM-Host | MMDVM interface only. Commit `10a6c78` (13 November 2026) or later. Earlier versions have FM audio defects: crackles, distortion and incorrect EQ ([g4klx/MMDVM-Host#902](https://github.com/g4klx/MMDVM-Host/pull/902)). |
+| MMDVM firmware | MMDVM interface only. Commit `1a3b2ec` (14 November 2026) or later, for the same reason ([g4klx/MMDVM#365](https://github.com/g4klx/MMDVM/pull/365)). |
 | Packages | `build-essential`, `pkg-config`, `libopus-dev` |
 
 ## Installation
@@ -374,40 +343,10 @@ sudo systemctl start usrp-rc
 
 ## Configuration
 
-The configuration file is `/etc/usrp-rc/usrp-rc.conf`. It contains `key = value` lines
-under `[section]` headers. `#` starts a comment. A setting that is not in the file has its
-default value.
-
-This configuration is complete for a linked repeater:
-
-```ini
-callsign = W1XYZ
-
-[link]
-remote_host = 127.0.0.1
-remote_port = 41001
-
-[events]
-initial_ids          = my_voice
-mandatory_ids        = my_cw,my_voice
-impolite_id          = my_cw
-ct_link_off_message  = yellow_jacket
-ct_link_on_message   = yellow_jacket
-ct_link_message      = bumble_bee
-timeout_message      = timeout_warn
-
-[messages]
-my_voice = voice: THISIS {call} REPEATER
-my_cw    = cw: {call}/R
-```
-
-For the file format, all settings, DTMF commands, messages, events, macros and the schedule, see
-[MANUAL.md](MANUAL.md).
-
-### Apply a change
-
-To apply a change and to read configuration errors, see
-[MANUAL.md](MANUAL.md#33-apply-a-change), section 3.3. `usrp-rc` does not start if the
+The configuration file is `/etc/usrp-rc/usrp-rc.conf`. The installed sample,
+`/etc/usrp-rc/usrp-rc.conf.sample`, lists every setting with its default. For a complete
+basic example, the format, and how to check and apply a change, see
+[MANUAL.md](MANUAL.md#3-configuration-file) section 3. `usrp-rc` does not start if the
 configuration has errors.
 
 ## Operation
@@ -442,14 +381,7 @@ source directory. To stop it, push Ctrl+C.
 | `vocab_8k/` | Stock voice clips. They are in the repository. No other tools are necessary. |
 | `user_8k/` | Site voice clips. A clip in this directory replaces a stock clip with the same name. |
 
-Clip requirements:
-
-- WAV file, 8 kHz, mono, 16-bit
-- 3 minutes maximum
-- The file name without `.wav` is the clip name.
-
-For the preparation of recordings, see [user_8k/README.md](user_8k/README.md). For the use
-of clips in messages, see [MANUAL.md](MANUAL.md).
+To add a site clip, see [MANUAL.md](MANUAL.md#78-site-voice-clips) 7.8.
 
 ### Origin of the stock vocabulary
 
@@ -476,9 +408,7 @@ In a side-by-side comparison with an ACC controller, the two voices cannot be to
 
 This version does not include:
 
-- CM119, ALSA or hidraw radio interfaces
-- A Unix socket interface for monitoring
-- CTCSS encode, or CTCSS decode in software
+- USB sound card (CM119) radio interfaces
 - IAX2
 - More than two ports, or linking of more than one network port
 
