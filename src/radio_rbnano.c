@@ -55,7 +55,6 @@
 #define CAP_PERIODS      8    /* capture buffer, 160 ms: rides out a late loop, adds no delay */
 #define PLAY_PERIODS     4    /* playback buffer, 80 ms */
 #define PREFILL_BLOCKS   2    /* playback queue, 40 ms */
-#define SLOW_US          10000   /* BENCH (remove before release): a block slower than this is logged */
 #define CHICKEN_BLOCKS   10   /* 200 ms */
 #define REVERSE_BLOCKS   9    /* 180 ms */
 #define REVERSE_DEG      -120.0
@@ -78,7 +77,6 @@ struct radio {
     int16_t capbuf[FM_BLOCK];
     int     capfill;
     bool    keyed;
-    bool    tone_logged;      /* BENCH (remove before release): last logged CTCSS decode */
 
     int16_t txframe[FM_FRAME];
     bool    have_tx;          /* a frame was sent for this block */
@@ -97,14 +95,6 @@ struct radio {
     bool     play_failed;     /* a playback write failed: logged, retried each STALL_MS */
     uint64_t play_retry;
 };
-
-/* BENCH (remove before release): microseconds, for the slow block log. */
-static uint64_t bench_us(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
-}
 
 static void set_line(radio_t *r, bool on)
 {
@@ -263,7 +253,6 @@ static void log_xruns(radio_t *r)
 static void process_block(radio_t *r, uint64_t now)
 {
     const config_rbnano_t *c = r->c;
-    uint64_t t0 = bench_us();   /* BENCH (remove before release) */
     /* Back from a stall with the transmitter still wanted. */
     if (r->ptt)
         set_line(r, true);
@@ -280,19 +269,11 @@ static void process_block(radio_t *r, uint64_t now)
                  : c->rx_carrier == RX_CARRIER_NOISE ? st.carrier : false;
     bool tone = c->rx_tone == RX_TONE_INPUT ? tone_in
               : c->rx_tone == RX_TONE_DECODE && st.tone;
-    /* BENCH (remove before release): each change of the CTCSS decode. */
-    if (c->rx_tone == RX_TONE_DECODE && st.tone != r->tone_logged) {
-        r->tone_logged = st.tone;
-        LOGI("rb-nano: CTCSS %s  fraction=%.2f  offset=%+.1f Hz\n",
-             st.tone ? "DECODED" : r->rx.reverse_hold > 0 ? "LOST (reverse burst)" : "LOST",
-             r->rx.tone_frac, r->rx.tone_off_hz);
-    }
     bool active = c->rx_access == RX_ACCESS_COS   ? carrier
                 : c->rx_access == RX_ACCESS_CTCSS ? tone
                 : c->rx_access == RX_ACCESS_OR    ? carrier || tone
                 :                                   carrier && tone;
 
-    uint64_t t1 = bench_us();   /* BENCH (remove before release) */
     r->have_tx = false;
     bool was = r->keyed;
     if (active && !was) {
@@ -313,7 +294,6 @@ static void process_block(radio_t *r, uint64_t now)
 
     if (r->ptt)
         r->ev.tx_tick(r->ev.arg, now);
-    uint64_t t2 = bench_us();   /* BENCH (remove before release) */
 
     /* After a release, the burst in the audio, then nothing. A chicken burst is no tone
      * with the transmitter still on. */
@@ -356,13 +336,6 @@ static void process_block(radio_t *r, uint64_t now)
         }
         r->release_k++;
     }
-
-    /* BENCH (remove before release): which part of a slow block took the time. */
-    uint64_t t3 = bench_us();
-    if (t3 - t0 > SLOW_US)
-        LOGW("BENCH rb-nano: SLOW block %llu us: rx dsp %llu, rx events %llu, tx %llu\n",
-             (unsigned long long)(t3 - t0), (unsigned long long)(t1 - t0),
-             (unsigned long long)(t2 - t1), (unsigned long long)(t3 - t2));
 }
 
 static bool rbnano_handle(radio_t *r, int fd)

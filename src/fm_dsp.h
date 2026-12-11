@@ -86,7 +86,7 @@ typedef struct {
     /* last values: quieting for the log, the tone fraction for the tests */
     double quieting_db;
     double tone_frac;
-    double tone_off_hz;     /* BENCH (remove before release): frequency error, for the log */
+    double tone_off_hz;     /* frequency error, for the bench tools */
 } fm_rx_t;
 
 typedef struct {

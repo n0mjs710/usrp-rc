@@ -1,11 +1,5 @@
 # usrp-rc
 
-> [!WARNING]
-> **Development branch `codec-radio`: NOT ready for use.** This branch adds the rb-nano
-> radio interface (`[radio] interface = rb-nano`, NanoPi NEO). It has not been tested with
-> a radio, and its settings and documentation will change. For a repeater in service,
-> use `main`.
-
 **A repeater controller for analog FM repeaters, entirely in software.**
 
 usrp-rc does what a classic hardware controller does: IDs, courtesy tones, hang time,
