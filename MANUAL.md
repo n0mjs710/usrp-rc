@@ -511,24 +511,9 @@ Advanced users only – recommended to accept the defaults and not change this!
 | --- | --- | --- |
 | `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
 
-The tail does for the CTCSS decode what the squelch tail does for a weak signal. Through a
-short fade the audio fades into noise and back, which a listener follows more easily than
-a cut to silence. It also prevents the time to detect the CTCSS tone again, which removes more
-audio than the fade. A reverse burst ends the decode at once, with no tail.
-
-| Item | Value |
-| --- | --- |
-| Time to detect, normal level | Approximately 120 ms. Longer with a weak CTCSS tone or much noise. |
-| Adjacent CTCSS tones | Rejected, also the closest pair, 150.0 and 151.4 Hz. At a key-up on an adjacent CTCSS tone, a short false detection is possible but rare: 2 in 80 key-ups on the bench. |
-| CTCSS frequency error | Accepted up to 0.5 % on all CTCSS tones. Up to approximately 0.37 % toward the closest CTCSS tone of the 150.0 and 151.4 Hz pair. |
-| CTCSS lost | Approximately 100 ms after the CTCSS tone stops, then `rx_tone_tail_ms` |
-| Fade | Bridged by the tail. On the bench, 200 ms of noise in the CTCSS tone did not end the decode. |
-| Reverse burst from the user radio | The decode ends in approximately 60 ms, with no tail: the phase step fails the frequency test. Then no detection for 260 ms, because the burst continues at the new phase. |
-
 ### 5.6 Transmitter connection
 
-The MAIN output carries the voice. The AUX output carries only the CTCSS tone, through
-the low-pass filter on the interface board.
+The MAIN output carries the voice or voice+CTCSS. The AUX may be configured to carry CTCSS.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
@@ -539,9 +524,7 @@ the low-pass filter on the interface board.
 | | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [5.7](#57-squelch-tail-elimination). |
 
-A microphone input removes low frequencies, so a CTCSS tone on MAIN needs
-`tx_audio = flat`. Squelch tail elimination changes the CTCSS tone, so it needs a CTCSS
-tone from `usrp-rc`.
+CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and usrp-rc must provide pre-emphasis
 
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
@@ -563,31 +546,34 @@ tone from `usrp-rc`.
 | CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |
 | Line Out gain, `tx_level_db` (analog) | Always |
 
-The voice high-pass filter keeps voice out of the CTCSS band. The tone is added after
+The voice high-pass filter keeps voice out of the CTCSS band. CTCSS is added after
 the clipper, so the clipper does not change the CTCSS level.
 
-The clipper clips at `tx_limit`, in dBFS. The low-pass filter after it removes the
-harmonics of the clipping, so no squared-off audio goes to the transmitter. The filter
-needs 2 dB of headroom, and a CTCSS tone on MAIN needs its share of full scale. Thus the
-highest `tx_limit` is −2 dBFS, less the share of the CTCSS tone when `tx_tone = main`. This is also
-the default: the clipper then only keeps the audio inside the DAC. `usrp-rc --check`
-shows an error, with the highest value, if `tx_limit` is above it.
+If you use a modulator input that does not provide an IDC (instantaneous deviation control)
+it is strongly recommended that you enable usrp-rc clipper/filer. The clipper clips at 
+`tx_limit`, in dBFS. The low-pass filter after it removes the harmonics of the clipping, 
+so no squared-off audio goes to the transmitter. The filter needs 2.63 dB of headroom, 
+and a CTCSS tone on MAIN also uses a portion of available deviation. Thus the highest 
+`tx_limit` is −2.63 dBFS, less the share of the CTCSS tone when `tx_tone = main`. 
+At -2.63dBFS, the clipper only protects the transmit path from audio that clips the DAC.
 
 A lower `tx_limit` is a deviation limiter: set it with the transmit level procedure.
 See [Transmit level](#transmit-level).
 
-`tx_limit = 0` turns the clipper off. No clip level can be 0, so 0 means off. Use it
-only when the radio limits its own modulator input, for example the Motorola MTR2000.
-`usrp-rc --check` shows a warning.
+`tx_limit = 0` turns the clipper off. `usrp-rc --check` will show a warning when the clipper
+is disabled. This is safe to ignore if you have ensured that the transmitter will not otherwise
+over deviate.
 
 Loud, low-pitched audio can pass the clipper with more than 2 dB of overshoot. If the DAC
 clips, the `ptt: OFF` line in the log shows `DAC CLIPPED` and the number of samples. Each
-clipped sample is distortion that goes to the transmitter.
+clipped sample is distortion that goes to the transmitter. An occasional `DAC CLIPPED` is of
+no concern. Regular DAC clipping indicates audio chain calibration is needed.
 
-### 5.7 Squelch tail elimination
+### 5.7 Transmit Squelch tail elimination
 
-Squelch tail elimination (STE) closes the squelch of receivers that use CTCSS before the
-carrier stops. Users then do not hear a noise burst at the end of each transmission.
+Transmit Squelch tail elimination (STE) closes the squelch of receivers that use CTCSS before the
+carrier stops. Users then do not hear a noise burst when the repeater's transmitter drops. Receive STE
+is available in by way of the onboard dual-time constant squelch, or the built-in adjustable audio delay.
 
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
@@ -599,12 +585,9 @@ The reverse burst follows the Motorola convention. Other manufacturers use 180°
 150 ms.
 
 The controller releases the transmitter at the end of the hang. See
-[6](#6-transmission-cycle). The burst starts when the last audio has left the codec.
-During the burst, the transmitter sends no audio. The burst time is not included in
-`ptt: OFF ... duration` in the log.
-
-A key-up during the burst stops the burst. The CTCSS tone returns to normal and the repeater
-operates as for a key-up during the hang.
+[6](#6-transmission-cycle). The burst starts when the last audio has left the codec, 
+thus, the STE comes after the end of the configured hang time. During the burst, 
+the transmitter sends no audio.
 
 ### 5.8 Levels and timing
 
