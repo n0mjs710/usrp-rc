@@ -598,7 +598,7 @@ the level at the codec input.
 
 Procedure:
 
-1. Stop the service. The repeater is off the air until step 7.
+1. Stop the service. The repeater is off the air until step 10.
 
    ```bash
    sudo systemctl stop usrp-rc
@@ -611,7 +611,7 @@ Procedure:
    sudo usrp-rc --rx-level
    ```
 
-   One line comes each second:
+   Output updates every second:
 
    ```text
    rx_boost_db = 0.0   peak  -1.6 dBFS  clipped 0     rx_noise_ref = -32.5
@@ -627,33 +627,34 @@ Procedure:
    > **Note:** With `flat` audio, do not use a 1 kHz tone. The receiver noise is louder
    > than the 1 kHz tone, so a level set with the 1 kHz tone makes the noise clip.
 
-   If the receiver cannot supply this level, a lower level should also operate well. The
-   codec has much more dynamic range than an FM channel. Down to a peak of approximately
-   −15 dBFS, the codec noise should stay well below the noise of a good receiver at full
-   quieting. The noise squelch operates at much lower levels.
+   If the receiver cannot supply this level that's fine, a lower level down to about -15dBFS will
+   still work great, and the codec's noise will stay well below the noise of a good receiver at full
+   quieting. If you can reach about -15dBFS, keep reading for another way to get there.
 
-5. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
+6. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
    increase `rx_boost_db` until the peak is −15 dBFS or more. `-` decreases it. Each step
-   is 1.5 dB, to a maximum of 6 dB.
-6. Set `rx_boost_db` in `[rb-nano]` to the value shown, if it is not 0. If
-   `rx_carrier = noise`, set `rx_noise_ref` to the value shown with no signal.
-7. Stop the measurement with Ctrl-C, and start the service:
+   is 1.5 dB, to a maximum of 10 dB.
+   
+8. Make note of the setting for `rx_boost_db` if not 0. If `ex_carrier = noise`, make note of
+   `rx_noise_ref` shown. These numbers will be needed in a moment.
+
+9. Stop the measurement with Ctrl-C,
+   
+10. Edit /etc/usrp-rc/usrp.conf and enter the values you just recorded in the the `[rb-nano]`
+   configuration stanza and save the config. then start the service with:
 
    ```bash
    sudo systemctl start usrp-rc
    ```
 
-`--rx-level` does not read the configuration file and does not operate PTT.
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `rx_boost_db` | 0 | Analog boost before the ADC, 0 to 6 dB in steps of 1.5 dB. Only for a receiver that cannot supply the level. It changes the level that `--rx-level` shows. |
-| `rx_gain` | 1.0 | Digital multiplier after the ADC and the receive filters. It sets the level of the received audio that goes to the rest of `usrp-rc`: the repeat path, the link and the DTMF decoder. |
+`--rx-level` does not read the configuration file and does not operate PTT. It only provides 
+that you must add to the configuration. Repeat audio level from the receiver is adjusted in the
+transmit level section. This is the baseline to optimize received audio level.
 
 #### Transmit level
 
-Set the transmit levels in this order. The CTCSS tone is first: the other levels go on
-top of it.
+Set the transmit levels in this order. The CTCSS tone is first because all other modulation adds
+to the base level of the CTCSS encoder.
 
 | Step | Sets | Signal |
 | --- | --- | --- |
@@ -672,9 +673,9 @@ CTCSS only   tx_level_db = 0.0   tx_tone_level = 0.070   tx_limit = -2.63
 
 | Key | Function |
 | --- | --- |
-| `c` | CTCSS only |
-| `s` | Clean 1 kHz: a sine at the highest voice level, with the CTCSS tone. The two together are full scale. The clipper does not change it. |
-| `l` | Loud 1 kHz: a 1 kHz tone at full scale into the clipper, with the CTCSS tone. Only when the clipper is on. |
+| `c` | switches modulation to CTCSS only, if a tone frequency is configured|
+| `s` | Clean 1 kHz: a sine at the highest voice level the CODEC can safely produce along with the CTCSS tone if applicable (no clipper). |
+| `l` | Loud 1 kHz: a 1 kHz tone at full scale into the clipper, with the CTCSS tone. Only when the clipper is on (waveform will appear slightly distorted). |
 | `+`, `-` | `tx_tone_level` in steps of 0.005 (CTCSS only), or `tx_limit` in steps of 0.25 dB (loud 1 kHz) |
 | `<`, `>` | `tx_level_db` in steps of 1.5 dB |
 
@@ -700,15 +701,15 @@ Procedure:
 2. CTCSS, with `tx_level_db = 0`: push `+` or `-` until the CTCSS deviation is
    500 to 750 Hz. If the deviation is too high with `tx_tone_level` at its minimum,
    0.03, push `<` to decrease `tx_level_db`, then adjust the CTCSS level again.
-3. Maximum deviation, for example 5 kHz, CTCSS included:
+3. Maximum deviation, for example +/-5 kHz, CTCSS included:
 
    | Clipper | Push | Then |
    | --- | --- | --- |
-   | On (`tx_limit` is not 0) | `l` | Push `-` until the deviation is the maximum. If the transmitter does not reach the maximum, keep `tx_limit` at its highest value. To use the clipper only to keep the audio inside the DAC, skip this step. |
-   | Off (`tx_limit = 0`) | `s` | Push `<` until the deviation is the maximum, or for a radio that limits its own input, until it just starts to limit. Then do step 2 again, because `tx_level_db` also changes the CTCSS level. |
+   | On (`tx_limit` is not 0) | `l` | Push `-` until the deviation is the maximum. If the transmitter does not reach the maximum, keep `tx_limit` at its highest value. If using the clipper only to keep the audio inside the DAC's range, skip this step. |
+   | Off (`tx_limit = 0`) | `s` | Push `<` until the deviation is the maximum, or for a radio that limits its own input, until it just starts to limit. Then repeat step 2, because `tx_level_db` is a post-DAC attenuator that also lowers the CTCSS level. |
 4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
    the values in the last line. If `tx_limit` is at its highest value, leave it out: it
-   then follows `tx_tone_level`. Then do `usrp-rc --check`.
+   then follows `tx_tone_level`. Use `usrp-rc –check` to make sure your values are within range.
 5. Repeat level. Set `[dtmf] enabled = false`, because the DTMF mute stops a DTMF test
    tone. Start the service. Put a 1 kHz tone at 3 kHz deviation (wideband) into the
    receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz. Subtract the
