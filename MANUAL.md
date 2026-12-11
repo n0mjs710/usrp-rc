@@ -80,7 +80,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 
 ### 1.4 Units
 
-- Settings in `[timers]` are in seconds.
+- Settings in `[timers]` are in seconds unless otherwise specified.
 - Settings with names that end in `_ms` are in milliseconds.
 - Levels are multipliers. 1.0 is full scale.
 
