@@ -710,17 +710,19 @@ Procedure:
 4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
    the values in the last line. If `tx_limit` is at its highest value, leave it out: it
    then follows `tx_tone_level`. Use `usrp-rc –check` to make sure your values are within range.
-5. Repeat level. Set `[dtmf] enabled = false`, because the DTMF mute stops a DTMF test
-   tone. Start the service. Put a 1 kHz tone at 3 kHz deviation (wideband) into the
-   receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz. Subtract the
-   CTCSS deviation at the input and at the output.
-
+5. Repeat level. Use a signal generator and set a 1 kHz tone at +/-3 kHz deviation (wideband) into the
+   receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz + the deviation level of CTCSS
+   from previous steps. This ensures that the level received is the level that is sent by the transmitter.
    Without a signal generator: measure the deviation of a portable radio with DTMF `3`
-   held, less its CTCSS deviation. Then transmit DTMF `3` through the repeater, and
-   adjust `rx_gain` until the repeater deviation, less its CTCSS deviation, is the same.
-6. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
+   held, less its CTCSS deviation. To do this, Set `[dtmf] enabled = false`, because the DTMF mute
+   stops a DTMF test tone. Start the service (so that it will repeat). Then transmit DTMF `3`
+   through the repeater, and adjust `rx_gain` until the repeater deviation, less its CTCSS deviation,
+   is the same.
+7. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
    `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
-   if necessary.
+   if necessary. Because the audio derived from speech synthesizer clips and tones will sound louder
+   to the ear than the level on an oscilloscope shows, these are best tuned by ear, but monitored
+   to ensure they are not over deviating, i.e. hitting the built in clipper/filter (IDC) or the radio's.
 
 At `tx_level_db = 0`, full scale on MAIN is approximately 3.2 V p-p (measured). If the
 transmitter cannot reach its maximum deviation with `tx_level_db = 0` and `tx_limit` at
@@ -742,6 +744,9 @@ external amplifier.
 | PTT off | When the last audio has left the codec, plus the burst |
 | Receiver to transmitter, repeated audio | Approximately 60 ms |
 | CTCSS decode | Approximately 120 ms; longer with a weak CTCSS tone |
+
+usrp-rc provides very low latency both for repeat audio, and for decoding CTCSS. CTCSS is typically
+faster than hardware decoders, and repeat audio latency is generally undetectable on the air.
 
 ---
 
@@ -768,14 +773,15 @@ Most timers and events start at one point in this cycle:
  Transmitter stops
 ```
 
-A local key-up during the delay or the hang starts repetition again. The local time-out
-timer then continues from its last value. A link key-up always starts the link time-out
-timer from zero.
+A local key-up during the CT delay or the hang time starts cycle again. The local time-out
+timer then continues from its last value unless the CT delay has ended. A link key-up 
+always starts the link time-out timer from zero.
 
 With no courtesy tone, the local time-out timer still resets at the end of `ct_delay`.
 For a short tail with no tone, use `ct_delay` as the hang: set `ct_delay` to the tail
-length and `hang` to 0. The transmitter stays on for `ct_delay`, then stops. See
-[14.8](#148-no-courtesy-tone-short-tail).
+length and `hang` to 0. The transmitter stays on for `ct_delay`, then stops. This requires
+the transmitter to drop before the timeout timer is reset – a behavior common prior to the
+advent of courtesy tones. See [14.8](#148-no-courtesy-tone-short-tail).
 
 | Timer | Default | Function |
 | --- | --- | --- |
@@ -805,7 +811,7 @@ ct_link_message     =
 ```
 
 The transmitter stops in the next 20 ms audio frame after the carrier stops. An ID or a
-command reply that is due still plays before the transmitter stops.
+command reply that is due still plays before the transmitter stops. You can't hear 20ms.
 
 ---
 
