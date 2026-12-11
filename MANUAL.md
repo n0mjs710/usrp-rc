@@ -481,12 +481,15 @@ of weak and fluttering signals. There is no noise crash on strong signals.
 `rx_noise_open` is the squelch setting. The close point and the strong point are
 relative to it. Usually, do not change the advanced settings.
 
+Normal settings:
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Necessary. |
-| `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
+| `ex_noise_open` | 5 | Quieting that opens the squelch, dB |
 
-Advanced users only – do not change for normal operation!
+Advanced users only – recommended to accept the defaults and not change these!
+| Setting | Default | Function |
+| --- | --- | --- |
 | `rx_noise_close` | -3 | The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
 | `rx_noise_strong` | 3 | AThe strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
 | `rx_noise_tail_ms` | 250 | The tail after a weak signal, ms |
@@ -503,7 +506,9 @@ The internal CTCSS decoder is performed in software using the Goertzel algorithm
 | --- | --- | --- |
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
 
-Advanced users only – do not change for normal operation!
+Advanced users only – recommended to accept the defaults and not change this!
+| Setting | Default | Function |
+| --- | --- | --- |
 | `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
 
 The tail does for the CTCSS decode what the squelch tail does for a weak signal. Through a
