@@ -71,7 +71,7 @@ timeout_warning_message = timeout_beeps   # again and again near a time-out; see
 #     name = tone: 1760:30 _30 1760:30         _MS is silence
 #     name = tone: 1200:60@0.9                 @LEVEL overrides audio.tone_level for one note
 #     name = dtmf: 123# _500 456:80/50         DTMF keys; :ON/OFF ms, default dtmf.regen_ timing
-#     name = voice: THISIS {call} | cw: {call} | joins parts into one message
+#     name = voice: THISIS {call} | cw: {call} | joins segments into one message
 #
 # A ready-made tone catalog is always available by name -- see tones.conf, which
 # lists each tone with its notes and what it sounds like. Define a message here
@@ -254,7 +254,7 @@ timeout_end_voice = voice: TIME OUT END
 #read_prefix     = 4      # + two digits NN: plays the message named by read_NN
 #read_17         = weather   # read_00 to read_99: 417 plays the message 'weather'
 #regen_tone_ms   = 100    # regen settings take effect at startup only; tone and gap
-                          # are also the default timing of dtmf: message parts
+                          # are also the default timing of dtmf: message segments
 #regen_gap_ms    = 100
 #regen_lead_ms   = 200    # silence on the link before the first tone
 #regen_level     = 0.5

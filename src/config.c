@@ -1225,7 +1225,7 @@ static void read_message_part(char *part, const char *path, bool catalog,
 {
     part = trim(part);
     if (!part[0]) {
-        cfg_err("%s: empty part (expected cw:, voice:, tone: or dtmf:)\n", path);
+        cfg_err("%s: empty segment (expected cw:, voice:, tone: or dtmf:)\n", path);
         return;
     }
     char *colon = strchr(part, ':');

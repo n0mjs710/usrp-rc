@@ -113,7 +113,7 @@ commands that are not listed here. Control operator commands are listed separate
 | `72` | Link on | "Link on" |
 | `73` | Link off | "Link off" |
 | `70` | Link status | "Link on" or "Link off". The link state does not change. |
-| `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.9](#29-read-a-message). |
+| `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.8](#28-read-a-message). |
 | `5` + keys | DTMF Pad test | The keys. Use this command to test the DTMF tones of a radio. |
 | `31` + keys | DTMF regen | The keys, as new DTMF tones. See [2.6](#26-dtmf-regen). |
 
@@ -272,7 +272,7 @@ key = value   # a comment after a value
    Absolute:
    /usr/local/bin/usrp-rc --check /etc/usrp-rc/usrp-rc.conf
    With typical paths set:
-   usrp-rc –check
+   usrp-rc --check
    ```
 
 3. Correct all errors. Then do step 2 again.
@@ -482,16 +482,18 @@ of weak and fluttering signals. There is no noise crash on strong signals.
 relative to it. Usually, do not change the advanced settings.
 
 Normal settings:
+
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Necessary. |
-| `ex_noise_open` | 5 | Quieting that opens the squelch, dB |
+| `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
 
 Advanced users only – recommended to accept the defaults and not change these!
+
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_noise_close` | -3 | The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
-| `rx_noise_strong` | 3 | AThe strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
+| `rx_noise_strong` | 3 | The strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
 | `rx_noise_tail_ms` | 250 | The tail after a weak signal, ms |
 
 Measure `rx_noise_ref` with the receive level procedure, after the level is set. See
@@ -507,6 +509,7 @@ The internal CTCSS decoder is performed in software using the Goertzel algorithm
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
 
 Advanced users only – recommended to accept the defaults and not change this!
+
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
@@ -522,7 +525,7 @@ The MAIN output carries the voice or voice+CTCSS. The AUX may be configured to c
 | | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
 | `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
 | | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
-| `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [5.7](#57-squelch-tail-elimination). |
+| `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
 
 CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and usrp-rc must provide pre-emphasis
 
@@ -573,7 +576,7 @@ no concern. Regular DAC clipping indicates audio chain calibration is needed.
 
 Transmit Squelch tail elimination (STE) closes the squelch of receivers that use CTCSS before the
 carrier stops. Users then do not hear a noise burst when the repeater's transmitter drops. Receive STE
-is available in by way of the onboard dual-time constant squelch, or the built-in adjustable audio delay.
+is available by way of the onboard dual-time constant squelch, or the built-in adjustable audio delay.
 
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
@@ -598,7 +601,7 @@ the level at the codec input.
 
 Procedure:
 
-1. Stop the service. The repeater is off the air until step 10.
+1. Stop the service. The repeater is off the air until step 8.
 
    ```bash
    sudo systemctl stop usrp-rc
@@ -629,25 +632,25 @@ Procedure:
 
    If the receiver cannot supply this level that's fine, a lower level down to about -15dBFS will
    still work great, and the codec's noise will stay well below the noise of a good receiver at full
-   quieting. If you can reach about -15dBFS, keep reading for another way to get there.
+   quieting. If you can't reach about -15dBFS, keep reading for another way to get there.
 
-6. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
+5. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
    increase `rx_boost_db` until the peak is −15 dBFS or more. `-` decreases it. Each step
    is 1.5 dB, to a maximum of 10 dB.
-   
-8. Make note of the setting for `rx_boost_db` if not 0. If `ex_carrier = noise`, make note of
+
+6. Make note of the setting for `rx_boost_db` if not 0. If `rx_carrier = noise`, make note of
    `rx_noise_ref` shown. These numbers will be needed in a moment.
 
-9. Stop the measurement with Ctrl-C,
-   
-10. Edit /etc/usrp-rc/usrp.conf and enter the values you just recorded in the the `[rb-nano]`
-   configuration stanza and save the config. then start the service with:
+7. Stop the measurement with Ctrl-C.
+
+8. Edit `/etc/usrp-rc/usrp-rc.conf` and enter the values you just recorded in the `[rb-nano]`
+   configuration stanza and save the config. Then start the service with:
 
    ```bash
    sudo systemctl start usrp-rc
    ```
 
-`--rx-level` does not read the configuration file and does not operate PTT. It only provides 
+`--rx-level` does not read the configuration file and does not operate PTT. It only provides the values 
 that you must add to the configuration. Repeat audio level from the receiver is adjusted in the
 transmit level section. This is the baseline to optimize received audio level.
 
@@ -709,7 +712,7 @@ Procedure:
    | Off (`tx_limit = 0`) | `s` | Push `<` until the deviation is the maximum, or for a radio that limits its own input, until it just starts to limit. Then repeat step 2, because `tx_level_db` is a post-DAC attenuator that also lowers the CTCSS level. |
 4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
    the values in the last line. If `tx_limit` is at its highest value, leave it out: it
-   then follows `tx_tone_level`. Use `usrp-rc –check` to make sure your values are within range.
+   then follows `tx_tone_level`. Use `usrp-rc --check` to make sure your values are within range.
 5. Repeat level. Use a signal generator and set a 1 kHz tone at +/-3 kHz deviation (wideband) into the
    receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz + the deviation level of CTCSS
    from previous steps. This ensures that the level received is the level that is sent by the transmitter.
@@ -718,7 +721,7 @@ Procedure:
    stops a DTMF test tone. Start the service (so that it will repeat). Then transmit DTMF `3`
    through the repeater, and adjust `rx_gain` until the repeater deviation, less its CTCSS deviation,
    is the same.
-7. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
+6. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
    `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
    if necessary. Because the audio derived from speech synthesizer clips and tones will sound louder
    to the ear than the level on an oscilloscope shows, these are best tuned by ear, but monitored
@@ -820,7 +823,7 @@ command reply that is due still plays before the transmitter stops. You can't he
 ### 7.1 Definition
 
 A message is a named sequence of audio in `[messages]`. It contains `voice:`, `cw:`,
-`tone:` and `dtmf:` parts. `|` joins the parts:
+`tone:` and `dtmf:` segments. `|` joins the segments:
 
 ```ini
 [messages]
@@ -831,9 +834,9 @@ my_page  = dtmf: 123#
 my_mix   = voice: THISIS {call} | tone: 880:100 | cw: {call}/R
 ```
 
-### 7.2 Voice parts
+### 7.2 Voice segments
 
-A voice part is a list of clip names. The clips play in sequence. For the stock clips, see
+A voice segment is a list of clip names. The clips play in sequence. For the stock clips, see
 [Appendix B](#appendix-b-voice-clips).
 
 | Item | Result |
@@ -845,15 +848,15 @@ A voice part is a list of clip names. The clips play in sequence. For the stock 
 | `{time}` and other variables | See [7.5](#75-variables) |
 | `{msg:name}` | The message `name`. See [7.6](#76-message-references). |
 
-### 7.3 CW parts
+### 7.3 CW segments
 
-A CW part is the text to send. A space is a Morse word gap. `{call}` sends the callsign.
+A CW segment is the text to send. A space is a Morse word gap. `{call}` sends the callsign.
 Add other text in the message, for example `{call}/R`.
 
 `--check` shows each character that has no Morse code. The speed, pitch and level are in
 `[audio]`.
 
-### 7.4 Tone parts
+### 7.4 Tone segments
 
 The notes play from left to right:
 
@@ -870,9 +873,9 @@ The notes play from left to right:
 | Duration of one note | 1 to 60000 ms |
 | Level | 0 to 2 |
 
-#### DTMF parts
+#### DTMF segments
 
-A `dtmf:` part sends DTMF keys, for example to page a radio. The groups play from left
+A `dtmf:` segment sends DTMF keys, for example to page a radio. The groups play from left
 to right:
 
 | Item | Result |
@@ -898,7 +901,7 @@ For the tone catalog, see [Appendix A](#appendix-a-tone-catalog).
 ### 7.5 Variables
 
 `usrp-rc` calculates each variable when the message plays. Each variable must be a
-separate word in a `voice:` part.
+separate word in a `voice:` segment.
 
 | Variable | Speaks |
 | --- | --- |
@@ -917,15 +920,15 @@ separate word in a `voice:` part.
 
 - `{time}`, `{ampm}` and `{greeting}` use the female `F_` clips. The other variables use
   the standard voice.
-- `{call}` is the only variable that also operates in `cw:` parts.
+- `{call}` is the only variable that also operates in `cw:` segments.
 - For words from a producer, for example `{wx.temp}`, see [7.7](#77-producer-variables).
 - The time and date come from the system clock and time zone of the computer. If the
   computer uses UTC, the repeater also uses UTC.
 
 ### 7.6 Message references
 
-`{msg:name}` in a `voice:` part plays the message `name` in that location. The message
-can contain voice, CW and tone parts.
+`{msg:name}` in a `voice:` segment plays the message `name` in that location. The message
+can contain voice, CW and tone segments.
 
 ```ini
 [messages]
@@ -940,7 +943,7 @@ id   = voice: {call} REPEATER _ {msg:temp}
 ### 7.7 Producer variables
 
 A producer is a separate program that writes words for messages, for example a weather
-report. Declare each producer in `[external]`. Then use its fields in `voice:` parts as
+report. Declare each producer in `[external]`. Then use its fields in `voice:` segments as
 `{producer.field}`:
 
 ```ini
@@ -986,8 +989,8 @@ case-sensitive.
 | Item | Limit |
 | --- | --- |
 | Length of one message or one clip | 3 minutes |
-| Parts in one message | 32. Each note, each DTMF key group and each pause is one part. Each `voice:` or `cw:` part is one part. |
-| Words and pauses in one `voice:` part | 32 |
+| Elements in one message | 32. Each note, each DTMF key group and each pause is one element. Each `voice:` or `cw:` segment is one element. |
+| Words and pauses in one `voice:` segment | 32 |
 | Message names and clip names | 31 characters |
 | Number of messages | No limit |
 
@@ -1739,7 +1742,7 @@ programming commands.
 
 | Level | Codes | Section |
 | --- | --- | --- |
-| User | Each code is a setting. Each station can use them. | [2.1](#21-dtmf-commands) |
+| User | Each code is a setting. Each station can use them. | [2.1](#21-default-user-dtmf-commands) |
 | Control operator | Fixed codes behind a prefix that the operator sets | [11.7](#117-control-operator-commands) |
 | Programming | None. The configuration file replaces DTMF programming. The level stays in the design for possible future use. | |
 
@@ -2122,7 +2125,7 @@ board sets the pins and the codec device: they have no settings.
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#transmit-level). |
-| `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [5.7](#57-squelch-tail-elimination) |
+| `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [5.7](#57-transmit-squelch-tail-elimination) |
 | `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
 | `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
 | `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, dB |
@@ -2197,7 +2200,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | `link_off_code` | `73` | 2-7 keys | Link-off command. Empty is off. |
 | `link_status_code` | `70` | 2-7 keys | Link-status command. Empty is off. |
 | `control_op_prefix` | `123` | 1-7 keys | Control operator prefix. Empty disables all control operator commands. See [11.7](#117-control-operator-commands). |
-| `read_prefix` | `4` | 1-7 keys | Read prefix: prefix + 2 digits. Empty is off. See [2.9](#29-read-a-message). |
+| `read_prefix` | `4` | 1-7 keys | Read prefix: prefix + 2 digits. Empty is off. See [2.8](#28-read-a-message). |
 | `read_00` to `read_99` | Empty | Message name | The message for read number 00 to 99 |
 | `regen_code` | `31` | 2-7 keys | DTMF regen: code + keys to send. Empty is off. See [11.8](#118-dtmf-regen). |
 | `regen_tone_ms` | `100` | 40-1000 | Regen tone length |
