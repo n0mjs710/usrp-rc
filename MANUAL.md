@@ -99,10 +99,11 @@ The codes, times and limits in this section are the defaults. The repeater opera
 change them, so the numbers on a given repeater can be different. The procedures and the
 functions do not change. Ask the repeater operator for the values on that repeater.
 
-### 2.1 DTMF commands
+### 2.1 Default User DTMF commands
 
 These are the default codes. The repeater operator can change or disable each code. DTMF
-commands operate only if the operator sets `[dtmf] enabled = true`.
+commands operate only if the operator sets `[dtmf] enabled = true`. Macros can define additional
+commands that are not listed here. Control operator commands are listed separately.
 
 | Code | Command | Reply |
 | --- | --- | --- |
@@ -113,7 +114,7 @@ commands operate only if the operator sets `[dtmf] enabled = true`.
 | `73` | Link off | "Link off" |
 | `70` | Link status | "Link on" or "Link off". The link state does not change. |
 | `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.9](#29-read-a-message). |
-| `5` + keys | Pad test | The keys. Use this command to test the DTMF tones of a radio. |
+| `5` + keys | DTMF Pad test | The keys. Use this command to test the DTMF tones of a radio. |
 | `31` + keys | DTMF regen | The keys, as new DTMF tones. See [2.6](#26-dtmf-regen). |
 
 ### 2.2 Special keys
@@ -123,36 +124,33 @@ commands operate only if the operator sets `[dtmf] enabled = true`.
 | `#` | Cancels the digits entered. A new command can then be entered. |
 | `D` | Executes the command immediately. The repeater does not wait for the unkey. Use this key if a carrier does not drop. |
 
-After the pad test prefix or the regen code, `#` and `D` are keys like the others. They
-do not cancel or execute. Only the unkey ends the entry. To stop the entry, pause for
-longer than the limit between two digits (see [2.4](#24-discarded-entries)). The repeater
-discards the keys before the pause, and a new command can then be entered. Or stay keyed
-for longer than the limit after the last digit, then unkey.
+During a DTMF pad test prefix or the regen code, `#` and `D` hold no special meaning. 
+Only the unkey ends the entry. To stop the entry, pause for longer than the limit between
+two digits (see [2.4](#24-discarded-entries)). The repeater discards the keys before 
+the pause, and a new command can then be entered. Or stay keyed for longer than the 
+limit after the last digit, then unkey.
 
 ### 2.3 Command entry
 
-Enter one command in each transmission.
+Enter one command per transmission.
 
 1. Key the radio.
-2. Enter the digits.
+2. Enter the DTMF digits.
 3. Unkey the radio.
 
-The reply plays after the unkey, before the courtesy tone. A key-up stops the reply.
+Responses are after unkey, before the courtesy tone. A key-up stops the reply.
 
 During digit entry:
 
 - The repeater transmits a cover tone in place of the DTMF tones: a beep approximately
-  one time each second. The operator can replace it with another message, or with
-  silence.
+  one time each second (operators replaceable, including with silence).
 - The link gets silence. At the second digit, the link unkeys for the rest of the
-  transmission. A single false digit does not unkey the link.
-- The start of the first digit can go out as a short blip.
-- The cover tone stops a short time after the last digit. Then the repeater gets the
-  transmission again, and the link too if it did not unkey.
-- Every DTMF tone is muted, also tones that are not a command. To send DTMF to the
-  system at the other end of the link, use DTMF regen ([2.6](#26-dtmf-regen)).
-- If the digits cannot be the start of a command, the repeater discards them at once.
-  The next digit starts a new entry.
+  transmission. A single false decode (talk-off) does not unkey the link.
+- The start of the first digit can go out as a short blip unless STE delay is configured.
+- The cover tone stops a short time after the last digit. Then repeat audio is restored.
+- All DTMF tones are muted. To send DTMF to the system at the other end of the link,
+  use DTMF regen ([2.6](#26-dtmf-regen)).
+- Invalid digits/strings are discarded immediately. The next digit starts a new entry.
 
 ### 2.4 Discarded entries
 
@@ -160,21 +158,19 @@ The repeater discards an entry for these conditions:
 
 | Condition | Default limit |
 | --- | --- |
-| One tone is too long | 5 seconds |
-| The pause between two digits is too long | 4 seconds. Only the digits before the pause are discarded. |
-| The transmission continues too long after the last digit | 8 seconds |
+| One tone is too long | 3 seconds |
+| The pause between two digits is too long | 2 seconds. Only the digits before the pause are discarded. |
+| The transmission continues too long after the last digit | 4 seconds |
 | The entry has too many digits | 32 |
-| No command can start with the digits | None. The repeater discards them at once. |
+| Digits entered can't form a command | None. The repeater discards them at once. |
 
-If the repeater has no link, `70`, `72` and `73` reply "No link service".
-
-An entry that does not agree with a command has no effect. No error sound plays.
+Invalid entries are ignored, there is no response for an invalid DTMF string.
 
 When the repeater has timed out a local transmission, or is down, it accepts only control
-operator commands. Timed out, the command must end with `D`: an unkey does not enter it.
+operator commands. Timed out, the command must end with `D` because time out implies the receiver is active.
 See [8.3](#83-time-out) and [11.7](#117-control-operator-commands).
 
-### 2.5 Pad test
+### 2.5 DTMF pad test
 
 Enter `5` and then the keys to test, then unkey. The repeater says the keys.
 
@@ -195,9 +191,9 @@ keys as new, clean DTMF tones. All 16 keys are available, also `#` and `D`.
 | On | The repeater transmitter and the link |
 | Off, or no link | The repeater transmitter only |
 
-Use this command to send DTMF commands to the system at the other end of the link, for
-example an AllStarLink node. The repeater does not send the tones that the station
-enters. It sends only the new tones.
+Use this command to send DTMF commands to the system at the other end of the link or a
+device listening to the repeater output, for example an AllStarLink node. The repeater 
+regenerates DTMF to eliminate cumulative distortion/twist and send clean tones.
 
 - The repeater sends only the sequence of keys. Each tone has the same length and the
   same gap, as set by the operator. The length of the entered tones has no effect.
@@ -216,34 +212,20 @@ Use this command to hear how your signal sounds through the repeater.
 
 - If no station keys up before the tail ends, the repeater says "Echo test cancel".
 - The repeater repeats the recorded transmission as usual, but does not send it to the
-  link. The prompt and the playback also do not go to the link. Stations on the link
-  would hear only one part of the test, and could think that you call them.
-- The playback is what the repeater transmitted. A DTMF tone plays back as the cover
-  tone.
+  link. The prompt and the playback also do not go to the link.
+- Playback is what the repeater transmitted. A DTMF tone entered during the echo test
+  plays back as the cover tone.
 - A key-up stops the playback.
 - The repeater ignores DTMF commands in the recorded transmission, including repeater
-  up and down. The tones are still muted.
+  up and down. DTMF is muted.
 
-### 2.8 Repeater sounds
-
-| Sound | Meaning |
-| --- | --- |
-| Courtesy tone | The transmission has ended. The next station can transmit. Different tones can show local traffic, link traffic and link off. |
-| Cover tone: a beep, one time each second | A station enters a DTMF command. |
-| A double beep, one time each second, over the repeated audio | The time-out timer stops this transmission soon. |
-| "Time out" | The time-out timer stopped a long transmission. Unkey to reset the timer. |
-| "Time out end" | The timed-out station unkeyed. The repeater operates again. |
-| "Repeater down" or "Repeater up" with no repeated audio | The repeater is timed out or down, and a control operator entered repeater down or up. |
-
-### 2.9 Read a message
+### 2.8 Read a message
 
 Enter `4` and a number of two digits, then unkey. The repeater plays the message that the
-operator assigns to that number. For example, `417` can play a weather report.
+operator assigns to that number. For example, `417` will play the message stored with id=17.
 
 - The number always has two digits. For number 1, enter `401`.
 - If the number has no message, nothing plays.
-- If the information is not available, the repeater can play a notice in its place, for
-  example "Weather not available". The operator selects the notice.
 
 ---
 
@@ -287,7 +269,10 @@ key = value   # a comment after a value
 2. Examine the configuration for errors:
 
    ```bash
-   cd / && /usr/local/bin/usrp-rc --check /etc/usrp-rc/usrp-rc.conf
+   Absolute:
+   /usr/local/bin/usrp-rc --check /etc/usrp-rc/usrp-rc.conf
+   With typical paths set:
+   usrp-rc –check
    ```
 
 3. Correct all errors. Then do step 2 again.
@@ -304,10 +289,9 @@ key = value   # a comment after a value
    ```
 
 > **Note:** `usrp-rc` looks for `tones.conf`, `user_8k/` and `vocab_8k/` in the current
-> directory first. The service operates from `/`. Thus, do the check from `/`. A check from
-> a source directory examines the files in that directory, not the installed files.
+> directory first. Take care if you execute from the CLI while in the source directory!
 
-> **Note:** A change has effect only after a restart.
+> **Note:** A configuration change requires a restart to take effect.
 
 ### 3.4 Configuration errors
 
@@ -323,7 +307,7 @@ config: line 31: messages.my_voice: no voice clip named 'THSIS'
 
 ### 3.5 Example
 
-This configuration is complete for a linked repeater with DTMF commands:
+This configuration is complete basic config for a linked repeater with DTMF commands:
 
 ```ini
 callsign = W1XYZ
@@ -358,14 +342,14 @@ with MMDVM-Host (`[radio] interface = mmdvm`).**
 
 ### 4.1 Function
 
-MMDVM-Host and the MMDVM modem control the radio. `usrp-rc` takes the place of FMGateway.
-It connects to MMDVM-Host on the same computer with the FM Network protocol.
+MMDVM-Host and the MMDVM modem interface with the radio. `usrp-rc` takes the place of FMGateway.
+It connects to MMDVM-Host, preferably on the same computer, with the FM Network protocol.
 
 | Function | Done by |
 | --- | --- |
-| Receiver and transmitter audio processing | The MMDVM modem |
+| Receiver and transmitter audio processing | MMDVM and MMDVM-Host |
 | COS | MMDVM-Host sends a start marker and an end marker for each received transmission. `usrp-rc` uses these markers as COS. |
-| CTCSS encode and decode | MMDVM-Host and the modem |
+| CTCSS encode and decode | MMDVM and MMDVM-Host |
 | Controller functions | `usrp-rc`. `LinkMode=1` in `MMDVM-Host.ini` turns off the controller functions of MMDVM-Host and the modem. |
 
 ### 4.2 Versions
@@ -390,13 +374,13 @@ For the procedure and the audio levels, see
 ## 5. rb-nano interface
 
 **This section is for the rb-nano interface. It applies only when `usrp-rc` operates
-standalone on the Repeater-Builder NanoPi NEO interface board
+standalone on the Repeater-Builder NanoPi NEO interface board or an equivalent (home-brew friendly!)
 (`[radio] interface = rb-nano`).**
 
 ### 5.1 Function
 
-`usrp-rc` controls the radio directly, with no MMDVM. It also does the receiver and
-transmitter audio processing that the MMDVM modem does with the MMDVM interface.
+`usrp-rc` controls the radio directly. It also handles all receiver and transmitter audio processing
+that the MMDVM modem does with the MMDVM interface, including noise squelch, CTCSS, STE, etc.
 
 The rb-nano interface supports one radio port.
 
@@ -406,9 +390,9 @@ The rb-nano interface supports one radio port.
 | --- | --- |
 | Computer | NanoPi NEO (Allwinner H3) with Armbian. `analog-codec` overlay on, `uart1` overlay off. For the setup, see [README.md](README.md#rb-nano-setup). |
 | Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. It does not resample. |
-| Interface board | rb-nano |
+| Interface board | rb-nano or similar (home-brew friendly!) |
 
-The interface board sets the connections. They have no settings.
+The interface board connection assignment on the NanoPi NEO are as follows:
 
 | Signal | Codec or GPIO | Direction | Active |
 | --- | --- | --- | --- |
@@ -419,29 +403,19 @@ The interface board sets the connections. They have no settings.
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
 
-The kernel debounces the inputs: an input must be stable for 20 ms before a change is
-accepted. `usrp-rc` turns on the internal pull-up of each input, so an input with
-nothing connected is inactive. PTT is inactive at start and at stop. The service also
-sets PTT inactive after `usrp-rc` stops for any reason, a crash included
-(`usrp-rc --ptt-off`, the service's `ExecStopPost`).
+Inputs are debounced and must be stable for 20 ms before a change is accepted. Inputs are
+internally pulled up in the NanoPi NEO. PTT is inactive at start and at stop. The service script 
+also sets PTT inactive after `usrp-rc` stops for any reason, a crash using systemd to send 
+`usrp-rc --ptt-off` as the service's `ExecStopPost`. If not using systemd, finding a way to add
+this is strongly recommended.
 
 The codec's capture clock paces the receiver and the transmitter. If no capture audio
-comes for 1 s, `usrp-rc` sets PTT inactive at once, logs `no capture audio`, and starts
-the codec again each second until the audio comes back. If the controller still keys
-the transmitter then, PTT comes back on with the audio.
+arrives for 1 s, `usrp-rc` sets PTT inactive at once, logs `no capture audio`, and starts
+the codec again each second until the audio comes back. Recurring loss of capture audio
+not normal!
 
-The `uart1` overlay also uses `PG6`. With `uart1` on, `usrp-rc` cannot get the
-~CTCSS line and does not start.
-
-`usrp-rc` sets the codec controls at start, and overwrites the values set with `amixer`:
-
-| Control | Value |
-| --- | --- |
-| Capture source | MIC1 only |
-| `Mic1 Boost` | 0 (0 dB) |
-| `ADC Gain` | `rx_boost_db`, 0 to 6 dB. See [5.8](#58-levels-and-timing). |
-| `DAC` | 0 dB. The DAC output goes to Line Out only. |
-| `Line Out` | On, at `tx_level_db`. See [5.8](#58-levels-and-timing). |
+The `uart1` overlay uses `PG6`. With `uart1` on, `usrp-rc` cannot bind the
+~CTCSS input and does not start.
 
 ### 5.3 Receiver connection
 
@@ -468,16 +442,7 @@ do.
 | `rx_tone` | `input` | The ~CTCSS input shows the correct CTCSS tone |
 | | `decode` | `usrp-rc` decodes the CTCSS tone from the audio. See [5.5](#55-ctcss-decode). |
 
-| `rx_access` | `rx_carrier` | `rx_tone` |
-| --- | --- | --- |
-| `cos` | Used | Not used |
-| `ctcss` | Not used | Necessary |
-| `or` | Used | Necessary |
-| `and` | Used | Necessary |
-
-A setting that `rx_access` does not use gives a warning. It does not stop the start.
-
-Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
+Internal Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
 noise or the CTCSS tone.
 
 | `rx_audio` | `rx_carrier` | `rx_tone` | Result |
@@ -487,24 +452,10 @@ noise or the CTCSS tone.
 | `processed` | `noise` | any | **Error** |
 | `flat` | `cos`, `noise` | `input`, `decode` | Valid |
 
-`usrp-rc --check` shows an error for each invalid combination, and `usrp-rc` does not
-start.
+`usrp-rc --check` shows an error if the configured combination is invalid, and `usrp-rc` 
+does not start.
 
-The active receiver is the carrier for all timers and events. See
-[6](#6-transmission-cycle).
-
-With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
-
-- `or` gives a CTCSS user more range. The CTCSS decoder detects a CTCSS tone at a lower signal
-  level than the noise squelch opens.
-- When a user radio without a reverse burst unkeys, the decode ends approximately 240 ms
-  after the carrier: the loss of the CTCSS tone, then the tail (`rx_tone_tail_ms`). Noise
-  passes in this time. A reverse burst from the user radio ends the decode with no tail.
-  All receivers with CTCSS access and no COS have this limit.
-- With `or` and `rx_carrier = noise`, the noise squelch does not mute the audio while the
-  CTCSS tone is present.
-
-#### Receive processing
+#### Receive audio processing
 
 | Step | `flat` | `processed` |
 | --- | --- | --- |
@@ -516,40 +467,16 @@ With `ctcss` and `or`, the CTCSS tone can make the receiver active without COS:
 | Low-pass filter 3000 Hz, and conversion to 8000 Hz | Yes | Yes |
 | `rx_gain` (digital): the level to the rest of `usrp-rc` | Yes | Yes |
 
-No filter has gain: each one is 0 dB at its highest point. Thus the processing cannot
-clip audio that the codec did not clip. De-emphasis is always on with `flat`
-audio. Because it is 0 dB at 300 Hz, a 1 kHz tone comes out approximately 9 dB below
-its level at the codec input.
-
-With `cos`, the frame in which COS goes inactive passes in full: up to 20 ms of squelch
-tail. With `noise`, approximately 17 ms of noise passes before the envelope closes the
-squelch on a strong signal. To remove either tail, set `[audio] ste_delay_ms` to 20 or more.
-
 ### 5.4 Noise squelch
 
 The noise squelch measures the noise from 4 to 5 kHz in the discriminator audio. A
 signal decreases this noise ("quieting"). The settings are in dB of quieting, relative to
 the noise with no signal, `rx_noise_ref`.
 
-The squelch operates as an analog noise squelch does:
-
-| Stage | Function |
-| --- | --- |
-| Band-pass filter, 4 to 5 kHz | Keeps the noise above the voice band. Near the threshold of the receiver, the noise quiets first at low frequencies, so a low band detects a weak signal sooner. Above 4 kHz, the 3 kHz audio filter of the transmitter keeps voice out. |
-| Rectifier | Full-wave, ideal |
-| Envelope, 20 ms | Smooths the rectified noise, as an RC filter does |
-| Comparator | Opens at `rx_noise_open`. Closes as the next table shows. |
-
-The comparator makes a decision each 1 ms. The envelope sets the speed: with a strong
-signal, the squelch opens in approximately 20 ms and closes approximately 17 ms after
-the carrier stops.
-
-The squelch closes as a Motorola MICOR squelch does:
-
-| Signal | Close | Function |
-| --- | --- | --- |
-| Strong: average quieting at the strong point or more from 100 ms to 30 ms before now | When the quieting falls below `rx_noise_open`, at once, with no tail | No squelch tail on a strong signal. A carrier drop closes the squelch before the noise reaches the close point. |
-| Weak: below the strong point | When the quieting falls below the close point, after `rx_noise_tail_ms`. If the quieting goes above `rx_noise_open` again in this time, the squelch stays open. | A weak or fluttering signal is not chopped |
+The squelch is generated by DSP, but works like an analog circuit, employing the same
+dual-time closure architecture as the Motorola MICOR. Strong signals close the squelch
+gate immediately on loss of signal, weaker signals hold the gate open to avoid clipping
+of weak and fluttering signals. There is no noise crash on strong signals.
 
 `rx_noise_open` is the squelch setting. The close point and the strong point are
 relative to it. Usually, do not change the advanced settings.
@@ -558,9 +485,11 @@ relative to it. Usually, do not change the advanced settings.
 | --- | --- | --- |
 | `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Necessary. |
 | `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
-| `rx_noise_close` | -3 | Advanced. The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
-| `rx_noise_strong` | 3 | Advanced. The strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
-| `rx_noise_tail_ms` | 250 | Advanced. The tail after a weak signal, ms |
+
+Advanced users only – do not change for normal operation!
+| `rx_noise_close` | -3 | The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
+| `rx_noise_strong` | 3 | AThe strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
+| `rx_noise_tail_ms` | 250 | The tail after a weak signal, ms |
 
 Measure `rx_noise_ref` with the receive level procedure, after the level is set. See
 [Receive level](#receive-level). The log line `rb-nano: RX started  quieting=N dB` shows
@@ -568,19 +497,13 @@ the quieting of each signal.
 
 ### 5.5 CTCSS decode
 
-The decoder does two tests on the audio below 300 Hz:
-
-| Test | Function |
-| --- | --- |
-| Level | The CTCSS tone at `rx_tone_hz` as a fraction of all the audio below 300 Hz. The fraction does not change with the receive level. It is near 1 with only the CTCSS tone, and near 0.02 with no CTCSS tone. The CTCSS tone is detected at 0.3, with the frequency in the gate for 60 ms, and lost below 0.15. These levels are fixed. |
-| Frequency | The frequency of that tone. It must be nearer to `rx_tone_hz` than to the adjacent tones in the table: in 80 % of half the distance, on each side. |
-
-The frequency test rejects an adjacent CTCSS tone. A frequency is measured much faster
-than two adjacent CTCSS tones can be separated by a filter.
+The internal CTCSS decoder is performed in software using the Goertzel algorithm.
 
 | Setting | Default | Function |
 | --- | --- | --- |
 | `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
+
+Advanced users only – do not change for normal operation!
 | `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
 
 The tail does for the CTCSS decode what the squelch tail does for a weak signal. Through a
@@ -1800,11 +1723,11 @@ stats_code   =
 ### 11.2 Codes
 
 - A code can contain `0` to `9`, `*`, `A`, `B` and `C`.
-- The length of a code is 2 to 7 keys. The pad test prefix and the read prefix can also be
+- The length of a code is 2 to 7 keys. The DTMF pad test prefix and the read prefix can also be
   1 key, for the `5` and `4` defaults.
 - `#` and `D` are not available in codes. They cancel and execute.
 - An empty code disables its command. In the example above, `stats_code` is empty.
-- The pad test prefix and the regen code take each key after them, to the unkey. Thus,
+- The DTMF pad test prefix and the regen code take each key after them, to the unkey. Thus,
   no other code can start with one of them. With the defaults, no code can start with
   `5` or `31`. `--check` shows each code that does.
 - The read prefix takes the two digits after it. No other code can start with it.
@@ -2271,7 +2194,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `enabled` | `false` | `true`, `false` | Enables DTMF commands |
-| `pad_test_prefix` | `5` | 1-7 keys | Pad test prefix. Empty is off. |
+| `pad_test_prefix` | `5` | 1-7 keys | DTMF pad test prefix. Empty is off. |
 | `time_code` | `39` | 2-7 keys | Time command. Empty is off. |
 | `stats_code` | `38` | 2-7 keys | Usage command. Empty is off. |
 | `echo_code` | `30` | 2-7 keys | Echo test. Empty is off. See [2.7](#27-echo-test). |
