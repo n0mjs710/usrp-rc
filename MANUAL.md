@@ -82,7 +82,14 @@ used. Speech and sound effects are WAV clips and text definitions.
 
 - Settings in `[timers]` are in seconds unless otherwise specified.
 - Settings with names that end in `_ms` are in milliseconds.
-- Levels are multipliers. 1.0 is full scale.
+- Levels use four units:
+
+  | Unit | Meaning | Settings |
+  | --- | --- | --- |
+  | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
+  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `master_gain`, `voice_level` |
+  | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
+  | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
 ---
 
