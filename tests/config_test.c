@@ -28,6 +28,75 @@ typedef struct {
 
 static const test_case_t CASES[] = {
     {"minimal config",            BASE, NULL},
+
+    /* [rb-nano]: each combination the manual lists as an error, and the valid extremes. */
+#define RBNANO "[radio]\ninterface = rb-nano\n[rb-nano]\n"
+    {"rb-nano: radio does everything", BASE RBNANO
+        "rx_audio = processed\nrx_carrier = cos\ntx_audio = processed\n", NULL},
+    {"rb-nano: rx_access and rx_carrier default to cos", BASE RBNANO
+        "rx_audio = processed\ntx_audio = processed\n", NULL},
+    {"rb-nano: usrp-rc does everything", BASE RBNANO
+        "rx_audio = flat\nrx_access = and\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 100\n"
+        "tx_tone = main\ntx_tone_hz = 100\ntx_ste = reverse\n", NULL},
+    {"rb-nano: tone on aux, unprocessed main", BASE RBNANO
+        "rx_audio = processed\nrx_access = and\nrx_tone = input\n"
+        "tx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\ntx_ste = chicken\n", NULL},
+    {"rb-nano: no rx_audio", BASE RBNANO "rx_carrier = cos\ntx_audio = flat\n", "rb-nano.rx_audio is required"},
+    {"rb-nano: no tx_audio", BASE RBNANO "rx_audio = flat\nrx_carrier = cos\n", "rb-nano.tx_audio is required"},
+    {"rb-nano: rx_boost_db above 6 dB", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nrx_boost_db = 7.5\n", "out of range"},
+    {"rb-nano: noise squelch with no reference", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\ntx_audio = flat\n",
+        "rb-nano.rx_noise_ref is required with rx_carrier = noise"},
+    {"rb-nano: noise squelch on processed audio", BASE RBNANO
+        "rx_audio = processed\nrx_carrier = noise\nrx_noise_ref = -30\n",
+        "rb-nano.rx_carrier = noise needs rx_audio = flat"},
+    {"rb-nano: decode on processed audio", BASE RBNANO
+        "rx_audio = processed\nrx_access = and\nrx_tone = decode\nrx_tone_hz = 100\n",
+        "rb-nano.rx_tone = decode needs rx_audio = flat"},
+    {"rb-nano: ctcss access with no rx_tone", BASE RBNANO
+        "rx_audio = flat\nrx_access = ctcss\ntx_audio = flat\n",
+        "rb-nano.rx_tone is required with rx_access = ctcss: input or decode"},
+    {"rb-nano: or access with no rx_tone", BASE RBNANO
+        "rx_audio = flat\nrx_access = or\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\n",
+        "rb-nano.rx_tone is required with rx_access = or"},
+    {"rb-nano: ctcss access, tone input only", BASE RBNANO
+        "rx_audio = processed\nrx_access = ctcss\nrx_tone = input\ntx_audio = processed\n", NULL},
+    {"rb-nano: or access, noise squelch or decode", BASE RBNANO
+        "rx_audio = flat\nrx_access = or\nrx_carrier = noise\nrx_noise_ref = -30\nrx_tone = decode\nrx_tone_hz = 100\ntx_audio = flat\n", NULL},
+    {"rb-nano: unused rx_tone is a warning only", BASE RBNANO
+        "rx_audio = processed\nrx_tone = decode\nrx_tone_hz = 100\ntx_audio = processed\n", NULL},
+    {"rb-nano: unused rx_carrier is a warning only", BASE RBNANO
+        "rx_audio = processed\nrx_access = ctcss\nrx_carrier = noise\nrx_noise_ref = -30\nrx_tone = input\ntx_audio = processed\n", NULL},
+    {"rb-nano: rx_tone none is gone", BASE RBNANO
+        "rx_audio = flat\nrx_tone = none\ntx_audio = flat\n", "'none' is not valid (expected one of: input, decode)"},
+    {"rb-nano: not a CTCSS tone", BASE RBNANO
+        "rx_audio = flat\nrx_access = and\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\nrx_tone = decode\nrx_tone_hz = 101\n",
+        "rb-nano.rx_tone_hz: 101.0 is not a CTCSS tone"},
+    {"rb-nano: tone on main with processed tx audio", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_tone = main\ntx_tone_hz = 100\ntx_audio = processed\n",
+        "rb-nano.tx_tone = main needs tx_audio = flat"},
+    {"rb-nano: burst with no tone", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_ste = chicken\n",
+        "rb-nano.tx_ste needs a generated tone"},
+    {"rb-nano: tx_limit above the most with a tone on main", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\n"
+        "tx_limit = -2.5\ntx_tone_level = 0.1\n", "above -2.92 dBFS"},
+    {"rb-nano: tx_limit at the most with no tone", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -2\n", NULL},
+    {"rb-nano: tx_limit above -2 dBFS", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -1\n", "above -2.00 dBFS"},
+    {"rb-nano: tx_limit 0 is off, allowed", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = 0\n", NULL},
+    {"rb-nano: tx_limit 0.0 is off, also with a tone on main", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\ntx_limit = 0.0\n", NULL},
+    {"rb-nano: tx_limit below -30 dBFS", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_limit = -31\n", "out of range"},
+    {"rb-nano: tx_tone_level below the floor", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_tone_level = 0.02\n", "out of range"},
+    {"rb-nano: level out of range", BASE RBNANO
+        "rx_audio = flat\nrx_carrier = noise\nrx_noise_ref = -30\ntx_audio = flat\ntx_level_db = -40\n", "out of range"},
+    {"rb-nano: settings ignored with mmdvm", BASE "[rb-nano]\nrx_audio = processed\nrx_carrier = noise\nrx_noise_ref = -30\n", NULL},
     {"integer accepted for float", BASE "[timers]\nhang = 9\n", NULL},
     {"empty event = turned off",  BASE "[events]\nct_link_on_message =\n", NULL},
     {"comment after a value",     BASE "[timers]\nhang = 9   # seconds\n", NULL},
@@ -53,7 +122,7 @@ static const test_case_t CASES[] = {
     {"bad port",            BASE "[mmdvm]\nlocal_port = 70000\n", "mmdvm.local_port: 70000 is not a valid port"},
     {"zero port",           BASE "[mmdvm]\nrpt_port = 0\n", "mmdvm.rpt_port: 0 is not a valid port"},
     {"bad codec",           BASE "codec = opsu\n", "link.codec: 'opsu' is not valid (expected one of: pcm, opus)"},
-    {"removed access mode", "access_mode = cor\n" BASE, "access_mode: removed, delete this line"},
+    {"removed access mode", "access_mode = cos\n" BASE, "access_mode: removed, delete this line"},
     {"renamed beep",        BASE "[dtmf]\nbeep_hz = 600\n", "dtmf.beep_hz: replaced by dtmf.cover_message"},
     {"removed cover tone",  BASE "[dtmf]\ncover_tone_hz = 600\n", "dtmf.cover_tone_hz: replaced by dtmf.cover_message"},
     {"removed local cover", BASE "[dtmf]\nlocal_cover_tone = false\n", "dtmf.local_cover_tone: replaced by dtmf.cover_message"},

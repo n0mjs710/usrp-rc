@@ -31,12 +31,21 @@ int16_t *tone_render(double freq1, double freq2, int ms, double amp, size_t *out
     if (freq2 > 0) active++;
 
     if (active > 0) {
-        double dt = 1.0 / TONE_SAMPLE_RATE;
+        /* Each tone a rotating phasor, its sine the imaginary part: no sin() per sample.
+         * The error grows by about 1e-16 a sample, nothing over any tone's length. */
+        double w1 = 2.0 * M_PI * freq1 / TONE_SAMPLE_RATE, w2 = 2.0 * M_PI * freq2 / TONE_SAMPLE_RATE;
+        double r1c = cos(w1), r1s = sin(w1), r2c = cos(w2), r2s = sin(w2);
+        double p1c = 1.0, p1s = 0.0, p2c = 1.0, p2s = 0.0;
         for (size_t i = 0; i < n; i++) {
-            double t = (double)i * dt;
-            double s = 0.0;
-            if (freq1 > 0) s += sin(2.0 * M_PI * freq1 * t);
-            if (freq2 > 0) s += sin(2.0 * M_PI * freq2 * t);
+            double s = 0.0, t;
+            if (freq1 > 0) {
+                s += p1s;
+                t = p1c * r1c - p1s * r1s; p1s = p1c * r1s + p1s * r1c; p1c = t;
+            }
+            if (freq2 > 0) {
+                s += p2s;
+                t = p2c * r2c - p2s * r2s; p2s = p2c * r2s + p2s * r2c; p2c = t;
+            }
             wave[i] = s / (double)active;
         }
 

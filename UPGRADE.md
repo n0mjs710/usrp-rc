@@ -53,7 +53,7 @@ These changes apply when you update from 1.2.
 
    Examine windows that overlap and change the same setting. The close of each window now
    loads the value from the configuration file, also if another window is open. See
-   MANUAL.md 7.1.
+   MANUAL.md 9.1.
 
 3. To reset the usage count each day, add this. Without a reset, the count is never reset.
 
@@ -85,6 +85,7 @@ These changes apply when you update from 1.2.
 | Many schedule entries for one macro | `[schedule]` | 7.6 |
 | Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 10.2 |
 | Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 5.5 |
+| Radio direct through the rb-nano board on a NanoPi NEO, with no MMDVM. Existing configurations are not changed: the default is `mmdvm`. | `[radio] interface = rb-nano`, `[rb-nano]` | 14 |
 | Time-out warning: a message again and again before a time-out, 20 s by default | `timers.timeout_warning`, `events.timeout_warning_message` | 6.3.1 |
 | Any message as the DTMF cover | `dtmf.cover_message` | 9.4 |
 

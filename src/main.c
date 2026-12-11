@@ -1,7 +1,7 @@
 #include "config.h"
 #include "usrp_protocol.h"
-#include "fm_protocol.h"
-#include "fm_reframe.h"
+#include "radio.h"
+#include "net.h"
 #include "opus_codec.h"
 #include "jitter_buffer.h"
 #include "vocab.h"
@@ -36,14 +36,8 @@
 #define DEFAULT_CONFIG "/etc/usrp-rc/usrp-rc.conf"
 #define MAX_EVENTS 8
 
-/* No-packet timeout on each port before we treat it as unkeyed even without an
- * explicit UNKEY frame.
- * Matches rusrp's own default network_timeout_ms.
- *
- * On the mmdvm side this is now a pure backstop: MMDVM-Host's FM protocol
- * marks end-of-transmission explicitly with FME, so the normal path never
- * reaches the watchdog. Note FMP keepalives must NOT feed it — they arrive
- * every 5 s whether or not anyone is talking. */
+/* No-packet timeout on the link before we treat it as unkeyed even without an
+ * explicit UNKEY frame. Matches rusrp's own default network_timeout_ms. */
 #define WATCHDOG_MS 500
 
 /* How often usage is written out, if it changed. Easy on the SD card; a power failure
@@ -70,7 +64,8 @@ typedef struct {
     jitter_buffer_t *jb;
     opus_codec_t   *opus;   /* always created: either codec is accepted on receive */
 
-    int mmdvm_sock;
+    const radio_ops_t *radio_ops;
+    radio_t *radio;
     int link_sock;
     int epfd;
 
@@ -83,7 +78,7 @@ typedef struct {
     bool     started;           /* the port has started: the schedule can announce */
     uint64_t schedule_deadline;
 
-    bool prev_mmdvm_keyup;
+    bool rx_keyed;   /* the radio port receiver */
     bool prev_link_keyup;
     unsigned link_rx_opus;   /* Opus audio packets in this link transmission */
 
@@ -104,85 +99,23 @@ typedef struct {
     size_t   echo_len;
     bool     echo_recording;
 
-    uint64_t mmdvm_watchdog_deadline;   /* armed only while keyed */
     uint64_t link_watchdog_deadline;
     uint64_t port_deadline;             /* port_next_deadline_ms(), for the timer table */
 
-    uint64_t pace_deadline;   /* 20 ms mmdvm-TX pacing timer; armed while port PTT is on */
+    uint64_t radio_deadline;  /* the radio's next_deadline(), for the timer table */
     uint64_t ptt_start_ms;    /* set on each PTT-on edge; used to log PTT-off duration */
-
-    /* MMDVM-Host sends variable-length FMD payloads; everything downstream
-     * wants exactly 160 samples. See fm_reframe.h. */
-    fm_reframe_t mmdvm_rx_reframe;
-    char         mmdvm_peer_callsign[FM_CALLSIGN_MAX];
 
     int16_t opus_accum[480];
     int     opus_accum_n;
 
-    uint64_t mmdvm_recv_err_logged_ms;
     uint64_t link_recv_err_logged_ms;
 } app_t;
 
-/* Repeated recv() errors (most commonly ECONNREFUSED: the peer's ICMP port-
- * unreachable landing on our connected UDP socket, e.g. while a link peer
- * is down or not yet configured) would otherwise spam once per audio frame.
- * Log immediately, then at most once every 5 s per socket while it persists. */
-#define RECV_ERR_LOG_INTERVAL_MS 5000
-
-static void log_recv_error(const char *label, uint64_t *last_logged_ms, uint64_t now)
-{
-    if (*last_logged_ms != 0 && now - *last_logged_ms < RECV_ERR_LOG_INTERVAL_MS)
-        return;
-    *last_logged_ms = now;
-    LOGE("%s recv: %s (peer unreachable? check [%s] config — suppressing repeats for %ds)\n",
-            label, strerror(errno), label, RECV_ERR_LOG_INTERVAL_MS / 1000);
-}
-
-/* ── socket setup ──────────────────────────────────────────────────────── */
-
-static int make_udp_socket(const char *bind_addr, uint16_t bind_port,
-                           const char *peer_addr, uint16_t peer_port)
-{
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0) { perror("socket"); return -1; }
-
-    struct sockaddr_in local = { .sin_family = AF_INET, .sin_port = htons(bind_port) };
-    if (inet_pton(AF_INET, bind_addr, &local.sin_addr) != 1) {
-        LOGE("invalid bind address: %s\n", bind_addr);
-        close(fd);
-        return -1;
-    }
-    if (bind(fd, (struct sockaddr *)&local, sizeof(local)) < 0) {
-        LOGE("bind %s:%u: %s\n", bind_addr, bind_port, strerror(errno));
-        close(fd);
-        return -1;
-    }
-
-    struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons(peer_port) };
-    if (inet_pton(AF_INET, peer_addr, &peer.sin_addr) != 1) {
-        LOGE("invalid peer address: %s\n", peer_addr);
-        close(fd);
-        return -1;
-    }
-    if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) < 0) {
-        LOGE("connect %s:%u: %s\n", peer_addr, peer_port, strerror(errno));
-        close(fd);
-        return -1;
-    }
-
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    return fd;
-}
-
 /* ── outbound frame builders ───────────────────────────────────────────── */
 
-/* MMDVM-Host's FM protocol has no PTT bit: the flow of frames is the PTT. */
-static void send_mmdvm_voice(app_t *a, const int16_t frame[160])
+static void send_radio_voice(app_t *a, const int16_t frame[160])
 {
-    uint8_t buf[FM_MAX_PKT_LEN];
-    size_t len = fm_build_data(buf, frame, 160u);
-    send(a->mmdvm_sock, buf, len, 0);
+    a->radio_ops->send(a->radio, frame);
 }
 
 static void flush_opus_uplink(app_t *a)
@@ -241,41 +174,33 @@ static void send_link_key(app_t *a, bool keyup)
     send(a->link_sock, buf, n, 0);
 }
 
-/* ── port PTT callback: arm/disarm mmdvm-TX pacing ──────────────────────── */
+/* ── port PTT callback ───────────────────────────────────────────────────── */
 
-/* There is no key/unkey marker to send here. MMDVM-Host's FM protocol
- * accepts only FMD from a gateway (FMNetwork.cpp discards FMS/FME on that
- * direction), so PTT is expressed purely by starting and stopping the FMD
- * flow -- which is exactly what arming and disarming the pacing timer
- * below does. */
 static void on_port_ptt(void *arg, bool active, const char *reason)
 {
     app_t *a = arg;
     uint64_t now = monotonic_ms();
-    a->pace_deadline = active ? now + 20 : 0;
+    a->radio_ops->set_ptt(a->radio, active, now);
     if (active) {
         a->ptt_start_ms = now;
+        if (a->radio_ops->tx_clipped)
+            a->radio_ops->tx_clipped(a->radio);   /* count this transmission only */
         LOGI("ptt: ON   reason=%s\n", reason);
     } else {
         double duration_s = (double)(now - a->ptt_start_ms) / 1000.0;
-        LOGI("ptt: OFF  reason=%s  duration=%.1fs\n", reason, duration_s);
+        unsigned clipped = a->radio_ops->tx_clipped ? a->radio_ops->tx_clipped(a->radio) : 0;
+        if (clipped)
+            LOGW("ptt: OFF  reason=%s  duration=%.1fs  DAC CLIPPED %u\n", reason, duration_s, clipped);
+        else
+            LOGI("ptt: OFF  reason=%s  duration=%.1fs\n", reason, duration_s);
     }
 }
 
-/* ── 20 ms mmdvm-TX pacing tick: controller audio or link-forward audio ──── */
+/* ── 20 ms radio TX tick: controller audio or link-forward audio ─────────── */
 
-static void pace_tick(app_t *a, uint64_t now)
+static void radio_tx_tick(void *arg, uint64_t now)
 {
-    if (!port_ptt(a->port)) {
-        a->pace_deadline = 0;
-        return;
-    }
-    /* Step the deadline, not now + 20, so late wakeups don't slow the cadence;
-     * after a long stall, start again from now rather than send a burst. */
-    a->pace_deadline += 20;
-    if (a->pace_deadline + 60 < now)
-        a->pace_deadline = now + 20;
-
+    app_t *a = arg;
     if (port_mmdvm_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
@@ -285,15 +210,15 @@ static void pace_tick(app_t *a, uint64_t now)
     else
         port_ctrl_pull(a->port, frame, now);
     port_mix_apply(a->port, frame, now);
-    send_mmdvm_voice(a, frame);
+    send_radio_voice(a, frame);
 }
 
-/* ── mmdvm RX handling ─────────────────────────────────────────────────── */
+/* ── radio RX handling ─────────────────────────────────────────────────── */
 
 /* Is the local station being sent to the link right now? */
 static bool local_to_link_now(const app_t *a)
 {
-    return a->prev_mmdvm_keyup && a->local_to_link && port_mmdvm_gate_open(a->port);
+    return a->rx_keyed && a->local_to_link && port_mmdvm_gate_open(a->port);
 }
 
 /* The one place the link is keyed and unkeyed, worked out after each event like PTT.
@@ -323,7 +248,7 @@ static void update_link_tx(app_t *a)
     LOGI("link: UNKEY -> peer\n");
 }
 
-static void mmdvm_key_edge(app_t *a, uint64_t now)
+static void local_key_edge(app_t *a, uint64_t now)
 {
     a->local_to_link = true;
     if (a->regen) {
@@ -659,7 +584,7 @@ static void crx_update_status(app_t *a)
     crx_status(a->crx, st);
 }
 
-static void mmdvm_unkey_edge(app_t *a, uint64_t now)
+static void local_unkey_edge(app_t *a, uint64_t now)
 {
     ste_reset(a->ste);
     update_link_tx(a);
@@ -696,11 +621,11 @@ static void mmdvm_unkey_edge(app_t *a, uint64_t now)
     }
 }
 
-/* One reframed 160-sample frame of received RF audio, fanned out to the
- * local repeat path and the link. Split out of handle_mmdvm() because a
- * single FMD datagram can now yield zero, one, or more of these. */
-static void mmdvm_rx_frame(app_t *a, const int16_t frame_in[160], uint64_t now)
+/* One 160-sample frame of received RF audio, fanned out to the local repeat path and
+ * the link. */
+static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
 {
+    app_t *a = arg;
     /* Ahead of the delay line, so with STE on the mute beats the tone out. */
     bool muted = false;
     if (a->cmd) {
@@ -747,107 +672,25 @@ static void mmdvm_rx_frame(app_t *a, const int16_t frame_in[160], uint64_t now)
         a->echo_len += n;
     }
 
-    /* Flow 1: local repeat, mmdvm RX -> mmdvm TX (+ impolite-ID mix). */
+    /* Flow 1: local repeat, radio RX -> radio TX (+ impolite-ID mix). */
     int16_t frame[160];
     memcpy(frame, local, sizeof(frame));
     port_mix_apply(a->port, frame, now);
-    send_mmdvm_voice(a, frame);
+    send_radio_voice(a, frame);
 
-    /* Flow 2: mmdvm RX -> link TX. */
+    /* Flow 2: radio RX -> link TX. */
     if (a->link_keyed && a->local_to_link)
         send_link_voice(a, link);
 }
 
-/* Each packet of a transmission keys it, if it isn't already, and feeds the watchdog. */
-static void mmdvm_rx_start(app_t *a, uint64_t now)
+static void radio_rx_key(void *arg, bool keyed, uint64_t now)
 {
-    a->mmdvm_watchdog_deadline = now + WATCHDOG_MS;
-    if (a->prev_mmdvm_keyup)
-        return;
-    a->prev_mmdvm_keyup = true;
-    mmdvm_key_edge(a, now);
-}
-
-/* The transmission is over: FME, or the watchdog, which `why` names as a warning. On the
- * watchdog, the partial frame is discarded rather than bleed into the next one. */
-static void mmdvm_rx_end(app_t *a, uint64_t now, const char *why)
-{
-    if (!a->prev_mmdvm_keyup)
-        return;
-    a->prev_mmdvm_keyup = false;
-    a->mmdvm_watchdog_deadline = 0;
-    if (why) {
-        LOGW("mmdvm: RX ended, %s\n", why);
-        fm_reframe_reset(&a->mmdvm_rx_reframe);
-    } else {
-        LOGI("mmdvm: RX ended\n");
-    }
-    mmdvm_unkey_edge(a, now);
-}
-
-static void handle_mmdvm(app_t *a)
-{
-    uint8_t buf[FM_MAX_PKT_LEN + 64];
-    fm_packet_t pkt;
-
-    for (;;) {
-        ssize_t n = recv(a->mmdvm_sock, buf, sizeof(buf), 0);
-        if (n < 0) {
-            if (errno != EAGAIN && errno != EWOULDBLOCK)
-                log_recv_error("mmdvm", &a->mmdvm_recv_err_logged_ms, monotonic_ms());
-            break;
-        }
-        if (fm_parse(buf, (size_t)n, &pkt) != 0)
-            continue;
-
-        uint64_t now = monotonic_ms();
-
-        /* Keepalives are not traffic: they arrive every 5 s regardless of
-         * whether anyone is talking, so they must not feed the watchdog. */
-        if (pkt.type == FM_PKT_PING || pkt.type == FM_PKT_NONE)
-            continue;
-
-        switch (pkt.type) {
-        case FM_PKT_START:
-            /* Explicit start-of-transmission -- no edge inference needed.
-             * A repeat START without an intervening END shouldn't happen,
-             * but treat it idempotently rather than double-keying. */
-            if (pkt.callsign[0]) {
-                memcpy(a->mmdvm_peer_callsign, pkt.callsign, sizeof(a->mmdvm_peer_callsign));
-                LOGI("mmdvm: RX started  callsign=%s\n", a->mmdvm_peer_callsign);
-            } else {
-                LOGI("mmdvm: RX started\n");
-            }
-            fm_reframe_reset(&a->mmdvm_rx_reframe);
-            mmdvm_rx_start(a, now);
-            break;
-
-        case FM_PKT_DATA: {
-            /* MMDVM-Host can start sending FMD without a preceding FMS if
-             * we came up mid-transmission; key up on first audio too. */
-            mmdvm_rx_start(a, now);
-            fm_reframe_push(&a->mmdvm_rx_reframe, pkt.audio, pkt.nsamples);
-
-            int16_t frame[160];
-            while (fm_reframe_pop(&a->mmdvm_rx_reframe, frame))
-                mmdvm_rx_frame(a, frame, now);
-            break;
-        }
-
-        case FM_PKT_END: {
-            /* Don't strand the tail: pad the partial frame out and push it
-             * through, or it would be prepended to the next transmission. */
-            int16_t frame[160];
-            if (fm_reframe_flush(&a->mmdvm_rx_reframe, frame))
-                mmdvm_rx_frame(a, frame, now);
-            mmdvm_rx_end(a, now, NULL);
-            break;
-        }
-
-        default:
-            break;
-        }
-    }
+    app_t *a = arg;
+    a->rx_keyed = keyed;
+    if (keyed)
+        local_key_edge(a, now);
+    else
+        local_unkey_edge(a, now);
 }
 
 /* ── link RX handling ──────────────────────────────────────────────────── */
@@ -982,7 +825,7 @@ static void schedule_tick(app_t *a, uint64_t now)
 
 static void stats_tick(app_t *a, uint64_t now)
 {
-    stats_save(a->stats);
+    stats_save_async(a->stats);
     a->stats_deadline = now + STATS_SAVE_INTERVAL_MS;
 }
 
@@ -993,12 +836,12 @@ static void port_tick(app_t *a, uint64_t now)
     update_link_tx(a);
 }
 
-/* Backstops: MMDVM-Host ends a transmission with FME, and the link with an unkey. */
-static void mmdvm_watchdog(app_t *a, uint64_t now)
+static void radio_tick(app_t *a, uint64_t now)
 {
-    mmdvm_rx_end(a, now, "watchdog timeout, no FME received");
+    a->radio_ops->tick(a->radio, now);
 }
 
+/* A backstop: the link ends a transmission with an unkey. */
 static void link_watchdog(app_t *a, uint64_t now)
 {
     link_rx_end(a, now, "watchdog timeout, no unkey received");
@@ -1016,7 +859,7 @@ static void link_auto_off(app_t *a, uint64_t now)
 
 /* Every timer: an absolute deadline in app_t (0 = off), fired in this order. The schedule
  * goes first, as everything after it reads the settings, and the port's timers ahead of
- * the pacing tick that plays what they queue. */
+ * the radio's pacing tick that plays what they queue. */
 static const struct {
     size_t offset;
     void (*fire)(app_t *a, uint64_t now);
@@ -1024,9 +867,8 @@ static const struct {
     {offsetof(app_t, schedule_deadline),       schedule_tick},
     {offsetof(app_t, stats_deadline),          stats_tick},
     {offsetof(app_t, port_deadline),           port_tick},
-    {offsetof(app_t, pace_deadline),           pace_tick},
+    {offsetof(app_t, radio_deadline),          radio_tick},
     {offsetof(app_t, regen_deadline),          regen_tick},
-    {offsetof(app_t, mmdvm_watchdog_deadline), mmdvm_watchdog},
     {offsetof(app_t, link_watchdog_deadline),  link_watchdog},
     {offsetof(app_t, link_off_deadline),       link_auto_off},
 };
@@ -1039,7 +881,8 @@ static uint64_t *deadline(app_t *a, size_t i)
 
 static int next_timeout_ms(app_t *a, uint64_t now)
 {
-    a->port_deadline = port_next_deadline_ms(a->port);
+    a->port_deadline  = port_next_deadline_ms(a->port);
+    a->radio_deadline = a->radio_ops->next_deadline(a->radio);
     uint64_t min = 0;
     for (size_t i = 0; i < NTIMERS; i++) {
         uint64_t d = *deadline(a, i);
@@ -1054,7 +897,8 @@ static int next_timeout_ms(app_t *a, uint64_t now)
 
 static void check_all_timers(app_t *a, uint64_t now)
 {
-    a->port_deadline = port_next_deadline_ms(a->port);
+    a->port_deadline  = port_next_deadline_ms(a->port);
+    a->radio_deadline = a->radio_ops->next_deadline(a->radio);
     for (size_t i = 0; i < NTIMERS; i++) {
         uint64_t d = *deadline(a, i);
         if (d && now >= d)
@@ -1067,20 +911,30 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
-    bool check_only = false;
+    bool check_only = false, ptt_off = false, rx_level = false, tx_level = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
             check_only = true;
+        } else if (strcmp(argv[i], "--ptt-off") == 0) {
+            ptt_off = true;
+        } else if (strcmp(argv[i], "--rx-level") == 0) {
+            rx_level = true;
+        } else if (strcmp(argv[i], "--tx-level") == 0) {
+            tx_level = true;
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
         }
     }
+
+    /* rb-nano receive level: before the config, which may not be done yet. */
+    if (rx_level)
+        return radio_rbnano_rx_level() < 0 ? 1 : 0;
 
     /* Too large for the thread stack: config_t's schedule alone is tens of kB. */
     app_t *a = calloc(1, sizeof(*a));
@@ -1093,7 +947,18 @@ int main(int argc, char *argv[])
     /* Carry on past a bad config far enough to check message content too, so
      * one run reports everything. Nothing below starts until all of it passes:
      * better off the air than on it with a setting quietly ignored. */
+    if (ptt_off)
+        log_set_level("error");
     int config_rc = config_load(&a->cfg, config_path);
+
+    /* systemd's ExecStopPost, after any exit, a crash too: a radio interface that drives
+     * a PTT line sets it off. The kernel does not when a process dies holding it. */
+    if (ptt_off) {
+        int rc = a->cfg.radio.interface == RADIO_RBNANO ? radio_rbnano_ptt_off() : 0;
+        config_free(&a->cfg);
+        free(a);
+        return rc < 0 ? 1 : 0;
+    }
 
     const char *vocab_dirs[] = {
         "user_8k", "vocab_8k",
@@ -1116,23 +981,20 @@ int main(int argc, char *argv[])
     config_prune_messages(&a->cfg);
     a->base = a->cfg;
 
+    /* rb-nano transmit level: the transmit settings of a config that passes. */
+    if (tx_level) {
+        if (a->cfg.radio.interface != RADIO_RBNANO) {
+            LOGE("usrp-rc: --tx-level needs [radio] interface = rb-nano\n");
+            return 1;
+        }
+        return radio_rbnano_tx_level(&a->cfg.rbnano) < 0 ? 1 : 0;
+    }
+
     if (check_only) {
         printf("usrp-rc: %s OK (%d messages defined, %d in use)\n", config_path, defined, a->cfg.nmessages);
         return 0;
     }
 
-    if (a->cfg.link.enabled) {
-        printf("usrp-rc: mmdvm %s:%u <-> %s:%u   link %s:%u <-> %s:%u (%s)\n",
-               a->cfg.mmdvm.local_address, a->cfg.mmdvm.local_port,
-               a->cfg.mmdvm.rpt_address,   a->cfg.mmdvm.rpt_port,
-               a->cfg.link.bind_address,   a->cfg.link.local_port,
-               a->cfg.link.remote_host,    a->cfg.link.remote_port,
-               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm");
-    } else {
-        printf("usrp-rc: mmdvm %s:%u <-> %s:%u   link disabled (standalone repeater)\n",
-               a->cfg.mmdvm.local_address, a->cfg.mmdvm.local_port,
-               a->cfg.mmdvm.rpt_address,   a->cfg.mmdvm.rpt_port);
-    }
     printf("usrp-rc: %d messages defined, %d in use\n", defined, a->cfg.nmessages);
 
     if (port_create(&a->port, &a->cfg, a->vocab) != 0) {
@@ -1183,38 +1045,40 @@ int main(int argc, char *argv[])
     struct sigaction sa = { .sa_handler = sig_handler };
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT,  &sa, NULL);
+    sigaction(SIGHUP,  &sa, NULL);   /* a stop like the others: PTT off on the way out */
     signal(SIGPIPE, SIG_IGN);
 
-    a->mmdvm_sock = make_udp_socket(a->cfg.mmdvm.local_address, a->cfg.mmdvm.local_port,
-                                    a->cfg.mmdvm.rpt_address,   a->cfg.mmdvm.rpt_port);
-    if (a->mmdvm_sock < 0)
+    a->epfd = epoll_create1(0);
+    if (a->epfd < 0) {
+        perror("epoll_create1");
+        return 1;
+    }
+
+    const radio_events_t rev = {
+        .rx_key = radio_rx_key, .rx_frame = radio_rx_frame, .tx_tick = radio_tx_tick, .arg = a,
+    };
+    a->radio_ops = a->cfg.radio.interface == RADIO_RBNANO ? &radio_rbnano_ops : &radio_mmdvm_ops;
+    if (a->radio_ops->create(&a->radio, &a->cfg, a->epfd, &rev) != 0)
         return 1;
 
     if (a->cfg.link.enabled) {
         a->link_sock = make_udp_socket(a->cfg.link.bind_address, a->cfg.link.local_port,
                                        a->cfg.link.remote_host,  a->cfg.link.remote_port);
-        if (a->link_sock < 0) {
-            close(a->mmdvm_sock);
+        if (a->link_sock < 0)
             return 1;
-        }
-    }
-
-    a->epfd = epoll_create1(0);
-    if (a->epfd < 0) {
-        perror("epoll_create1");
-        close(a->mmdvm_sock);
-        close(a->link_sock);
-        return 1;
-    }
-
-    struct epoll_event ev = {0};
-    ev.events  = EPOLLIN;
-    ev.data.fd = a->mmdvm_sock;
-    epoll_ctl(a->epfd, EPOLL_CTL_ADD, a->mmdvm_sock, &ev);
-    if (a->link_sock >= 0) {
-        ev.data.fd = a->link_sock;
+        struct epoll_event ev = {.events = EPOLLIN, .data.fd = a->link_sock};
         epoll_ctl(a->epfd, EPOLL_CTL_ADD, a->link_sock, &ev);
     }
+
+    char radio_desc[160];
+    a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
+    if (a->cfg.link.enabled)
+        printf("usrp-rc: %s   link %s:%u <-> %s:%u (%s)\n", radio_desc,
+               a->cfg.link.bind_address,   a->cfg.link.local_port,
+               a->cfg.link.remote_host,    a->cfg.link.remote_port,
+               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm");
+    else
+        printf("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
 
     if (crx_create(&a->crx, &a->cfg, a->epfd, crx_run, a) != 0) {
         LOGE("usrp-rc: failed to init the control terminal\n");
@@ -1249,12 +1113,13 @@ int main(int argc, char *argv[])
         /* Packets first: after a stall, one already waiting must refresh its
          * watchdog before the watchdog is checked. */
         for (int i = 0; i < n; i++) {
-            if (events[i].data.fd == a->mmdvm_sock)
-                handle_mmdvm(a);
-            else if (events[i].data.fd == a->link_sock)
+            int fd = events[i].data.fd;
+            if (a->radio_ops->handle(a->radio, fd))
+                continue;
+            if (fd == a->link_sock)
                 handle_link(a);
             else if (a->crx)
-                crx_handle(a->crx, events[i].data.fd);
+                crx_handle(a->crx, fd);
         }
         check_all_timers(a, monotonic_ms());
         if (a->crx && crx_connected(a->crx))
@@ -1267,7 +1132,7 @@ int main(int argc, char *argv[])
     a->link_up = false;   /* don't leave the peer keyed */
     update_link_tx(a);
     close(a->epfd);
-    close(a->mmdvm_sock);
+    a->radio_ops->destroy(a->radio);
     if (a->link_sock >= 0) close(a->link_sock);
     if (a->opus) opus_codec_destroy(a->opus);
     jitter_buffer_destroy(a->jb);

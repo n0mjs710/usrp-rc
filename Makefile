@@ -12,12 +12,19 @@ STATEDIR   ?= /var/local/usrp-rc
 CC      ?= gcc
 CFLAGS  += -std=c11 -O2 -Wall -Wextra -D_GNU_SOURCE -fPIE \
             $(shell pkg-config --cflags opus)
-LDFLAGS += -pie
+LDFLAGS += -pie -pthread
 LDLIBS  += $(shell pkg-config --libs opus) -lm
 
 BUILDDIR  = build
 
 SRCS = src/main.c \
+       src/radio_mmdvm.c \
+       src/radio_rbnano.c \
+       src/mixer.c \
+       src/fm_dsp.c \
+       src/pcm.c \
+       src/gpio.c \
+       src/net.c \
        src/config.c \
        src/usrp_protocol.c \
        src/fm_protocol.c \
@@ -51,6 +58,7 @@ HARNESS_SRCS = src/port.c \
                src/morse.c \
                src/message.c \
                src/schedule.c \
+               src/fm_dsp.c \
                src/log.c
 HARNESS_OBJS = $(patsubst %.c,$(BUILDDIR)/%.o,$(HARNESS_SRCS))
 HARNESS      = $(BUILDDIR)/tests/port_harness
@@ -60,7 +68,7 @@ HARNESS      = $(BUILDDIR)/tests/port_harness
 # only — not part of the normal build).
 VOCAB_SRC ?= /home/cort/rc/vocab_pcm
 
-.PHONY: all clean install uninstall vocab check
+.PHONY: all clean install uninstall vocab check rbnano-loop
 
 all: $(TARGET) $(CRX)
 
@@ -90,7 +98,7 @@ $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
-                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/vocab.o \
+                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
                  $(BUILDDIR)/src/log.o
 
 $(DTMF_TEST): $(BUILDDIR)/tests/dtmf_test.o $(DTMF_TEST_OBJS)
@@ -108,13 +116,25 @@ CONFIG_TEST_OBJS = $(filter-out $(BUILDDIR)/src/port.o,$(HARNESS_OBJS))
 $(CONFIG_TEST): $(BUILDDIR)/tests/config_test.o $(CONFIG_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
+FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
+
+$(FM_DSP_TEST): $(BUILDDIR)/tests/fm_dsp_test.o $(BUILDDIR)/src/fm_dsp.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
+# Hardware loop test for the rb-nano interface: not part of check. See the file.
+RBNANO_LOOP = $(BUILDDIR)/tests/rbnano_loop
+$(RBNANO_LOOP): $(BUILDDIR)/tests/rbnano_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/pcm.o $(BUILDDIR)/src/mixer.o $(BUILDDIR)/src/log.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+rbnano-loop: $(RBNANO_LOOP)
+
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST)
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FM_DSP_TEST)
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
 
 -include $(DEPFILES)

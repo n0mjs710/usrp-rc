@@ -1,4 +1,5 @@
 #include "config.h"
+#include "fm_dsp.h"
 #include "log.h"
 #include "util.h"
 #include "usrp_protocol.h"
@@ -6,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <strings.h>
 #include <stddef.h>
 #include <stdarg.h>
@@ -21,6 +23,25 @@ void config_defaults(config_t *cfg)
     cfg->mmdvm.local_port = 4810;
     strncpy(cfg->mmdvm.rpt_address, "127.0.0.1", sizeof(cfg->mmdvm.rpt_address) - 1);
     cfg->mmdvm.rpt_port = 3810;
+
+    cfg->radio.interface = RADIO_MMDVM;
+    cfg->rbnano.rx_audio         = -1;
+    cfg->rbnano.rx_access        = RX_ACCESS_COS;
+    cfg->rbnano.rx_carrier       = -1;   /* cos when used: -1 shows it was not set */
+    cfg->rbnano.rx_tone          = -1;
+    cfg->rbnano.rx_noise_open    = 5.0;
+    cfg->rbnano.rx_noise_close   = -3.0;
+    cfg->rbnano.rx_noise_strong  = 3.0;
+    cfg->rbnano.rx_noise_tail_ms = 250;
+    cfg->rbnano.rx_tone_tail_ms  = 200;
+    cfg->rbnano.rx_gain          = 1.0;
+    cfg->rbnano.rx_boost_db      = 0.0;
+    cfg->rbnano.tx_tone          = TX_TONE_NONE;
+    cfg->rbnano.tx_tone_level    = 0.1;
+    cfg->rbnano.tx_ste           = TX_STE_NONE;
+    cfg->rbnano.tx_audio         = -1;
+    cfg->rbnano.tx_level_db      = 0.0;
+    cfg->rbnano.tx_limit         = NAN;   /* not set: the most */
 
     cfg->link.enabled       = true;
     cfg->link.remote_port  = 34001;
@@ -134,6 +155,13 @@ typedef struct {
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
+static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
+static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
+static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
+static const char *const RX_ACCESS_CHOICES[] = {"cos", "ctcss", "or", "and", NULL};
+static const char *const RX_TONE_CHOICES[]   = {"input", "decode", NULL};
+static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
+static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", NULL};
 
 #define MEMBER_SIZE(type, m) sizeof(((type *)0)->m)
 #define FIELD(sec, k, ft, m, lo, hi) \
@@ -152,6 +180,29 @@ static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", N
 static const field_t FIELDS[] = {
     STR("",       "callsign",    callsign),
     CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES),
+
+    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
+
+    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES),
+    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES),
+    CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES),
+    CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES),
+    DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
+    DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0),
+    DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60),
+    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0),
+    DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60),
+    INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000),
+    INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000),
+    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6),
+    DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10),
+    CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES),
+    DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
+    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3),
+    CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
+    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
+    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0),
+    DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
 
     STR("mmdvm",  "local_address", mmdvm.local_address),
     PORT("mmdvm", "local_port",    mmdvm.local_port),
@@ -252,7 +303,7 @@ static const field_t FIELDS[] = {
 #define EXTERNAL_SECTION "external"
 
 static const char *const SECTIONS[] = {
-    "log", "mmdvm", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
+    "log", "radio", "mmdvm", "rb-nano", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
     MACROS_SECTION, SCHEDULE_SECTION,
     EXTERNAL_SECTION, NULL,
 };
@@ -1013,7 +1064,7 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
                 snprintf(w->clip, sizeof(w->clip), "%.*s", (int)(len - 6), tok + 5);
             }
         } else if (strchr(tok, '{')) {
-            cfg_err("%s: unknown placeholder '%s' (see MANUAL.md 5.5 for the list; each must be its own word)\n",
+            cfg_err("%s: unknown placeholder '%s' (see MANUAL.md 7.5 for the list; each must be its own word)\n",
                     path, tok);
         } else if (parse_voice_gap(tok, &gap_ms)) {
             if (gap_ms > 60000)
@@ -1459,7 +1510,7 @@ static bool parse_window(const char *text, int *start, int *end)
 /* Why a setting can't go in a macro, or NULL if it can. */
 static const char *not_in_macro(const field_t *f)
 {
-    static const char *const STARTUP_SECTIONS[] = {"", "log", "mmdvm", "link", "stats", "state", "crx", NULL};
+    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx", NULL};
     static const char *const STARTUP_KEYS[] = {
         "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_message",
         "dtmf.regen_code", "dtmf.regen_tone_ms", "dtmf.regen_gap_ms", "dtmf.regen_lead_ms",
@@ -2274,6 +2325,68 @@ static bool check_ref(void *arg, const char *section, const char *key, const cha
     return false;
 }
 
+static bool ctcss_tone(double hz)
+{
+    return fm_ctcss_index(hz) >= 0;
+}
+
+/* The combinations in the manual, Radio interface: each error is one that cannot work.
+ * A setting that rx_access does not use is a warning, and is set to -1. */
+static void validate_rbnano(config_rbnano_t *c)
+{
+    static const char *const ACCESS[] = {"cos", "ctcss", "or", "and"};
+    bool use_cos = c->rx_access != RX_ACCESS_CTCSS, use_tone = c->rx_access != RX_ACCESS_COS;
+
+    if (c->rx_audio < 0)
+        cfg_err("rb-nano.rx_audio is required: flat or processed\n");
+    if (!use_cos && c->rx_carrier >= 0)
+        LOGW("config: rb-nano.rx_carrier is set, but rx_access = ctcss does not use it\n");
+    if (!use_tone && c->rx_tone >= 0)
+        LOGW("config: rb-nano.rx_tone is set, but rx_access = cos does not use it\n");
+    if (use_tone && c->rx_tone < 0)
+        cfg_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
+                ACCESS[c->rx_access]);
+    c->rx_carrier = !use_cos ? -1 : c->rx_carrier < 0 ? RX_CARRIER_COS : c->rx_carrier;
+    if (!use_tone)
+        c->rx_tone = -1;
+
+    if (c->rx_audio == AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
+        cfg_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
+    if (c->rx_carrier == RX_CARRIER_NOISE && c->rx_noise_ref == 0)
+        cfg_err("rb-nano.rx_noise_ref is required with rx_carrier = noise: measure it with usrp-rc --rx-level\n");
+    if (c->rx_audio == AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
+        cfg_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
+    if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))
+        cfg_err("rb-nano.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
+
+    if (c->tx_tone != TX_TONE_NONE && !ctcss_tone(c->tx_tone_hz))
+        cfg_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
+    if (c->tx_audio < 0)
+        cfg_err("rb-nano.tx_audio is required: flat or processed\n");
+    if (c->tx_tone == TX_TONE_MAIN && c->tx_audio == AUDIO_PROCESSED)
+        cfg_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
+    if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
+        cfg_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
+
+    /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
+    double max_db = config_tx_limit_max_db(c);
+    c->tx_limit_off = c->tx_limit == 0.0;
+    c->tx_limit_db = isnan(c->tx_limit) || c->tx_limit_off ? max_db : c->tx_limit;
+    if (!c->tx_limit_off && c->tx_limit_db > max_db + 0.005)
+        cfg_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
+                "clipper its 2 dB%s; 0 = off\n", c->tx_limit_db, max_db,
+                c->tx_tone == TX_TONE_MAIN ? " and the CTCSS tone its share" : "");
+    if (c->tx_limit_off)
+        LOGW("config: rb-nano.tx_limit = 0: no clipper. Loud audio can clip the DAC and "
+             "overdeviate the transmitter\n");
+}
+
+double config_tx_limit_max_db(const config_rbnano_t *c)
+{
+    double share = c->tx_tone == TX_TONE_MAIN ? c->tx_tone_level : 0.0;
+    return -2.0 + 20.0 * log10(1.0 - share);
+}
+
 static void validate(const entries_t *es, const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
@@ -2407,6 +2520,8 @@ int config_load(config_t *cfg, const char *path)
     read_macros(&es, cfg);
     read_schedule(&es, cfg);
 
+    if (cfg->radio.interface == RADIO_RBNANO)
+        validate_rbnano(&cfg->rbnano);
     validate(&es, cfg);
     entries_free(&es);
     return s_errors ? -1 : 0;

@@ -58,6 +58,16 @@ int main(void)
     check("a reset is saved at once", is(s, 0, 0, 0, 0));
     stats_destroy(s);
 
+    stats_create(&s, path);
+    stats_record(s, true, 7.0);
+    stats_save_async(s);
+    stats_record(s, true, 3.0);
+    stats_save_async(s);   /* while the first may still be writing */
+    stats_destroy(s);      /* waits for the writer */
+    stats_create(&s, path);
+    check("saves on the writer thread land, the last one last", is(s, 0, 0, 2, 10));
+    stats_destroy(s);
+
     write_file(path, "garbage\nlocal -1 5\nlink 4 20.5\nlocal x\n");
     stats_create(&s, path);
     check("a damaged file keeps what it can", is(s, 0, 0, 4, 20.5));
@@ -78,6 +88,8 @@ int main(void)
     stats_record(s, false, 60.0);
     check("an unwritable file fails the save but keeps counting",
           stats_save(s) != 0 && is(s, 1, 60, 0, 0));
+    stats_save_async(s);
+    check("a failed save on the writer is tried again at the next save", stats_save(s) != 0);
     stats_destroy(s);
 
     printf(s_fail ? "stats_test: FAIL (%d)\n" : "stats_test: PASS\n", s_fail);

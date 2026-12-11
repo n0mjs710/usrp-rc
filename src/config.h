@@ -97,6 +97,54 @@ typedef struct {
     uint16_t rpt_port;
 } config_mmdvm_t;
 
+typedef enum { RADIO_MMDVM, RADIO_RBNANO } radio_interface_t;
+
+typedef struct {
+    radio_interface_t interface;
+} config_radio_t;
+
+/* [rb-nano]: the rb-nano interface board for the NanoPi NEO. Its pins and audio device
+ * are fixed by the board, not settings. rx_audio and tx_audio have no default: -1 until
+ * set. flat = the radio's audio path is bypassed (discriminator out, modulator in);
+ * processed = the radio's own audio path (speaker or line out, mic in).
+ * rx_access says what makes the receiver active: COS, CTCSS, either or both. After the
+ * load, rx_carrier and rx_tone are -1 when rx_access does not use them. */
+typedef enum { AUDIO_FLAT, AUDIO_PROCESSED } audio_path_t;
+typedef enum { RX_ACCESS_COS, RX_ACCESS_CTCSS, RX_ACCESS_OR, RX_ACCESS_AND } rx_access_t;
+typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
+typedef enum { RX_TONE_INPUT, RX_TONE_DECODE } rx_tone_t;
+typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
+typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE } tx_ste_t;
+
+typedef struct {
+    int    rx_audio;           /* audio_path_t */
+    int    rx_access;          /* rx_access_t */
+    int    rx_carrier;         /* rx_carrier_t */
+    int    rx_tone;            /* rx_tone_t */
+    double rx_tone_hz;
+    double rx_noise_ref;       /* dBFS; 0 = not set */
+    double rx_noise_open;      /* dB of quieting */
+    double rx_noise_close;     /* dB relative to rx_noise_open, 0 or below */
+    double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
+    int    rx_noise_tail_ms;
+    int    rx_tone_tail_ms;    /* decode: tail after the tone is lost */
+    double rx_boost_db;        /* codec ADC gain, 0 to 6 dB, 1.5 dB a step */
+    double rx_gain;
+    int    tx_tone;            /* tx_tone_t */
+    double tx_tone_hz;
+    double tx_tone_level;
+    int    tx_ste;             /* tx_ste_t */
+    int    tx_audio;           /* audio_path_t */
+    double tx_limit;           /* as in the file: dBFS, 0 = off, NAN = not set: the most */
+    bool   tx_limit_off;       /* from tx_limit: no clipper */
+    double tx_limit_db;        /* from tx_limit: the clip level, dBFS */
+    double tx_level_db;        /* the codec's analog line output */
+} config_rbnano_t;
+
+/* The highest tx_limit, dBFS: the clipper and its filter need 2 dB of headroom, and a
+ * tone on MAIN needs its share of full scale. */
+double config_tx_limit_max_db(const config_rbnano_t *c);
+
 typedef struct {
     bool         enabled;   /* false = standalone local repeater; no link socket at all */
     char         remote_host[256];
@@ -343,7 +391,9 @@ typedef struct {
 
 typedef struct {
     char             callsign[CFG_CALLSIGN_STR];  /* letters and digits; {call} in messages */
+    config_radio_t   radio;
     config_mmdvm_t   mmdvm;
+    config_rbnano_t  rbnano;
     config_link_t    link;
     config_audio_t   audio;
     config_timers_t  timers;

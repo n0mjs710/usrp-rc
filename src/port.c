@@ -50,7 +50,7 @@ struct port {
 
     bool          mmdvm_active;
     bool          link_active;
-    uint64_t      cor_up_ms;
+    uint64_t      cos_up_ms;
     port_source_t last_source;
 
     /* Time-out timers, one for each source. The local timer resets at the courtesy
@@ -209,7 +209,7 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
  * repeater up. */
 static bool local_active(const port_t *p) { return !p->down && p->mmdvm_active && !p->local_timed_out; }
 static bool link_active(const port_t *p)  { return !p->down && p->link_active && !p->link_timed_out; }
-static bool cor_active(const port_t *p)   { return local_active(p) || link_active(p); }
+static bool cos_active(const port_t *p)   { return local_active(p) || link_active(p); }
 
 /* Where the repeater rests when nothing is being repeated. */
 static port_state_t rest_state(const port_t *p)
@@ -223,7 +223,7 @@ static void update_ptt(port_t *p)
 {
     const char *why;
     bool want = true;
-    if (cor_active(p)) {
+    if (cos_active(p)) {
         why = local_active(p) ? "repeat" : "link-fwd";
     } else if (ctrl_buf_playing(p) || p->ctrl.on_drain || mix_playing(p)) {
         why = "controller";
@@ -416,7 +416,7 @@ static void play_courtesy_tone(port_t *p, uint64_t now)
 /* Controller audio still playing finishes first, as in on_ct_delay(). */
 static void impolite_id_after_mix(port_t *p, uint64_t now)
 {
-    if (cor_active(p))
+    if (cos_active(p))
         return;
     if (ctrl_buf_playing(p)) {
         if (p->state == PORT_TAIL && !p->ctrl.on_drain)
@@ -453,7 +453,7 @@ static void do_impolite_id(port_t *p, uint64_t now)
 /* Same pause before the CT as follows any other message in the tail. */
 static void message_then_ct(port_t *p, uint64_t now)
 {
-    if (p->state == PORT_TAIL && !cor_active(p))
+    if (p->state == PORT_TAIL && !cos_active(p))
         schedule_ct_delay(p, now);
 }
 
@@ -590,7 +590,7 @@ static void on_ct_delay(port_t *p, uint64_t now)
 
 static void tail_finish(port_t *p, uint64_t now)
 {
-    if (cor_active(p))
+    if (cos_active(p))
         return;
     if (p->state == PORT_TAIL) {
         port_state_t rest = rest_state(p);
@@ -619,7 +619,7 @@ static bool tail_play(port_t *p, uint64_t now)
 static void on_hang(port_t *p, uint64_t now)
 {
     p->hang_deadline = 0;
-    if (cor_active(p))
+    if (cos_active(p))
         return;
     /* Never drop PTT over audio: an ID that came due in the hang finishes first. */
     if (ctrl_buf_playing(p)) {
@@ -665,7 +665,7 @@ static void on_timeout(port_t *p, port_source_t source, uint64_t now)
     const char *src = source == SRC_LOCAL ? "local" : "link";
 
     /* The other source carries on being repeated. */
-    if (cor_active(p)) {
+    if (cos_active(p)) {
         LOGW("timeout: %s timed out; repeating %s only until it unkeys\n",
              src, source == SRC_LOCAL ? "link" : "local");
         return;
@@ -692,11 +692,11 @@ static void on_id(port_t *p, uint64_t now)
         do_mandatory_id(p, now);
 }
 
-/* ── COR edge handling ─────────────────────────────────────────────────── */
+/* ── COS edge handling ─────────────────────────────────────────────────── */
 
-static void cor_active_edge(port_t *p, port_source_t source, uint64_t now)
+static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
 {
-    p->cor_up_ms         = now;
+    p->cos_up_ms         = now;
     p->hang_deadline     = 0;
     p->ct_delay_deadline = 0;
 
@@ -708,24 +708,24 @@ static void cor_active_edge(port_t *p, port_source_t source, uint64_t now)
     const char *action = source == SRC_LOCAL
         ? (p->cfg->link.enabled && p->link_up ? "repeat + link-fwd" : "repeat")
         : "rf-fwd";
-    LOGI("cor: ACTIVE  source=%s  -> %s\n", src, action);
+    LOGI("cos: ACTIVE  source=%s  -> %s\n", src, action);
 
     if (p->state != PORT_ACTIVE)
         port_transition(p, PORT_ACTIVE, now);
 }
 
-static void cor_idle_edge(port_t *p, port_source_t source, uint64_t now)
+static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
 {
-    double duration_s = (double)(now - p->cor_up_ms) / 1000.0;
+    double duration_s = (double)(now - p->cos_up_ms) / 1000.0;
     const char *src = source == SRC_LOCAL ? "local" : "link";
-    LOGI("cor: IDLE  source=%s  held=%.1fs\n", src, duration_s);
+    LOGI("cos: IDLE  source=%s  held=%.1fs\n", src, duration_s);
 
     if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
         /* A valid command is never a kerchunk, however quickly it was entered, and an ID
          * under the keyup finishes in a tail like any other. */
         if (p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk && !p->reply
             && !mix_playing(p)) {
-            LOGD("cor: kerchunk (%.1fs < %.1fs)  — ignored\n",
+            LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
                     duration_s, p->cfg->timers.kerchunk);
             p->local_tot_used_s    = 0.0;
             if (p->id_deadline == 0)
@@ -777,12 +777,12 @@ static void start_link_timer(port_t *p, uint64_t now)
 
 /* After either source keys or unkeys: an edge of the two together, a time-out
  * released, and PTT. */
-static void cor_changed(port_t *p, port_source_t source, bool was_active, bool released, uint64_t now)
+static void cos_changed(port_t *p, port_source_t source, bool was_active, bool released, uint64_t now)
 {
-    bool active = cor_active(p);
+    bool active = cos_active(p);
     if (active != was_active) {
-        if (active) cor_active_edge(p, source, now);
-        else        cor_idle_edge(p, source, now);
+        if (active) cos_active_edge(p, source, now);
+        else        cos_idle_edge(p, source, now);
     }
     if (released)
         timeout_released(p, source, now);
@@ -791,7 +791,7 @@ static void cor_changed(port_t *p, port_source_t source, bool was_active, bool r
 
 void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
 {
-    bool old_combined = cor_active(p);
+    bool old_combined = cos_active(p);
     bool released = !active && p->local_timed_out;
 
     if (active && p->down) {
@@ -814,12 +814,12 @@ void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
         p->last_source = SRC_LOCAL;
     else if (link_active(p))
         p->last_source = SRC_LINK;
-    cor_changed(p, SRC_LOCAL, old_combined, released, now);
+    cos_changed(p, SRC_LOCAL, old_combined, released, now);
 }
 
 void port_on_link_keyup(port_t *p, bool active, uint64_t now)
 {
-    bool old_combined = cor_active(p);
+    bool old_combined = cos_active(p);
     bool released = !active && p->link_timed_out;
 
     if (active) {
@@ -834,7 +834,7 @@ void port_on_link_keyup(port_t *p, bool active, uint64_t now)
         p->last_source = SRC_LINK;
     else if (local_active(p))
         p->last_source = SRC_LOCAL;
-    cor_changed(p, SRC_LINK, old_combined, released, now);
+    cos_changed(p, SRC_LINK, old_combined, released, now);
 }
 
 void port_arm_echo(port_t *p)
@@ -941,12 +941,12 @@ void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint
 
     /* A station still keyed (a command ended with D) is repeated at once, and the
      * reply waits for its tail like any other. */
-    if (cor_active(p)) {
+    if (cos_active(p)) {
         if (p->mmdvm_active)
             start_local_timer(p, now);
         if (p->link_active)
             start_link_timer(p, now);
-        cor_active_edge(p, p->mmdvm_active ? SRC_LOCAL : SRC_LINK, now);
+        cos_active_edge(p, p->mmdvm_active ? SRC_LOCAL : SRC_LINK, now);
     }
     port_queue_reply(p, reply, n, now);
     update_ptt(p);
