@@ -222,7 +222,7 @@ Use this command to hear how your signal sounds through the repeater.
 ### 2.8 Read a message
 
 Enter `4` and a number of two digits, then unkey. The repeater plays the message that the
-operator assigns to that number. For example, `417` will play the message stored with id=17.
+operator assigns to that number. For example, `417` will play the message set in `[dtmf] read_17`.
 
 - The number always has two digits. For number 1, enter `401`.
 - If the number has no message, nothing plays.
@@ -502,7 +502,9 @@ the quieting of each signal.
 
 ### 5.5 CTCSS decode
 
-The internal CTCSS decoder is performed in software using the Goertzel algorithm.
+The internal CTCSS decoder is performed in software. It mixes the audio down with a
+quadrature oscillator at `rx_tone_hz` and measures the frequency from the phase change.
+This rejects adjacent tones, even 150.0 and 151.4 Hz, much faster than a filter can.
 
 | Setting | Default | Function |
 | --- | --- | --- |
@@ -553,12 +555,13 @@ The voice high-pass filter keeps voice out of the CTCSS band. CTCSS is added aft
 the clipper, so the clipper does not change the CTCSS level.
 
 If you use a modulator input that does not provide an IDC (instantaneous deviation control)
-it is strongly recommended that you enable usrp-rc clipper/filer. The clipper clips at 
+it is strongly recommended that you enable usrp-rc clipper/filter. The clipper clips at 
 `tx_limit`, in dBFS. The low-pass filter after it removes the harmonics of the clipping, 
-so no squared-off audio goes to the transmitter. The filter needs 2.63 dB of headroom, 
+so no squared-off audio goes to the transmitter. The filter needs 2 dB of headroom, 
 and a CTCSS tone on MAIN also uses a portion of available deviation. Thus the highest 
-`tx_limit` is −2.63 dBFS, less the share of the CTCSS tone when `tx_tone = main`. 
-At -2.63dBFS, the clipper only protects the transmit path from audio that clips the DAC.
+`tx_limit` is −2 dBFS, less the share of the CTCSS tone when `tx_tone = main`, for example
+−2.63 dBFS with `tx_tone_level = 0.07`. This highest value is the default: there, the
+clipper only protects the transmit path from audio that clips the DAC.
 
 A lower `tx_limit` is a deviation limiter: set it with the transmit level procedure.
 See [Transmit level](#transmit-level).
@@ -636,7 +639,7 @@ Procedure:
 
 5. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
    increase `rx_boost_db` until the peak is −15 dBFS or more. `-` decreases it. Each step
-   is 1.5 dB, to a maximum of 10 dB.
+   is 1.5 dB, to a maximum of 6 dB.
 
 6. Make note of the setting for `rx_boost_db` if not 0. If `rx_carrier = noise`, make note of
    `rx_noise_ref` shown. These numbers will be needed in a moment.
