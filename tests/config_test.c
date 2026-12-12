@@ -43,6 +43,12 @@ static const test_case_t CASES[] = {
         "tx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\ntx_ste = chicken\n", NULL},
     {"rb-nano: no rx_audio", BASE RBNANO "rx_carrier = cos\ntx_audio = flat\n", "rb-nano.rx_audio is required"},
     {"rb-nano: no tx_audio", BASE RBNANO "rx_audio = flat\nrx_carrier = cos\n", "rb-nano.tx_audio is required"},
+    {"rb-nano: 180 degree reverse burst, chicken time set", BASE RBNANO
+        "rx_audio = processed\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\n"
+        "tx_ste = reverse_180\ntx_chicken_ms = 300\n", NULL},
+    {"rb-nano: chicken time not a multiple of 20 ms", BASE RBNANO
+        "rx_audio = processed\ntx_audio = flat\ntx_tone = main\ntx_tone_hz = 100\n"
+        "tx_ste = chicken\ntx_chicken_ms = 250\n", "not a multiple of 20 ms"},
     {"rb-nano: rx_boost_db above 6 dB", BASE RBNANO
         "rx_audio = flat\ntx_audio = flat\nrx_boost_db = 7.5\n", "out of range"},
     {"rb-nano: noise squelch with no reference", BASE RBNANO

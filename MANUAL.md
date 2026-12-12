@@ -527,7 +527,7 @@ The MAIN output carries the voice or voice+CTCSS. The AUX may be configured to c
 | | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
 | `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
 | | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
-| `tx_ste` | `none`, `chicken`, `reverse` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
+| `tx_ste` | `none`, `chicken`, `reverse`, `reverse_180` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
 
 CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and usrp-rc must provide pre-emphasis
 
@@ -584,11 +584,15 @@ is available by way of the onboard dual-time constant squelch, or the built-in a
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
 | `none` | The transmitter stops. | 0 ms |
-| `chicken` | The CTCSS tone stops. The transmitter stays on with no CTCSS tone, then stops. | 200 ms |
-| `reverse` | The phase of the CTCSS tone shifts −120°. The transmitter stays on, then stops. | 180 ms |
+| `chicken` | The CTCSS tone stops. The transmitter stays on with no CTCSS tone, then stops. | `tx_chicken_ms`, 200 ms by default |
+| `reverse` | The phase of the CTCSS tone shifts −120°, the Motorola standard. The transmitter stays on, then stops. | 180 ms |
+| `reverse_180` | The phase of the CTCSS tone shifts 180°, the other common standard. The transmitter stays on, then stops. | 160 ms |
 
-The reverse burst follows the Motorola convention. Other manufacturers use 180° for
-150 ms.
+`tx_chicken_ms` sets the chicken burst in 20 ms steps, 20 to 1000 ms. The reverse bursts
+are fixed: a receiver mutes only on a burst of the length it expects, and a burst that is
+too long or too short lets the audio through. Most non-Motorola radios honor the Motorola
+burst. The 180° standard is 150 ms; it is sent as 160 ms, because the transmitter drops on
+a 20 ms boundary and a short burst may not mute.
 
 The controller releases the transmitter at the end of the hang. See
 [6](#6-transmission-cycle). The burst starts when the last audio has left the codec, 
@@ -1972,7 +1976,8 @@ board sets the pins and the codec device: they have no settings.
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#transmit-level). |
-| `tx_ste` | `none` | `none`, `chicken`, `reverse` | See [5.7](#57-transmit-squelch-tail-elimination) |
+| `tx_ste` | `none` | `none`, `chicken`, `reverse`, `reverse_180` | See [5.7](#57-transmit-squelch-tail-elimination) |
+| `tx_chicken_ms` | `200` | 20-1000, a multiple of 20 | Length of the chicken burst, ms |
 | `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
 | `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
 | `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, dB |

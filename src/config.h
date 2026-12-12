@@ -114,7 +114,8 @@ typedef enum { RX_ACCESS_COS, RX_ACCESS_CTCSS, RX_ACCESS_OR, RX_ACCESS_AND } rx_
 typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
 typedef enum { RX_TONE_INPUT, RX_TONE_DECODE } rx_tone_t;
 typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
-typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE } tx_ste_t;
+/* reverse: Motorola, -120 degrees for 180 ms. reverse_180: 180 degrees for 150 ms. */
+typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE, TX_STE_REVERSE_180 } tx_ste_t;
 
 typedef struct {
     int    rx_audio;           /* audio_path_t */
@@ -134,6 +135,7 @@ typedef struct {
     double tx_tone_hz;
     double tx_tone_level;
     int    tx_ste;             /* tx_ste_t */
+    int    tx_chicken_ms;      /* chicken burst, in 20 ms blocks */
     int    tx_audio;           /* audio_path_t */
     double tx_limit;           /* as in the file: dBFS, 0 = off, NAN = not set: the most */
     bool   tx_limit_off;       /* from tx_limit: no clipper */

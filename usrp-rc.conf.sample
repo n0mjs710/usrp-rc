@@ -178,7 +178,9 @@ timeout_end_voice = voice: TIME OUT END
 #tx_tone          = none     # none, main (added to the voice), or aux (own output)
 #tx_tone_hz       =          # with main or aux: an EIA CTCSS tone
 #tx_tone_level    = 0.1      # 0.03 to 0.3 of full scale: set with usrp-rc --tx-level
-#tx_ste           = none     # none, chicken (no tone 200 ms), reverse (-120 deg, 180 ms)
+#tx_ste           = none     # none, chicken (no tone), reverse (Motorola: -120 deg, 180 ms),
+                             # reverse_180 (180 deg, 150 ms sent as 160 ms). MANUAL 5.7
+#tx_chicken_ms    = 200      # chicken burst, 20 to 1000 ms in 20 ms steps
 #tx_limit         =          # clip level, dBFS; not set = the highest (-2 dBFS, less a CTCSS tone on main);
                              # 0 = no clipper (warning): only if the radio limits its input
 #tx_level_db      = 0        # analog attenuator after the DAC, -30 to 0 dB

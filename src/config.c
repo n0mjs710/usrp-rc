@@ -39,6 +39,7 @@ void config_defaults(config_t *cfg)
     cfg->rbnano.tx_tone          = TX_TONE_NONE;
     cfg->rbnano.tx_tone_level    = 0.1;
     cfg->rbnano.tx_ste           = TX_STE_NONE;
+    cfg->rbnano.tx_chicken_ms    = 200;
     cfg->rbnano.tx_audio         = -1;
     cfg->rbnano.tx_level_db      = 0.0;
     cfg->rbnano.tx_limit         = NAN;   /* not set: the most */
@@ -161,7 +162,7 @@ static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
 static const char *const RX_ACCESS_CHOICES[] = {"cos", "ctcss", "or", "and", NULL};
 static const char *const RX_TONE_CHOICES[]   = {"input", "decode", NULL};
 static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
-static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", NULL};
+static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "reverse_180", NULL};
 
 #define MEMBER_SIZE(type, m) sizeof(((type *)0)->m)
 #define FIELD(sec, k, ft, m, lo, hi) \
@@ -200,6 +201,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
     DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3),
     CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
+    INT("rb-nano", "tx_chicken_ms",    rbnano.tx_chicken_ms, 20, 1000),
     CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
     DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0),
     DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
@@ -2367,6 +2369,8 @@ static void validate_rbnano(config_rbnano_t *c)
         cfg_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         cfg_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
+    if (c->tx_chicken_ms % 20 != 0)
+        cfg_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
     double max_db = config_tx_limit_max_db(c);

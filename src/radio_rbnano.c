@@ -55,9 +55,11 @@
 #define CAP_PERIODS      8    /* capture buffer, 160 ms: rides out a late loop, adds no delay */
 #define PLAY_PERIODS     4    /* playback buffer, 80 ms */
 #define PREFILL_BLOCKS   2    /* playback queue, 40 ms */
-#define CHICKEN_BLOCKS   10   /* 200 ms */
-#define REVERSE_BLOCKS   9    /* 180 ms */
-#define REVERSE_DEG      -120.0
+/* The two reverse burst standards, fixed: a receiver mutes only on the one it expects. */
+#define REVERSE_BLOCKS     9    /* Motorola: -120 degrees, 180 ms */
+#define REVERSE_DEG        -120.0
+#define REVERSE_180_BLOCKS 8    /* 180 degrees, 150 ms: 7.5 blocks, so 160 ms; never short */
+#define REVERSE_180_DEG    180.0
 #define LEVEL_BLOCKS     50   /* --rx-level: one line each 1 s */
 #define STALL_MS         1000
 #define LINE_OUT_MAX     31   /* 0 dB; 1.5 dB a step */
@@ -168,12 +170,13 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         .limit = c->tx_limit_off ? 0.0 : pow(10.0, c->tx_limit_db / 20.0),
         .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
         .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
-        .reverse_deg = REVERSE_DEG,
+        .reverse_deg = c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_DEG : REVERSE_DEG,
     };
     fm_rx_init(&r->rx, &rc);
     fm_tx_init(&r->tx, &tc);
-    r->burst_blocks = c->tx_ste == TX_STE_CHICKEN ? CHICKEN_BLOCKS
-                    : c->tx_ste == TX_STE_REVERSE ? REVERSE_BLOCKS : 0;
+    r->burst_blocks = c->tx_ste == TX_STE_CHICKEN     ? c->tx_chicken_ms / 20
+                    : c->tx_ste == TX_STE_REVERSE     ? REVERSE_BLOCKS
+                    : c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_BLOCKS : 0;
 
     if ((r->ptt_fd = gpio_open(PIN_PTT, true, false, 0, "ptt")) < 0)
         goto fail;
@@ -300,7 +303,7 @@ static void process_block(radio_t *r, uint64_t now)
     fm_tone_mode_t mode = FM_TONE_ON;
     if (!r->ptt) {
         mode = FM_TONE_OFF;
-        if (r->releasing && r->release_k < r->burst_blocks && c->tx_ste == TX_STE_REVERSE)
+        if (r->releasing && r->release_k < r->burst_blocks && c->tx_ste >= TX_STE_REVERSE)
             mode = FM_TONE_REVERSE;
     }
     int16_t out[2 * FM_BLOCK];
@@ -404,7 +407,7 @@ static void rbnano_describe(const radio_t *r, char *buf, size_t len)
     static const char *const RXC[] = {"-", "cos", "noise"};      /* index + 1: -1 = not used */
     static const char *const RXT[] = {"-", "input", "decode"};
     static const char *const TXT[] = {"none", "main", "aux"};
-    static const char *const STE[] = {"none", "chicken", "reverse"};
+    static const char *const STE[] = {"none", "chicken", "reverse", "reverse_180"};
     const config_rbnano_t *c = r->c;
     char limit[24];
     if (c->tx_limit_off)
