@@ -147,6 +147,10 @@ typedef struct {
  * tone on MAIN needs its share of full scale. */
 double config_tx_limit_max_db(const config_rbnano_t *c);
 
+/* off: nothing to or from the link. rx: link audio is repeated, nothing is sent to it.
+ * tx: both ways. */
+typedef enum { LINK_MODE_OFF, LINK_MODE_RX, LINK_MODE_TX } link_mode_t;
+
 typedef struct {
     bool         enabled;   /* false = standalone local repeater; no link socket at all */
     char         remote_host[256];
@@ -156,7 +160,7 @@ typedef struct {
     link_codec_t codec;
     int          opus_bitrate;
     int          opus_frame_ms;
-    bool         start_on;   /* link state at startup; DTMF commands change it after that */
+    int          start_mode; /* link_mode_t at startup; DTMF commands change it after that */
     int          auto_off_min;   /* turns the link off after this; 0 = never */
     link_auto_off_mode_t auto_off_mode;
     double       send_gain;      /* local audio to the link; 1.0 = untouched */
@@ -213,6 +217,7 @@ typedef struct {
     char echo_code[CFG_DTMF_PREFIX_STR];
     char link_on_code[CFG_DTMF_PREFIX_STR];
     char link_off_code[CFG_DTMF_PREFIX_STR];
+    char link_rx_code[CFG_DTMF_PREFIX_STR];
     char link_status_code[CFG_DTMF_PREFIX_STR];
     char control_op_prefix[CFG_DTMF_PREFIX_STR]; /* + a fixed control op code; empty = tier off */
     char regen_code[CFG_DTMF_PREFIX_STR];        /* + keys to send */
@@ -231,6 +236,7 @@ typedef enum {
     COMMAND_STATS,
     COMMAND_LINK_ON,
     COMMAND_LINK_OFF,
+    COMMAND_LINK_RX,
     COMMAND_LINK_STATUS,
     COMMAND_REPEATER_UP,
     COMMAND_REPEATER_DOWN,
@@ -281,6 +287,7 @@ typedef struct {
     char ct_link_on_message[CFG_NAME_STR];
     char ct_link_message[CFG_NAME_STR];
     char ct_link_off_message[CFG_NAME_STR];   /* local traffic while the link is off */
+    char ct_link_rx_message[CFG_NAME_STR];    /* local traffic while the link is receive only */
     char tail_messages[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
     int  n_tail_messages;
     char time_message[CFG_NAME_STR];
@@ -289,6 +296,7 @@ typedef struct {
     char echo_cancel_message[CFG_NAME_STR];   /* no keyup to record before the tail ended */
     char link_on_message[CFG_NAME_STR];
     char link_off_message[CFG_NAME_STR];
+    char link_rx_message[CFG_NAME_STR];        /* link receive only */
     char link_none_message[CFG_NAME_STR];      /* link commands when there's no link */
     char repeater_up_message[CFG_NAME_STR];
     char repeater_down_message[CFG_NAME_STR];
@@ -338,7 +346,7 @@ typedef struct {
 typedef struct {
     char              name[CFG_NAME_STR];
     int               id;          /* id=NN: a control operator can execute it; -1 = can't */
-    int               link;        /* link=: 1 on, 0 off, -1 not set. Reverts to link.start_on */
+    int               link;        /* link=: a link_mode_t, -1 not set. Reverts to link.start_mode */
     bool              stats_reset; /* stats=reset */
     char              announce[CFG_NAME_STR];  /* played when executed by command only */
     config_override_t sets[CFG_MAX_MACRO_SETS];

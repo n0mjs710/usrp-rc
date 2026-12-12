@@ -98,7 +98,7 @@ struct port {
     size_t       warn_len;
     size_t       warn_pos;
 
-    bool         link_up;
+    int          link_mode;   /* link_mode_t */
 
     int          tails_since_message;
     uint64_t     tail_last_ms;
@@ -397,7 +397,9 @@ static const char *courtesy_tone(const port_t *p)
     const config_events_t *ev = p->ev;
     if (p->last_source == SRC_LINK)
         return ev->ct_link_message;
-    return p->link_up ? ev->ct_link_on_message : ev->ct_link_off_message;
+    return p->link_mode == LINK_MODE_TX ? ev->ct_link_on_message
+         : p->link_mode == LINK_MODE_RX ? ev->ct_link_rx_message
+         :                                ev->ct_link_off_message;
 }
 
 /* The local time-out timer resets here, whether or not a tone is set. */
@@ -706,7 +708,7 @@ static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
 
     const char *src = source == SRC_LOCAL ? "local" : "link";
     const char *action = source == SRC_LOCAL
-        ? (p->cfg->link.enabled && p->link_up ? "repeat + link-fwd" : "repeat")
+        ? (p->cfg->link.enabled && p->link_mode == LINK_MODE_TX ? "repeat + link-fwd" : "repeat")
         : "rf-fwd";
     LOGI("cos: ACTIVE  source=%s  -> %s\n", src, action);
 
@@ -963,9 +965,9 @@ bool port_repeater_down(const port_t *p)
     return p->down;
 }
 
-void port_set_link_up(port_t *p, bool up)
+void port_set_link_mode(port_t *p, int mode)
 {
-    p->link_up = up;
+    p->link_mode = mode;
 }
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */
@@ -1127,7 +1129,7 @@ int port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab)
     p->vocab = vocab;
     p->state = PORT_IDLE;
     p->last_source = SRC_LOCAL;
-    p->link_up = true;
+    p->link_mode = LINK_MODE_TX;
     *out = p;
     return 0;
 }

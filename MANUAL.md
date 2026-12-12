@@ -110,9 +110,10 @@ commands that are not listed here. Control operator commands are listed separate
 | `39` | Time | "Good morning, the time is seven thirty A M" |
 | `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic since the last reset |
 | `30` | Echo test | "Echo test ready". Then your next transmission plays back. See [2.7](#27-echo-test). |
-| `72` | Link on | "Link on" |
+| `72` | Link on: transmit and receive | "Link on" |
+| `71` | Link receive only: link audio is repeated, nothing is sent to the link | "Link receive only" |
 | `73` | Link off | "Link off" |
-| `70` | Link status | "Link on" or "Link off". The link state does not change. |
+| `70` | Link status | "Link on", "Link receive only" or "Link off". The link state does not change. |
 | `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.8](#28-read-a-message). |
 | `5` + keys | DTMF Pad test | The keys. Use this command to test the DTMF tones of a radio. |
 | `31` + keys | DTMF regen | The keys, as new DTMF tones. See [2.6](#26-dtmf-regen). |
@@ -816,6 +817,7 @@ hang     = 0
 
 [events]
 ct_link_off_message =
+ct_link_rx_message  =
 ct_link_on_message  =
 ct_link_message     =
 ```
@@ -1084,6 +1086,7 @@ IDs. For an ID closer to the end of each conversation, set `initial_ids` and `an
 | Setting | Plays after |
 | --- | --- |
 | `ct_link_off_message` | Local traffic with the link off, or with no link |
+| `ct_link_rx_message` | Local traffic with the link receive only |
 | `ct_link_on_message` | Local traffic with the link on |
 | `ct_link_message` | Link traffic |
 
@@ -1149,6 +1152,7 @@ sources near a time-out, it plays once, not twice.
 | `echo_cancel_message` | Echo test with no key-up before the tail ends | `echo_cancel_reply`: "Echo test cancel" |
 | `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply` |
 | `link_off_message` | Reply to link off, to link status with the link off, and at auto-off | `link_off_reply` |
+| `link_rx_message` | Reply to link receive only, and to link status in that mode | `link_rx_reply`: "Link receive only" |
 | `link_none_message` | Reply to a link command when the repeater has no link | `link_none_reply` |
 | `repeater_up_message` | Reply to repeater up | `repeater_up_reply` |
 | `repeater_down_message` | Reply to repeater down. An ID follows it. | `repeater_down_reply` |
@@ -1223,12 +1227,12 @@ net = tue 19:30-20:30 net
 ```
 
 The same net, as two one-shots. In this example, the configuration file has
-`start_on = true` and `timeout = 180`:
+`start_mode = tx` and `timeout = 180`:
 
 ```ini
 [macros]
 net_on  = link=off timeout=600
-net_off = link=on timeout=180
+net_off = link=tx timeout=180
 
 [schedule]
 net_start = once tue 19:30 net_on
@@ -1258,7 +1262,7 @@ different names can also overlap. See [9.4](#94-list-operators).
 ### 9.2 Macros
 
 ```text
-name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...]
+name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value ...]
 ```
 
 | Part | Execute | Revert |
@@ -1267,7 +1271,7 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 | `list=a,b` | Sets the list. See [9.4](#94-list-operators). | Loads the list from the configuration file |
 | `list+=a` | Adds `a` | Removes `a`, if the list in the configuration file does not contain it |
 | `list-=a` | Removes `a` | Adds `a`, if the list in the configuration file contains it |
-| `link=on`, `link=off` | Turns the link on or off | Turns the link on or off, as `link.start_on` in the configuration file |
+| `link=tx`, `link=rx`, `link=off` | Sets the link mode ([10.1](#101-link-state)). `link=on` is the same as `link=tx`. | Sets the link mode of `link.start_mode` in the configuration file |
 | `stats=reset` | Sets the usage count to zero. See [12.2](#122-reset). | Nothing |
 | `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
@@ -1280,9 +1284,9 @@ name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...
 
 #### Link on and off
 
-- `72`, `73` and auto-off work as usual at all times. The last change wins.
-- A revert puts the link back to `link.start_on`.
-- `link=on` restarts the auto-off timer ([10.1](#101-link-state)).
+- `71`, `72`, `73` and auto-off work as usual at all times. The last change wins.
+- A revert puts the link back to `link.start_mode`.
+- `link=tx` and `link=rx` restart the auto-off timer ([10.1](#101-link-state)).
 - If `link.enabled = false`, `link=` does nothing, and `--check` warns.
 - The log shows `link: turned OFF by macro 'net'`.
 
@@ -1526,7 +1530,7 @@ This is the window in [9.1](#91-function). For a one-shot, the first line is
 
 ### 9.13 Functions not available
 
-- A macro cannot change `[link]` settings. To turn the link on or off, use `link=`.
+- A macro cannot change `[link]` settings. To change the link mode, use `link=`.
 - A one-shot cannot revert a macro. Use a second macro that sets the values.
 - "Last Friday" and one-time dates are not available.
 
@@ -1536,16 +1540,21 @@ This is the window in [9.1](#91-function). For a one-shot, the first line is
 
 ### 10.1 Link state
 
-| Setting | Effect |
-| --- | --- |
-| `enabled = false` | The repeater has no link. `70`, `72` and `73` reply with `link_none_message`: "No link service". |
-| `start_on = false` | The link is off at start. `72` turns it on. |
+The link has three modes:
 
-- With the link off, `usrp-rc` sends nothing to the link and ignores all audio from it.
-- The link state is not kept across a restart. At start it is `start_on`, unless an open
-  window changes it.
-- `72`, `73`, a macro ([Link on and off](#link-on-and-off)) and auto-off all change the
-  state. Any station can use `72` and `73`.
+| Mode | Code | Link audio | Local audio to the link | Courtesy tone |
+| --- | --- | --- | --- | --- |
+| On (tx) | `72` | Repeated | Sent | `ct_link_on_message` |
+| Receive only (rx) | `71` | Repeated | Not sent. Nothing is sent: no key-up, no DTMF regen. | `ct_link_rx_message` |
+| Off | `73` | Ignored | Not sent | `ct_link_off_message` |
+
+- `start_mode` sets the mode at start: `tx` (the default), `rx` or `off`. The mode is not
+  kept across a restart, but an open window that sets `link=` applies again.
+- `71`, `72`, `73`, a macro ([Link on and off](#link-on-and-off)) and auto-off all change
+  the mode. Any station can use the codes. For a link with only on and off, as before,
+  set `link_rx_code` empty.
+- With `enabled = false`, the repeater has no link, and `70` to `73` reply with
+  `link_none_message`: "No link service".
 - `usrp-rc` receives PCM and Opus at any Opus frame size. `codec` and `opus_frame_ms` set
   only what it sends. At this time, `codec = opus` works only with other tools from the
   same author.
@@ -1585,8 +1594,8 @@ auto_off_mode = idle
 | `idle` | `auto_off_min` minutes after the last link traffic in either direction. It cannot expire during a transmission. |
 | `absolute` | `auto_off_min` minutes after the link turns on, even during traffic. For a link that is never idle, for example an HF radio with no COS. |
 
-- The timer restarts each time the link turns on: at startup, by `72`, or by a macro or a
-  revert, even when the link is already on.
+- The timer runs in receive only and on. It restarts each time either mode is set: at
+  startup, by `71` or `72`, or by a macro or a revert, even when the mode does not change.
 - At expiry, `link_off_message` plays, as for `73`. The log shows
   `link: turned OFF by auto-off`.
 
@@ -1998,7 +2007,7 @@ default gives audio that operates but is incorrect.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true`, `false` | The repeater has a link |
-| `start_on` | `true` | `true`, `false` | The link is on at start, and after a macro with `link=` reverts |
+| `start_mode` | `tx` | `off`, `rx`, `tx` | The link mode at start, and after a macro with `link=` reverts. Was `start_on`: `true` is `tx`, `false` is `off`. |
 | `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.1](#101-link-state). |
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
 | `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#link-audio-level). |
@@ -2056,6 +2065,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | `echo_code` | `30` | 2-7 keys | Echo test. Empty is off. See [2.7](#27-echo-test). |
 | `link_on_code` | `72` | 2-7 keys | Link-on command. Empty is off. |
 | `link_off_code` | `73` | 2-7 keys | Link-off command. Empty is off. |
+| `link_rx_code` | `71` | 2-7 keys | Link receive only command. Empty is off. |
 | `link_status_code` | `70` | 2-7 keys | Link-status command. Empty is off. |
 | `control_op_prefix` | `123` | 1-7 keys | Control operator prefix. Empty disables all control operator commands. See [11.7](#117-control-operator-commands). |
 | `read_prefix` | `4` | 1-7 keys | Read prefix: prefix + 2 digits. Empty is off. See [2.8](#28-read-a-message). |
@@ -2103,6 +2113,7 @@ event's message in its place.
 | `anxious_id` | Empty | No | [8.1](#81-identification) |
 | `impolite_id` | None. Necessary. | No | [8.1](#81-identification) |
 | `ct_link_off_message` | Empty | No | [8.2](#82-courtesy-tones) |
+| `ct_link_rx_message` | Empty | No | [8.2](#82-courtesy-tones) |
 | `ct_link_on_message` | Empty | No | [8.2](#82-courtesy-tones) |
 | `ct_link_message` | Empty | No | [8.2](#82-courtesy-tones) |
 | `timeout_message` | Empty | No | [8.3](#83-time-out) |
@@ -2115,6 +2126,7 @@ event's message in its place.
 | `echo_cancel_message` | `echo_cancel_reply` | No | [8.4](#84-command-replies) |
 | `link_on_message` | `link_on_reply` | No | [8.4](#84-command-replies) |
 | `link_off_message` | `link_off_reply` | No | [8.4](#84-command-replies) |
+| `link_rx_message` | `link_rx_reply` | No | [8.4](#84-command-replies) |
 | `link_none_message` | `link_none_reply` | No | [8.4](#84-command-replies) |
 | `repeater_up_message` | `repeater_up_reply` | No | [8.4](#84-command-replies) |
 | `repeater_down_message` | `repeater_down_reply` | No | [8.4](#84-command-replies) |
@@ -2220,7 +2232,7 @@ net = wed 19:30-20:30 net
 ```ini
 [link]
 remote_host = 127.0.0.1
-start_on    = false
+start_mode  = off
 ```
 
 ### 14.8 No courtesy tone, short tail
@@ -2236,6 +2248,7 @@ hang     = 0
 
 [events]
 ct_link_off_message =
+ct_link_rx_message  =
 ct_link_on_message  =
 ct_link_message     =
 ```
@@ -2296,7 +2309,7 @@ find the cause of a problem.
 | No response to DTMF | `[dtmf] enabled = true` is not set. The default is off. | Set `enabled = true`. |
 | No DTMF lines in the log | The decoder does not detect the tones. | At `log.level = info`, look for `dtmf: sequence started`. If it is not there, decrease `min_tone_ms`. At `log.level = debug`, look for short tones. |
 | An entry starts, but no reply plays | The command did not execute, or its reply is empty. | Read the `dtmf:` line at the end of the entry. If a command executed, make sure that its reply setting in `[events]` is not empty. |
-| `70`, `72` or `73` replies "No link service" | `link.enabled = false` | If the repeater has a link, set `[link] enabled = true` and `remote_host`. |
+| `70` to `73` reply "No link service" | `link.enabled = false` | If the repeater has a link, set `[link] enabled = true` and `remote_host`. |
 | `usrp-rc` does not start | Configuration error | Do `--check`. Correct the errors from the first error down. |
 | `events.impolite_id is required` | `impolite_id` is not set. | Set `impolite_id` in `[events]`. |
 | `events.ct_message: renamed` | Old setting name | Change it to `ct_link_on_message`. |
@@ -2312,7 +2325,9 @@ find the cause of a problem.
 | A setting does not have the value in the configuration file, or in an open window | A macro changed it, or a window closed. | Look for the last `EXECUTED` or `REVERTED` in the log that changed it. See [Windows that overlap](#windows-that-overlap). |
 | The usage count does not reset | No macro with `stats=reset` executes. | Add a one-shot. See [12.2](#122-reset). |
 | Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
-| No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_on = false`. |
+| No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_mode = off`. |
+| The link gets nothing from this repeater | The link is receive only. | Look for `link: turned RX ONLY` in the log, or for `start_mode = rx`. |
+| `link.start_on: renamed` | Old setting name | Change `start_on = true` to `start_mode = tx`, `false` to `off`. |
 | `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#receive-level). |
 | `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |

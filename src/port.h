@@ -59,7 +59,7 @@ bool port_take_echo(port_t *p);
 
 /* Tell the port whether the link is on, which selects the local courtesy tone.
  * With no link configured, it stays off. */
-void port_set_link_up(port_t *p, bool up);
+void port_set_link_mode(port_t *p, int mode);   /* link_mode_t */
 
 /* Timer aggregation for the epoll loop's timeout computation and firing. */
 uint64_t port_next_deadline_ms(const port_t *p);   /* absolute ms; 0 = none armed */

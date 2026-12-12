@@ -585,9 +585,10 @@ static bool scenario_link_state_courtesy_tone(config_t *base, vocab_cache_t *voc
     port_t *p = fresh_port(&cfg, vocab);
     prime(p);
 
-    int ms[2];
-    for (int i = 0; i < 2; i++) {
-        port_set_link_up(p, i == 0);
+    int ms[3];
+    static const int MODE[3] = {LINK_MODE_TX, LINK_MODE_OFF, LINK_MODE_RX};
+    for (int i = 0; i < 3; i++) {
+        port_set_link_mode(p, MODE[i]);
         key_local(p, true);
         wait_ms(p, 150);
         key_local(p, false);
@@ -596,7 +597,9 @@ static bool scenario_link_state_courtesy_tone(config_t *base, vocab_cache_t *voc
             if (tick(p)) ms[i] += TICK_MS;
     }
     CHECK(ms[0] <= 80, "link on plays the normal tone (%d ms)", ms[0]);
-    CHECK(ms[1] >= 180, "link off plays its own tone (%d ms)", ms[1]);
+    CHECK(ms[1] >= 180 && ms[1] < 300, "link off plays its own tone (%d ms)", ms[1]);
+    CHECK(ms[2] >= 380, "link receive only plays its own tone (%d ms)", ms[2]);
+    port_set_link_mode(p, LINK_MODE_OFF);
 
     /* Unset, that case has no tone: there's no fallback to another one. */
     cfg.events.ct_link_off_message[0] = 0;

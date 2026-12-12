@@ -88,7 +88,7 @@ typedef struct {
     uint32_t link_tx_seq;
     bool     local_to_link;   /* this local transmission goes to the link, as decided at its keyup */
     bool     link_keyed;      /* we have the link keyed: see update_link_tx() */
-    bool     link_up;         /* off by DTMF command: no audio to or from the link */
+    int      link_mode;       /* link_mode_t: off, rx (link audio repeated only) or tx */
     uint64_t link_off_deadline;   /* link.auto_off_min; 0 = not running */
 
     int16_t *regen;           /* DTMF regen on its way to the link; NULL = none */
@@ -239,7 +239,7 @@ static bool local_to_link_now(const app_t *a)
  * frame first. */
 static void update_link_tx(app_t *a)
 {
-    bool want = a->link_sock >= 0 && a->link_up && !port_repeater_down(a->port)
+    bool want = a->link_sock >= 0 && a->link_mode == LINK_MODE_TX && !port_repeater_down(a->port)
              && (a->regen || local_to_link_now(a));
     if (want == a->link_keyed)
         return;
@@ -351,7 +351,7 @@ static void link_cut(app_t *a)
  * each frame of traffic, so it can't run out during a transmission. */
 static void link_auto_off_restart(app_t *a, uint64_t now)
 {
-    a->link_off_deadline = a->link_up && a->cfg.link.auto_off_min > 0
+    a->link_off_deadline = a->link_mode != LINK_MODE_OFF && a->cfg.link.auto_off_min > 0
         ? now + (uint64_t)a->cfg.link.auto_off_min * 60000u : 0;
 }
 
@@ -361,17 +361,21 @@ static void link_traffic(app_t *a)
         link_auto_off_restart(a, monotonic_ms());
 }
 
-/* `why` completes "link: turned on ...". Turning it on when it is already on still
- * restarts the auto-off timer. */
-static void set_link(app_t *a, bool up, const char *why)
+static const char *const LINK_MODE_LOG[] = {"OFF", "RX ONLY", "ON (TX)"};
+
+/* `why` completes "link: turned ON (TX) ...". Turning it on when it is already on still
+ * restarts the auto-off timer. Out of tx, nothing more goes to the link: regen stops. */
+static void set_link(app_t *a, int mode, const char *why)
 {
-    if (a->link_up != up)
-        LOGI("link: turned %s %s\n", up ? "ON" : "OFF", why);
-    a->link_up = up;
+    if (a->link_mode != mode)
+        LOGI("link: turned %s %s\n", LINK_MODE_LOG[mode], why);
+    a->link_mode = mode;
     link_auto_off_restart(a, monotonic_ms());
-    port_set_link_up(a->port, up);
-    if (!up)
+    port_set_link_mode(a->port, mode);
+    if (mode == LINK_MODE_OFF)
         link_cut(a);
+    else if (mode == LINK_MODE_RX)
+        regen_stop(a, "cut short");
     update_link_tx(a);
 }
 
@@ -428,7 +432,7 @@ static void macro_execute(app_t *a, const config_macro_t *m, const char *announc
     if (m->link >= 0 && a->cfg.link.enabled) {
         char by[CFG_NAME_STR + 16];
         snprintf(by, sizeof(by), "by macro '%s'", m->name);
-        set_link(a, m->link == 1, by);
+        set_link(a, m->link, by);
     }
     if (a->started)
         reply_with_message(a, announce);
@@ -445,10 +449,10 @@ static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
 {
     LOGI("macro: '%s' REVERTED %s\n", m->name, why);
     config_revert_macro(&a->cfg, &a->base, m);
-    if (m->link >= 0 && a->cfg.link.enabled && a->link_up != a->base.link.start_on) {
+    if (m->link >= 0 && a->cfg.link.enabled && a->link_mode != a->base.link.start_mode) {
         char by[CFG_NAME_STR + 32];
         snprintf(by, sizeof(by), "by macro '%s' revert", m->name);
-        set_link(a, a->base.link.start_on, by);
+        set_link(a, a->base.link.start_mode, by);
     }
 }
 
@@ -475,15 +479,21 @@ static void run_command(app_t *a, const command_t *c)
         reply_with_message(a, a->cfg.events.stats_message);
         break;
     case COMMAND_LINK_ON:
-        set_link(a, true, "by command");
+        set_link(a, LINK_MODE_TX, "by command");
         reply_with_message(a, a->cfg.events.link_on_message);
         break;
+    case COMMAND_LINK_RX:
+        set_link(a, LINK_MODE_RX, "by command");
+        reply_with_message(a, a->cfg.events.link_rx_message);
+        break;
     case COMMAND_LINK_OFF:
-        set_link(a, false, "by command");
+        set_link(a, LINK_MODE_OFF, "by command");
         reply_with_message(a, a->cfg.events.link_off_message);
         break;
     case COMMAND_LINK_STATUS:
-        reply_with_message(a, a->link_up ? a->cfg.events.link_on_message : a->cfg.events.link_off_message);
+        reply_with_message(a, a->link_mode == LINK_MODE_TX ? a->cfg.events.link_on_message
+                            : a->link_mode == LINK_MODE_RX ? a->cfg.events.link_rx_message
+                            :                                a->cfg.events.link_off_message);
         break;
     case COMMAND_ECHO:
         port_arm_echo(a->port);
@@ -495,7 +505,7 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_REGEN: {
         const config_dtmf_t *d = &a->cfg.dtmf;
         size_t n;
-        if (a->link_up && a->link_sock >= 0 && !port_repeater_down(a->port)) {
+        if (a->link_mode == LINK_MODE_TX && a->link_sock >= 0 && !port_repeater_down(a->port)) {
             /* Silence before the unkey, or ASL never sees the last digit end and
              * stays keyed. */
             int16_t *t = tone_render_dtmf(c->digits, d->regen_lead_ms, d->regen_tone_ms,
@@ -589,7 +599,8 @@ static void crx_update_status(app_t *a)
     snprintf(st, sizeof(st), "call=%s rep=%s link=%s tx=%s rx=%s id=%s",
              a->cfg.callsign[0] ? a->cfg.callsign : "-",
              port_repeater_down(a->port) ? "DOWN" : port_local_timed_out(a->port) ? "TIMEOUT" : "UP",
-             !a->cfg.link.enabled ? "none" : a->link_up ? "ON" : "OFF",
+             !a->cfg.link.enabled ? "none"
+                 : (const char *const[]){"OFF", "RX", "TX"}[a->link_mode],
              port_ptt(a->port) ? "ON" : "OFF",
              local && link ? "both" : local ? "local" : link ? "link" : "none",
              id);
@@ -726,7 +737,7 @@ static void handle_link(app_t *a)
         if (usrp_parse(buf, (size_t)n, &pkt) != 0)
             continue;
 
-        if (!a->link_up)
+        if (a->link_mode == LINK_MODE_OFF)
             continue;   /* keep draining the socket, but don't act on any of it */
 
         uint64_t now = monotonic_ms();
@@ -872,7 +883,7 @@ static void link_auto_off(app_t *a, uint64_t now)
     char why[64];
     snprintf(why, sizeof(why), "by auto-off, %d min%s", a->cfg.link.auto_off_min,
              a->cfg.link.auto_off_mode == LINK_AUTO_OFF_IDLE ? " with no traffic" : "");
-    set_link(a, false, why);
+    set_link(a, LINK_MODE_OFF, why);
     reply_with_message(a, a->cfg.events.link_off_message);
 }
 
@@ -1030,9 +1041,9 @@ int main(int argc, char *argv[])
     port_set_activity_callback(a->port, on_port_activity, a);
     message_set_stats_source(stats_for_messages, a);
 
-    a->link_up = a->cfg.link.enabled && a->cfg.link.start_on;
+    a->link_mode = a->cfg.link.enabled ? a->cfg.link.start_mode : LINK_MODE_OFF;
     link_auto_off_restart(a, monotonic_ms());
-    port_set_link_up(a->port, a->link_up);
+    port_set_link_mode(a->port, a->link_mode);
     if (load_repeater_down(a))
         port_restore_repeater_down(a->port);
 
@@ -1148,7 +1159,7 @@ int main(int argc, char *argv[])
     printf("usrp-rc: stopping\n");
     crx_destroy(a->crx);
     regen_stop(a, "cut short");
-    a->link_up = false;   /* don't leave the peer keyed */
+    a->link_mode = LINK_MODE_OFF;   /* don't leave the peer keyed */
     update_link_tx(a);
     close(a->epfd);
     a->radio_ops->destroy(a->radio);

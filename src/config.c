@@ -51,7 +51,7 @@ void config_defaults(config_t *cfg)
     cfg->link.codec         = LINK_CODEC_PCM;
     cfg->link.opus_bitrate  = 8000;
     cfg->link.opus_frame_ms = 60;
-    cfg->link.start_on      = true;
+    cfg->link.start_mode    = LINK_MODE_TX;
     cfg->link.send_gain     = 1.0;
     cfg->link.receive_gain  = 1.0;
 
@@ -105,6 +105,7 @@ void config_defaults(config_t *cfg)
     strncpy(cfg->dtmf.regen_code, "31", sizeof(cfg->dtmf.regen_code) - 1);
     strncpy(cfg->dtmf.link_on_code, "72", sizeof(cfg->dtmf.link_on_code) - 1);
     strncpy(cfg->dtmf.link_off_code, "73", sizeof(cfg->dtmf.link_off_code) - 1);
+    strncpy(cfg->dtmf.link_rx_code, "71", sizeof(cfg->dtmf.link_rx_code) - 1);
     strncpy(cfg->dtmf.link_status_code, "70", sizeof(cfg->dtmf.link_status_code) - 1);
     strncpy(cfg->dtmf.read_prefix, "4", sizeof(cfg->dtmf.read_prefix) - 1);
     /* ACC's factory prefix: known, so a new repeater works at once; the owner changes it. */
@@ -120,6 +121,7 @@ void config_defaults(config_t *cfg)
     strncpy(cfg->crx.socket, "/run/usrp-rc/crx.sock", sizeof(cfg->crx.socket) - 1);
     strncpy(cfg->events.link_on_message, "link_on_reply", sizeof(cfg->events.link_on_message) - 1);
     strncpy(cfg->events.link_off_message, "link_off_reply", sizeof(cfg->events.link_off_message) - 1);
+    strncpy(cfg->events.link_rx_message, "link_rx_reply", sizeof(cfg->events.link_rx_message) - 1);
     strncpy(cfg->events.link_none_message, "link_none_reply", sizeof(cfg->events.link_none_message) - 1);
     strncpy(cfg->events.repeater_up_message, "repeater_up_reply", sizeof(cfg->events.repeater_up_message) - 1);
     strncpy(cfg->events.repeater_down_message, "repeater_down_reply", sizeof(cfg->events.repeater_down_message) - 1);
@@ -157,6 +159,7 @@ typedef struct {
 
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
+static const char *const LINK_MODE_CHOICES[] = {"off", "rx", "tx", NULL};  /* link_mode_t order */
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
 static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
 static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
@@ -221,7 +224,7 @@ static const field_t FIELDS[] = {
     CHOICE("link", "codec", FT_ENUM, link.codec, CODEC_CHOICES),
     INT("link",  "opus_bitrate",  link.opus_bitrate, 4000, 64000),
     INT("link",  "opus_frame_ms", link.opus_frame_ms, 20, 60),
-    BOOL("link", "start_on",      link.start_on),
+    CHOICE("link", "start_mode", FT_ENUM, link.start_mode, LINK_MODE_CHOICES),
     INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080),
     CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES),
     DBL("link",  "send_gain",     link.send_gain, 0, 10),
@@ -266,6 +269,7 @@ static const field_t FIELDS[] = {
     STR("dtmf",  "echo_code",     dtmf.echo_code),
     STR("dtmf",  "link_on_code",  dtmf.link_on_code),
     STR("dtmf",  "link_off_code", dtmf.link_off_code),
+    STR("dtmf",  "link_rx_code",  dtmf.link_rx_code),
     STR("dtmf",  "link_status_code", dtmf.link_status_code),
     STR("dtmf",  "control_op_prefix", dtmf.control_op_prefix),
     STR("dtmf",  "regen_code",    dtmf.regen_code),
@@ -287,6 +291,7 @@ static const field_t FIELDS[] = {
     STR("events", "ct_link_on_message",             events.ct_link_on_message),
     STR("events", "ct_link_message",        events.ct_link_message),
     STR("events", "ct_link_off_message",    events.ct_link_off_message),
+    STR("events", "ct_link_rx_message",     events.ct_link_rx_message),
     NAMES("tail_messages", events.tail_messages, events.n_tail_messages),
     STR("events", "time_message",           events.time_message),
     STR("events", "stats_message",          events.stats_message),
@@ -294,6 +299,7 @@ static const field_t FIELDS[] = {
     STR("events", "echo_cancel_message",    events.echo_cancel_message),
     STR("events", "link_on_message",        events.link_on_message),
     STR("events", "link_off_message",       events.link_off_message),
+    STR("events", "link_rx_message",        events.link_rx_message),
     STR("events", "link_none_message",      events.link_none_message),
     STR("events", "repeater_up_message",    events.repeater_up_message),
     STR("events", "repeater_down_message",  events.repeater_down_message),
@@ -408,6 +414,10 @@ static void err_unknown_setting(const char *section, const char *key)
 
     if (strcmp(section, "events") == 0 && strcmp(key, "ct_message") == 0) {
         cfg_err("%s: renamed to events.ct_link_on_message (see UPGRADE.md)\n", have);
+        return;
+    }
+    if (strcmp(section, "link") == 0 && strcmp(key, "start_on") == 0) {
+        cfg_err("%s: renamed to link.start_mode: tx (was true), rx or off (was false)\n", have);
         return;
     }
     if (strcmp(section, "events") == 0 && strcmp(key, "tail_message") == 0) {
@@ -1340,6 +1350,7 @@ static void load_builtin_messages(config_t *cfg)
         {"time_readback",  "F_GOOD {greeting} _ F_THE F_TIME F_IS {time} {ampm}"},
         {"link_on_reply",  "LINK ON"},
         {"link_off_reply", "LINK OFF"},
+        {"link_rx_reply",  "LINK RECEIVE ONLY"},
         {"link_none_reply", "NO LINK SERVICE"},
         {"repeater_up_reply", "REPEATER UP"},
         {"repeater_down_reply", "REPEATER DOWN"},
@@ -1787,7 +1798,7 @@ static void read_announce(const char *name, const char *path, char out[CFG_NAME_
         strcpy(out, name);
 }
 
-/* name = [id=NN] [announce=message] [link=on|off] [stats=reset] [setting=value ...] */
+/* name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value ...] */
 static void read_macros(const entries_t *es, config_t *cfg)
 {
     config_t *scratch = calloc(1, sizeof(*scratch));
@@ -1835,10 +1846,15 @@ static void read_macros(const entries_t *es, config_t *cfg)
                     cfg_err("%s: id=%s is already used by macros.%s\n", path, v, used->name);
                 out->id = atoi(v);
             } else if (strncmp(tok, "link=", 5) == 0) {
-                if (strcmp(tok + 5, "on") == 0 || strcmp(tok + 5, "off") == 0)
-                    out->link = strcmp(tok + 5, "on") == 0;
+                const char *v = tok + 5;
+                if (strcmp(v, "off") == 0)
+                    out->link = LINK_MODE_OFF;
+                else if (strcmp(v, "rx") == 0)
+                    out->link = LINK_MODE_RX;
+                else if (strcmp(v, "tx") == 0 || strcmp(v, "on") == 0)
+                    out->link = LINK_MODE_TX;
                 else
-                    cfg_err("%s: link= needs on or off\n", path);
+                    cfg_err("%s: link= needs off, rx or tx (on is tx)\n", path);
                 if (!cfg->link.enabled)
                     LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
             } else if (strncmp(tok, "stats=", 6) == 0) {
@@ -2139,6 +2155,7 @@ const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(echo_code,        CODE_WHOLE,   0, COMMAND_ECHO,          "echo test"),
     USER(link_on_code,     CODE_WHOLE,   0, COMMAND_LINK_ON,       "link on"),
     USER(link_off_code,    CODE_WHOLE,   0, COMMAND_LINK_OFF,      "link off"),
+    USER(link_rx_code,     CODE_WHOLE,   0, COMMAND_LINK_RX,       "link receive only"),
     USER(link_status_code, CODE_WHOLE,   0, COMMAND_LINK_STATUS,   "link status"),
     CTRL("00",             CODE_WHOLE,   0, COMMAND_REPEATER_UP,   "repeater up"),
     CTRL("01",             CODE_WHOLE,   0, COMMAND_REPEATER_DOWN, "repeater down"),

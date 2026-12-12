@@ -61,7 +61,8 @@ static const char *code_of(const command_session_t *s, size_t i)
 
 static bool is_link_command(command_type_t t)
 {
-    return t == COMMAND_LINK_ON || t == COMMAND_LINK_OFF || t == COMMAND_LINK_STATUS;
+    return t == COMMAND_LINK_ON || t == COMMAND_LINK_OFF || t == COMMAND_LINK_RX
+        || t == COMMAND_LINK_STATUS;
 }
 
 /* Does what was entered match CODES[i]? `whole` asks for a complete command; without
