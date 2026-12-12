@@ -205,6 +205,7 @@ typedef struct {
 typedef struct {
     bool enabled;
     int  min_tone_ms;     /* a tone must hold this long to count as a digit */
+    bool user_commands;   /* user commands from the receiver run; control op 11 and 12 set it */
     int  max_tone_ms;     /* a tone held longer than this discards the sequence */
     int  interdigit_ms;   /* a longer gap between digits discards what came before */
     int  end_of_tx_ms;    /* a longer gap from last digit to unkey discards the sequence */
@@ -237,6 +238,8 @@ typedef enum {
     COMMAND_LINK_ON,
     COMMAND_LINK_OFF,
     COMMAND_LINK_RX,
+    COMMAND_USER_ON,    /* control op: user commands from the receiver run again */
+    COMMAND_USER_OFF,   /* control op: they don't; the terminal is not affected */
     COMMAND_LINK_STATUS,
     COMMAND_REPEATER_UP,
     COMMAND_REPEATER_DOWN,
@@ -299,6 +302,8 @@ typedef struct {
     char link_rx_message[CFG_NAME_STR];        /* link receive only */
     char link_none_message[CFG_NAME_STR];      /* link commands when there's no link */
     char repeater_up_message[CFG_NAME_STR];
+    char user_commands_on_message[CFG_NAME_STR];
+    char user_commands_off_message[CFG_NAME_STR];
     char repeater_down_message[CFG_NAME_STR];
     char timeout_message[CFG_NAME_STR];
     char timeout_cancel_message[CFG_NAME_STR];

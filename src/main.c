@@ -534,6 +534,16 @@ static void run_command(app_t *a, const command_t *c)
             macro_execute(a, m, m->announce, "by command");
         break;
     }
+    case COMMAND_USER_ON:
+    case COMMAND_USER_OFF: {
+        bool on = c->type == COMMAND_USER_ON;
+        if (a->cfg.dtmf.user_commands != on)
+            LOGI("dtmf: user commands %s by command\n", on ? "ON" : "OFF");
+        a->cfg.dtmf.user_commands = on;
+        reply_with_message(a, on ? a->cfg.events.user_commands_on_message
+                                 : a->cfg.events.user_commands_off_message);
+        break;
+    }
     case COMMAND_REPEATER_UP:
     case COMMAND_REPEATER_DOWN: {
         bool down = c->type == COMMAND_REPEATER_DOWN;
@@ -553,8 +563,10 @@ static void run_command(app_t *a, const command_t *c)
 
 /* The one rule for when a command may run. Nothing does during an echo test recording.
  * Timed out or down, only control op commands do, as in ACC: down stops the repeating,
- * not the controller. */
-static bool command_allowed(const app_t *a, const command_t *c, const char *who)
+ * not the controller. User commands from the receiver run only with dtmf.user_commands;
+ * the control terminal is not affected. */
+static bool command_allowed(const app_t *a, const command_t *c, const char *who,
+                            bool receiver)
 {
     const char *why = NULL;
     if (a->echo_recording)
@@ -563,6 +575,8 @@ static bool command_allowed(const app_t *a, const command_t *c, const char *who)
         why = "repeater down";
     else if (!c->control_op && port_local_timed_out(a->port))
         why = "timed out";
+    else if (!c->control_op && receiver && !a->cfg.dtmf.user_commands)
+        why = "user commands off";
     if (why)
         LOGI("%s: command dropped, %s\n", who, why);
     return !why;
@@ -570,7 +584,7 @@ static bool command_allowed(const app_t *a, const command_t *c, const char *who)
 
 static void run_or_drop_command(app_t *a, const command_t *c)
 {
-    if (command_allowed(a, c, "dtmf"))
+    if (command_allowed(a, c, "dtmf", true))
         run_command(a, c);
 }
 
@@ -578,7 +592,7 @@ static void run_or_drop_command(app_t *a, const command_t *c)
 static bool crx_run(void *arg, const command_t *c, const char *who)
 {
     app_t *a = arg;
-    if (!command_allowed(a, c, who))
+    if (!command_allowed(a, c, who, false))
         return false;
     run_command(a, c);
     return true;
@@ -620,7 +634,7 @@ static void local_unkey_edge(app_t *a, uint64_t now)
     if (a->cmd && port_local_timed_out(a->port))
         command_session_end_of_tx_discard(a->cmd, "timed out, a command must end with D");
     else if (a->cmd)
-        have = command_session_end_of_tx(a->cmd, &c) && command_allowed(a, &c, "dtmf");
+        have = command_session_end_of_tx(a->cmd, &c) && command_allowed(a, &c, "dtmf", true);
 
     int16_t *echo = NULL;
     size_t echo_len = a->echo_len;

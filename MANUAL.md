@@ -1155,6 +1155,8 @@ sources near a time-out, it plays once, not twice.
 | `link_rx_message` | Reply to link receive only, and to link status in that mode | `link_rx_reply`: "Link receive only" |
 | `link_none_message` | Reply to a link command when the repeater has no link | `link_none_reply` |
 | `repeater_up_message` | Reply to repeater up | `repeater_up_reply` |
+| `user_commands_on_message` | Reply to user commands on | `user_commands_on_reply`: "User commands on" |
+| `user_commands_off_message` | Reply to user commands off | `user_commands_off_reply`: "User commands off" |
 | `repeater_down_message` | Reply to repeater down. An ID follows it. | `repeater_down_reply` |
 
 An empty reply setting leaves the command working, with no reply. To change the words of a
@@ -1732,6 +1734,8 @@ controllers, so the commands work on a new installation with no setup.
 | --- | --- | --- |
 | `123` `00` | Repeater up | "Repeater up" |
 | `123` `01` | Repeater down | "Repeater down", then an ID |
+| `123` `11` | User commands on | "User commands on" |
+| `123` `12` | User commands off | "User commands off" |
 | `123` `33` `0` | Send the initial ID | The ID |
 | `123` `33` `1` | Send the impolite ID | The ID |
 | `123` `33` `2` | Send the anxious ID | The ID |
@@ -1740,7 +1744,7 @@ controllers, so the commands work on a new installation with no setup.
 | `123` `19` NN `0` | Revert the macro with `id=NN` | None |
 | `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
 
-`00`, `01` and `33` are the ACC codes for the same functions. `19` is an ACC autopatch
+`00`, `01`, `11`, `12` and `33` are the ACC codes for the same functions. `19` is an ACC autopatch
 code, a function `usrp-rc` does not have. For macros, see
 [9.5](#95-execute-and-revert-by-command).
 
@@ -1748,6 +1752,17 @@ code, a function `usrp-rc` does not have. For macros, see
 - Control operator commands work when the repeater is down and during a local time-out.
   Down stops the repeated audio, not the controller: replies and IDs still key the
   transmitter.
+
+#### User commands on and off
+
+`12` stops all user commands from the receiver, for example while the repeater is
+abused: the time, usage, echo, link, read, pad test and regen commands, and the `*`
+unmute. DTMF is still muted. Control operator commands and the control terminal are not
+affected. `11` turns user commands on again.
+
+The state starts from `[dtmf] user_commands` at each restart. A macro can also set
+`user_commands`, for example from the schedule at night. A user command entered while
+they are off is dropped, and the log shows `dtmf: command dropped, user commands off`.
 
 #### Send an ID
 
@@ -2059,6 +2074,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `enabled` | `false` | `true`, `false` | Enables DTMF commands |
+| `user_commands` | `true` | `true`, `false` | User commands from the receiver run. Control operator `11` and `12` change it. See [User commands on and off](#user-commands-on-and-off). |
 | `pad_test_prefix` | `5` | 1-7 keys | DTMF pad test prefix. Empty is off. |
 | `time_code` | `39` | 2-7 keys | Time command. Empty is off. |
 | `stats_code` | `38` | 2-7 keys | Usage command. Empty is off. |
@@ -2129,6 +2145,8 @@ event's message in its place.
 | `link_rx_message` | `link_rx_reply` | No | [8.4](#84-command-replies) |
 | `link_none_message` | `link_none_reply` | No | [8.4](#84-command-replies) |
 | `repeater_up_message` | `repeater_up_reply` | No | [8.4](#84-command-replies) |
+| `user_commands_on_message` | `user_commands_on_reply` | No | [8.4](#84-command-replies) |
+| `user_commands_off_message` | `user_commands_off_reply` | No | [8.4](#84-command-replies) |
 | `repeater_down_message` | `repeater_down_reply` | No | [8.4](#84-command-replies) |
 
 A list holds a maximum of 8 names.

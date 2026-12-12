@@ -82,6 +82,7 @@ void config_defaults(config_t *cfg)
     /* Off unless asked for: it mutes repeat audio and drops the link, which an
      * existing site shouldn't start doing just by upgrading. */
     cfg->dtmf.enabled       = false;
+    cfg->dtmf.user_commands = true;
     cfg->dtmf.min_tone_ms   = 40;
     cfg->dtmf.max_tone_ms   = 3000;
     cfg->dtmf.interdigit_ms = 2000;
@@ -124,6 +125,8 @@ void config_defaults(config_t *cfg)
     strncpy(cfg->events.link_rx_message, "link_rx_reply", sizeof(cfg->events.link_rx_message) - 1);
     strncpy(cfg->events.link_none_message, "link_none_reply", sizeof(cfg->events.link_none_message) - 1);
     strncpy(cfg->events.repeater_up_message, "repeater_up_reply", sizeof(cfg->events.repeater_up_message) - 1);
+    strncpy(cfg->events.user_commands_on_message, "user_commands_on_reply", sizeof(cfg->events.user_commands_on_message) - 1);
+    strncpy(cfg->events.user_commands_off_message, "user_commands_off_reply", sizeof(cfg->events.user_commands_off_message) - 1);
     strncpy(cfg->events.repeater_down_message, "repeater_down_reply", sizeof(cfg->events.repeater_down_message) - 1);
 
 
@@ -257,6 +260,7 @@ static const field_t FIELDS[] = {
     DBL("timers", "tail_min_interval", timers.tail_min_interval, 0, 86400),
 
     BOOL("dtmf", "enabled",       dtmf.enabled),
+    BOOL("dtmf", "user_commands", dtmf.user_commands),
     INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000),
     INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000),
     INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000),
@@ -302,6 +306,8 @@ static const field_t FIELDS[] = {
     STR("events", "link_rx_message",        events.link_rx_message),
     STR("events", "link_none_message",      events.link_none_message),
     STR("events", "repeater_up_message",    events.repeater_up_message),
+    STR("events", "user_commands_on_message",  events.user_commands_on_message),
+    STR("events", "user_commands_off_message", events.user_commands_off_message),
     STR("events", "repeater_down_message",  events.repeater_down_message),
     STR("events", "timeout_message",        events.timeout_message),
     STR("events", "timeout_cancel_message", events.timeout_cancel_message),
@@ -1353,6 +1359,8 @@ static void load_builtin_messages(config_t *cfg)
         {"link_rx_reply",  "LINK RECEIVE ONLY"},
         {"link_none_reply", "NO LINK SERVICE"},
         {"repeater_up_reply", "REPEATER UP"},
+        {"user_commands_on_reply",  "USER COMMAND _S ON"},
+        {"user_commands_off_reply", "USER COMMAND _S OFF"},
         {"repeater_down_reply", "REPEATER DOWN"},
         {"stats_readback", "{keyups} KEY UP _S _ {minutes} MINUTES"},
         {"echo_reply", "ECHO TEST READY"},
@@ -2159,6 +2167,8 @@ const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(link_status_code, CODE_WHOLE,   0, COMMAND_LINK_STATUS,   "link status"),
     CTRL("00",             CODE_WHOLE,   0, COMMAND_REPEATER_UP,   "repeater up"),
     CTRL("01",             CODE_WHOLE,   0, COMMAND_REPEATER_DOWN, "repeater down"),
+    CTRL("11",             CODE_WHOLE,   0, COMMAND_USER_ON,       "user commands on"),
+    CTRL("12",             CODE_WHOLE,   0, COMMAND_USER_OFF,      "user commands off"),
     USER(regen_code,       CODE_CAPTURE, 0, COMMAND_REGEN,         "regen"),
     USER(pad_test_prefix,  CODE_CAPTURE, 0, COMMAND_PAD_TEST,      "DTMF test +"),
     USER(read_prefix,      CODE_KEYS,    2, COMMAND_READ,          "read"),

@@ -126,6 +126,8 @@ static const test_case_t CASES[] = {
     {"text for bool",       BASE "[dtmf]\nenabled = yes\n", "dtmf.enabled: 'yes' must be true or false"},
     {"start_on is renamed", BASE "[link]\nstart_on = true\n", "renamed to link.start_mode"},
     {"link starts receive only", BASE "[link]\nstart_mode = rx\n", NULL},
+    {"user commands off at start", BASE "[dtmf]\nuser_commands = false\n", NULL},
+    {"a macro turns user commands off", BASE "[macros]\nquiet = user_commands=false\n[schedule]\nq = daily 00:00-06:00 quiet\n", NULL},
     {"removed voice_filter", BASE "[audio]\nvoice_filter = true\n", "audio.voice_filter: removed, delete this line"},
     {"bad port",            BASE "[mmdvm]\nlocal_port = 70000\n", "mmdvm.local_port: 70000 is not a valid port"},
     {"zero port",           BASE "[mmdvm]\nrpt_port = 0\n", "mmdvm.rpt_port: 0 is not a valid port"},
@@ -538,13 +540,13 @@ int main(void)
     rc = load_text(BASE);
     const config_elem_t *catalog = element("yellow_jacket", 2);
     check("available without being in the config", rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50);
-    check("all 30 tones and 10 built-in replies loaded", s_cfg.nmessages == 40);
+    check("all 30 tones and 12 built-in replies loaded", s_cfg.nmessages == 42);
     check("loud warning keeps its own level", element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9);
 
     rc = load_text(BASE "[messages]\nyellow_jacket = tone: 100:10\nmine = tone: 200:20\n");
     const config_message_t *over = config_find_message(&s_cfg, "yellow_jacket");
     check("same name replaces the catalog tone", rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100);
-    check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 41);
+    check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 43);
 
     printf("[5b] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
@@ -963,7 +965,7 @@ int main(void)
             "startup_message", "initial_ids", "mandatory_ids", "anxious_id", "impolite_id",
             "ct_link_on_message", "ct_link_message", "ct_link_off_message", "tail_messages",
             "time_message", "stats_message", "link_on_message", "link_off_message", "link_rx_message",
-            "link_none_message", "ct_link_rx_message",
+            "link_none_message", "ct_link_rx_message", "user_commands_on_message", "user_commands_off_message",
             "repeater_up_message", "repeater_down_message",
             "timeout_message", "timeout_cancel_message",
         };
@@ -1002,7 +1004,7 @@ int main(void)
         char many[4096] = BASE "[messages]\n";
         for (int i = 0; i < 70; i++)
             snprintf(many + strlen(many), sizeof(many) - strlen(many), "m%d = cw: A\n", i);
-        check("no limit on how many are defined", load_text(many) == 0 && s_cfg.nmessages == 110);
+        check("no limit on how many are defined", load_text(many) == 0 && s_cfg.nmessages == 112);
     }
 
     printf("[11] clips and messages over 3 minutes\n");
