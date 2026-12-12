@@ -142,6 +142,8 @@ These changes apply when you update from 1.2.
   4000), `end_of_tx_ms` 4000 (was 8000), `mute_hang_ms` 1500 (was 2000). A configuration
   that sets `mute_hang_ms` to 2000 or more and not `interdigit_ms` does not load:
   `mute_hang_ms` must be less than `interdigit_ms`.
+- The link on reply (`link_on_reply`) says "Link transmit". Before, it said "Link on".
+  A configuration that sets `link_on_message` keeps its own message.
 - The link log lines say `turned ON (TX)`, `turned RX ONLY` and `turned OFF`. The
   control terminal shows `link TX`, `link RX` or `link OFF`.
 - The test tone and `controller_gain`: the test tone does not use `controller_gain`, so

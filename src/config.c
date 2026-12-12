@@ -1362,9 +1362,9 @@ static void load_builtin_messages(config_t *cfg)
 {
     static const struct { const char *name, *words; } BUILTIN[] = {
         {"time_readback",  "F_GOOD {greeting} _ F_THE F_TIME F_IS {time} {ampm}"},
-        {"link_on_reply",  "LINK ON"},
+        {"link_on_reply",  "LINK TRANSMIT"},
         {"link_off_reply", "LINK OFF"},
-        {"link_rx_reply",  "LINK RECEIVE ONLY"},
+        {"link_rx_reply",  "LINK RECEIVE"},
         {"link_none_reply", "NO LINK SERVICE"},
         {"repeater_up_reply", "REPEATER UP"},
         {"user_commands_on_reply",  "USER COMMAND _S ON"},

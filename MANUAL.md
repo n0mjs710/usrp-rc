@@ -110,10 +110,10 @@ commands that are not listed here. Control operator commands are listed separate
 | `39` | Time | "Good morning, the time is seven thirty A M" |
 | `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic since the last reset |
 | `30` | Echo test | "Echo test ready". Then your next transmission plays back. See [2.7](#27-echo-test). |
-| `72` | Link on: transmit and receive | "Link on" |
-| `71` | Link receive only: link audio is repeated, nothing is sent to the link | "Link receive only" |
+| `72` | Link on: transmit and receive | "Link transmit" |
+| `71` | Link receive only: link audio is repeated, nothing is sent to the link | "Link receive" |
 | `73` | Link off | "Link off" |
-| `70` | Link status | "Link on", "Link receive only" or "Link off". The link state does not change. |
+| `70` | Link status | "Link transmit", "Link receive" or "Link off". The link state does not change. |
 | `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.8](#28-read-a-message). |
 | `5` + keys | DTMF Pad test | The keys. Use this command to test the DTMF tones of a radio. |
 | `31` + keys | DTMF regen | The keys, as new DTMF tones. See [2.6](#26-dtmf-regen). |
@@ -1153,9 +1153,9 @@ sources near a time-out, it plays once, not twice.
 | `stats_message` | Reply to the usage command | `stats_readback` |
 | `echo_message` | Prompt for the echo test | `echo_reply`: "Echo test ready" |
 | `echo_cancel_message` | Echo test with no key-up before the tail ends | `echo_cancel_reply`: "Echo test cancel" |
-| `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply` |
-| `link_off_message` | Reply to link off, to link status with the link off, and at auto-off | `link_off_reply` |
-| `link_rx_message` | Reply to link receive only, and to link status in that mode | `link_rx_reply`: "Link receive only" |
+| `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply`: "Link transmit" |
+| `link_off_message` | Reply to link off, to link status with the link off, and at auto-off | `link_off_reply`: "Link off" |
+| `link_rx_message` | Reply to link receive only, and to link status in that mode | `link_rx_reply`: "Link receive" |
 | `link_none_message` | Reply to a link command when the repeater has no link | `link_none_reply` |
 | `repeater_up_message` | Reply to repeater up | `repeater_up_reply` |
 | `user_commands_on_message` | Reply to user commands on | `user_commands_on_reply`: "User commands on" |
