@@ -1,6 +1,6 @@
 # usrp-rc Operation and Reference Manual
 
-This manual applies to `usrp-rc` version 1.2. To see the installed version, enter
+This manual applies to `usrp-rc` version 2.0. To see the installed version, enter
 `usrp-rc --version`. For installation and the setup of each radio interface, see
 [README.md](README.md).
 
