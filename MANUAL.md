@@ -124,6 +124,7 @@ commands that are not listed here. Control operator commands are listed separate
 | --- | --- |
 | `#` | Cancels the digits entered. A new command can then be entered. |
 | `D` | Executes the command immediately. The repeater does not wait for the unkey. Use this key if a carrier does not drop. |
+| `*` | As the first key of a transmission, and if the operator enables it: the DTMF after it is not muted, and is not a command, to the end of the transmission. It goes out on the repeater and to the link. |
 
 During a DTMF pad test prefix or the regen code, `#` and `D` hold no special meaning. 
 Only the unkey ends the entry. To stop the entry, pause for longer than the limit between
@@ -150,7 +151,7 @@ During digit entry:
 - The start of the first digit can go out as a short blip unless STE delay is configured.
 - The cover tone stops a short time after the last digit. Then repeat audio is restored.
 - All DTMF tones are muted. To send DTMF to the system at the other end of the link,
-  use DTMF regen ([2.6](#26-dtmf-regen)).
+  use DTMF regen ([2.6](#26-dtmf-regen)) or a leading `*` ([2.2](#22-special-keys)).
 - Invalid digits/strings are discarded immediately. The next digit starts a new entry.
 
 ### 2.4 Discarded entries
@@ -1645,6 +1646,8 @@ stats_code   =
   the read prefix can also be 1 key, as the defaults `5` and `4` are.
 - `#` and `D` cannot be in a code: they cancel and execute.
 - An empty code disables its command, as `stats_code` in the example above.
+- No code and no prefix can start with `*`: a leading `*` is the unmute key
+  ([11.4](#114-muting)).
 - No other code can start with the pad test prefix, the regen code, the read prefix or
   the control operator prefix, because these take the keys after them. `--check` reports
   each code that does.
@@ -1668,6 +1671,7 @@ last tone.
 | --- | --- | --- |
 | One tone | `cover_message`, then the audio again | Silence, then the audio again |
 | Two or more tones of one entry, `#` and `D` included | `cover_message`, then the audio again | Silence, then unkeyed to the end of the transmission |
+| `*` as the first tone, with `star_unmute = true` | `cover_message` for the `*` only, then the audio and DTMF | Silence for the `*` only, then the audio and DTMF |
 
 - `cover_message` plays back to back for the length of the mute. The default is
   `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is rendered at startup, so
@@ -1678,6 +1682,11 @@ last tone.
 - One entry is the tones the repeater keeps as one command, with no pause longer than
   `interdigit_ms`. A digit that no code starts with is discarded at once, so a single
   talk-off digit mutes briefly but does not unkey the link.
+- After a leading `*`, the tones are not commands until the next transmission. The mute
+  ends with the `*`, not after `mute_hang_ms`. The log shows
+  `dtmf: '*': UNMUTED, DTMF passes to the end of this transmission`. With user commands
+  off ([User commands on and off](#user-commands-on-and-off)), a leading `*` mutes as any
+  other tone.
 - With `audio.ste_delay_ms = 0`, the start of the first tone goes out before the mute.
   Set `ste_delay_ms` longer than `min_tone_ms` to hide it.
 
@@ -2075,6 +2084,7 @@ Levels above 1.0 are permitted, but they can cause clipping.
 | --- | --- | --- | --- |
 | `enabled` | `false` | `true`, `false` | Enables DTMF commands |
 | `user_commands` | `true` | `true`, `false` | User commands from the receiver run. Control operator `11` and `12` change it. See [User commands on and off](#user-commands-on-and-off). |
+| `star_unmute` | `false` | `true`, `false` | A leading `*` passes the DTMF after it unmuted, to the end of the transmission. See [11.4](#114-muting). |
 | `pad_test_prefix` | `5` | 1-7 keys | DTMF pad test prefix. Empty is off. |
 | `time_code` | `39` | 2-7 keys | Time command. Empty is off. |
 | `stats_code` | `38` | 2-7 keys | Usage command. Empty is off. |

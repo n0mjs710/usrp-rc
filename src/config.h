@@ -206,6 +206,7 @@ typedef struct {
     bool enabled;
     int  min_tone_ms;     /* a tone must hold this long to count as a digit */
     bool user_commands;   /* user commands from the receiver run; control op 11 and 12 set it */
+    bool star_unmute;     /* a leading * passes the rest of the transmission's DTMF unmuted */
     int  max_tone_ms;     /* a tone held longer than this discards the sequence */
     int  interdigit_ms;   /* a longer gap between digits discards what came before */
     int  end_of_tx_ms;    /* a longer gap from last digit to unkey discards the sequence */

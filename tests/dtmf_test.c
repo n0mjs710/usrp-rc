@@ -596,6 +596,35 @@ static void test_commands(void)
     check("D after a digit is the entry's second tone", command_session_entry(r.s));
     command_session_destroy(r.s);
 
+    /* A leading * unmutes the rest of the transmission: its tones pass, no command. */
+    printf("\nstar unmute\n");
+    s_cfg.dtmf.star_unmute = true;
+    r = new_session();
+    press(&r, '*');
+    check("the * itself mutes", r.muted_frames > 0);
+    check("... and the mute ends with it, not after the hang", !command_session_muted(r.s));
+    r.muted_frames = 0;
+    press_all(&r, "512");
+    check("the tones after it are not muted", r.muted_frames == 0);
+    check("... do not unkey the link", !command_session_entry(r.s));
+    check("... and are no command", strcmp(end(&r), "") == 0);
+    press_all(&r, "512");
+    check("the next transmission parses again", strcmp(end(&r), "12") == 0);
+    press_all(&r, "5*");
+    check("a * that is not first is a normal key", strcmp(end(&r), "*") == 0);
+    s_cfg.dtmf.user_commands = false;
+    press(&r, '*');
+    play(&SILENCE, 200, session_frame, &r);
+    check("user commands off: the * does not unmute", command_session_muted(r.s));
+    end(&r);
+    s_cfg.dtmf.user_commands = true;
+    s_cfg.dtmf.star_unmute = false;
+    press(&r, '*');
+    play(&SILENCE, 200, session_frame, &r);
+    check("star_unmute off: a leading * mutes as any tone", command_session_muted(r.s));
+    end(&r);
+    command_session_destroy(r.s);
+
     /* Reset between uses of the same session must leave the decoder clean: a tone
      * cut off by the unkey can't leak into the next transmission. */
     r = new_session();

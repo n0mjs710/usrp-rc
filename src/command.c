@@ -27,6 +27,8 @@ struct command_session {
 
     bool muted;
     bool entry;             /* a tone found digits held: an entry of two tones or more */
+    bool any_tone;          /* a tone was heard in this transmission */
+    bool passthrough;       /* a leading *: the rest of the transmission's DTMF passes */
 
     int16_t *cover;         /* dtmf.cover_message, one cycle */
     size_t   cover_len;
@@ -233,12 +235,21 @@ bool command_session_frame(command_session_t *s, const int16_t frame[160], comma
     for (int i = 0; i < n; i++) {
         if (events[i].type == DTMF_TONE_ON) {
             LOGD("%s: digit '%c'\n", s->label, events[i].digit);
+            if (s->passthrough)
+                continue;
+            bool first = !s->any_tone;
+            s->any_tone = true;
             if (!s->muted) {
                 s->muted = true;
                 s->cover_pos = 0;
                 LOGD("dtmf: muting repeat audio\n");
             }
             s->tone_rejected = false;
+            if (first && events[i].digit == '*' && s->cfg->dtmf.star_unmute && s->cfg->dtmf.user_commands) {
+                s->passthrough = true;
+                LOGI("%s: '*': UNMUTED, DTMF passes to the end of this transmission\n", s->label);
+                continue;
+            }
             on_digit(s, events[i].digit, &terminated);
         } else {
             LOGD("%s: digit '%c' released after %d ms\n", s->label, events[i].digit, events[i].ms);
@@ -247,6 +258,14 @@ bool command_session_frame(command_session_t *s, const int16_t frame[160], comma
     }
 
     int held = dtmf_decoder_active_ms(s->decoder);
+    if (s->passthrough) {
+        /* Only the * is muted: the mute ends with it, not after the hang. */
+        if (s->muted && held == 0) {
+            s->muted = false;
+            LOGD("dtmf: unmuting repeat audio\n");
+        }
+        return false;
+    }
     if (held > 0 || n > 0)
         s->last_tone_ms = s->now_ms;
 
@@ -275,6 +294,8 @@ static void reset_for_next_tx(command_session_t *s)
     s->tone_rejected = false;
     s->muted = false;
     s->entry = false;
+    s->any_tone = false;
+    s->passthrough = false;
     s->cover_pos = 0;
 }
 

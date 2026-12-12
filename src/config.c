@@ -83,6 +83,7 @@ void config_defaults(config_t *cfg)
      * existing site shouldn't start doing just by upgrading. */
     cfg->dtmf.enabled       = false;
     cfg->dtmf.user_commands = true;
+    cfg->dtmf.star_unmute   = false;
     cfg->dtmf.min_tone_ms   = 40;
     cfg->dtmf.max_tone_ms   = 3000;
     cfg->dtmf.interdigit_ms = 2000;
@@ -261,6 +262,7 @@ static const field_t FIELDS[] = {
 
     BOOL("dtmf", "enabled",       dtmf.enabled),
     BOOL("dtmf", "user_commands", dtmf.user_commands),
+    BOOL("dtmf", "star_unmute",   dtmf.star_unmute),
     INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000),
     INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000),
     INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000),
@@ -2216,6 +2218,10 @@ static void check_consistency(const config_t *cfg)
          * that key away from every other code. */
         if (CODES[i].type != COMMAND_PAD_TEST && CODES[i].type != COMMAND_READ && strlen(code) == 1)
             cfg_err(WHERE_FMT "dtmf.%s: '%s' must be at least 2 keys\n", WHERE_ARGS, CODES[i].key, code);
+        /* A leading * is the unmute key, so no code may start with it. */
+        if (code[0] == '*' && !CODES[i].op_code)
+            cfg_err(WHERE_FMT "dtmf.%s: '%s' cannot start with *, which is the unmute key\n", WHERE_ARGS,
+                    CODES[i].key, code);
         for (size_t j = 0; j < i; j++)
             if (code[0] && strcmp(code, CODE(j)) == 0)
                 cfg_err(WHERE_FMT "dtmf.%s: '%s' is already used by dtmf.%s\n", WHERE_ARGS,
@@ -2239,6 +2245,9 @@ static void check_consistency(const config_t *cfg)
     /* The prefix sets aside everything after it for control op codes, today's and
      * those to come, so no user code may start with it. */
     const char *prefix = cfg->dtmf.control_op_prefix;
+    if (prefix[0] == '*')
+        cfg_err(WHERE_FMT "dtmf.control_op_prefix: '%s' cannot start with *, which is the unmute key\n",
+                WHERE_ARGS, prefix);
     for (size_t i = 0; prefix[0] && i < NCODES; i++)
         if (!CODES[i].op_code && strncmp(CODE(i), prefix, strlen(prefix)) == 0)
             cfg_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.control_op_prefix '%s'\n",
