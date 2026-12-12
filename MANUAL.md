@@ -404,9 +404,10 @@ The interface board connection assignment on the NanoPi NEO are as follows:
 | PTT | `PA6` | Output | High |
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
+| RX active LED | `PG7` | Output | High, while the receiver is active (`rx_access` met) |
 
 Inputs are debounced and must be stable for 20 ms before a change is accepted. Inputs are
-internally pulled up in the NanoPi NEO. PTT is inactive at start and at stop. The service script 
+internally pulled up in the NanoPi NEO. PTT and the LED are inactive at start and at stop. The service script 
 also sets PTT inactive after `usrp-rc` stops for any reason, a crash using systemd to send 
 `usrp-rc --ptt-off` as the service's `ExecStopPost`. If not using systemd, finding a way to add
 this is strongly recommended.
@@ -416,8 +417,8 @@ arrives for 1 s, `usrp-rc` sets PTT inactive at once, logs `no capture audio`, a
 the codec again each second until the audio comes back. Recurring loss of capture audio
 not normal!
 
-The `uart1` overlay uses `PG6`. With `uart1` on, `usrp-rc` cannot bind the
-~CTCSS input and does not start.
+The `uart1` overlay uses `PG6` and `PG7`. With `uart1` on, `usrp-rc` cannot bind the
+~CTCSS input or the RX active LED and does not start.
 
 ### 5.3 Receiver connection
 
@@ -2383,7 +2384,7 @@ find the cause of a problem.
 | `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
 | `gpio: ... Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |
-| `gpio: ctcss GPIO 'PG6' ...` at start | The `uart1` overlay uses `PG6`. | Remove `uart1` from `overlays=`. See [README.md](README.md#rb-nano-setup). |
+| `gpio: ctcss GPIO 'PG6' ...` or `gpio: rx led GPIO 'PG7' ...` at start | The `uart1` overlay uses `PG6` and `PG7`. | Remove `uart1` from `overlays=`. See [README.md](README.md#rb-nano-setup). |
 | `ptt: OFF ... DAC CLIPPED` | The transmit audio was louder than the DAC full scale. Each clipped sample is distortion. | Decrease `rx_gain` or the `[audio]` levels. Make sure that `tx_limit` is not 0 (off). |
 | `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
 | `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |

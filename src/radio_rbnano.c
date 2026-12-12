@@ -5,6 +5,7 @@
  *   PTT            PA6,  active high
  *   COS            PG11, active low
  *   CTCSS detect   PG6,  active low (the uart1 overlay must be off)
+ *   RX active LED  PG7,  active high, on while the receiver is qualified (uart1 off)
  *   Receive audio  MIC1, the codec's one input
  *   Main TX audio  line out left
  *   AUX TX audio   line out right, through the board's low-pass filter, for CTCSS
@@ -51,6 +52,7 @@
 #define PIN_PTT          "PA6"
 #define PIN_COS          "PG11"
 #define PIN_CTCSS        "PG6"
+#define PIN_RX_LED       "PG7"
 #define DEBOUNCE_MS      20
 #define CAP_PERIODS      8    /* capture buffer, 160 ms: rides out a late loop, adds no delay */
 #define PLAY_PERIODS     4    /* playback buffer, 80 ms */
@@ -72,7 +74,7 @@ struct radio {
     pcm_t cap, play;
     fm_rx_t rx;
     fm_tx_t tx;
-    int ptt_fd, cos_fd, ctcss_fd;
+    int ptt_fd, cos_fd, ctcss_fd, led_fd;
     int epfd;
     bool cap_polled;          /* the capture fd is in the epoll set */
 
@@ -151,7 +153,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
     const config_rbnano_t *c = &cfg->rbnano;
     r->c = c;
     r->ev = *ev;
-    r->ptt_fd = r->cos_fd = r->ctcss_fd = -1;
+    r->ptt_fd = r->cos_fd = r->ctcss_fd = r->led_fd = -1;
     r->cap.fd = r->play.fd = -1;
     r->epfd = epfd;
 
@@ -179,6 +181,8 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
                     : c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_BLOCKS : 0;
 
     if ((r->ptt_fd = gpio_open(PIN_PTT, true, false, 0, "ptt")) < 0)
+        goto fail;
+    if ((r->led_fd = gpio_open(PIN_RX_LED, true, false, 0, "rx led")) < 0)
         goto fail;
     if (c->rx_carrier == RX_CARRIER_COS
         && (r->cos_fd = gpio_open(PIN_COS, false, true, DEBOUNCE_MS, "cos")) < 0)
@@ -211,6 +215,7 @@ fail:
     pcm_close(&r->cap);
     pcm_close(&r->play);
     gpio_close(r->ptt_fd);
+    gpio_close(r->led_fd);
     gpio_close(r->cos_fd);
     gpio_close(r->ctcss_fd);
     free(r);
@@ -281,6 +286,7 @@ static void process_block(radio_t *r, uint64_t now)
     bool was = r->keyed;
     if (active && !was) {
         r->keyed = true;
+        gpio_set(r->led_fd, true);
         if (c->rx_carrier == RX_CARRIER_NOISE)
             LOGI("rb-nano: RX started  quieting=%.0f dB\n", r->rx.quieting_db);
         else
@@ -291,6 +297,7 @@ static void process_block(radio_t *r, uint64_t now)
         r->ev.rx_frame(r->ev.arg, frame, now);
     if (was && !active) {
         r->keyed = false;
+        gpio_set(r->led_fd, false);
         LOGI("rb-nano: RX ended\n");
         r->ev.rx_key(r->ev.arg, false, now);
     }
@@ -428,6 +435,7 @@ static void rbnano_destroy(radio_t *r)
     pcm_close(&r->cap);
     pcm_close(&r->play);
     gpio_close(r->ptt_fd);
+    gpio_close(r->led_fd);
     gpio_close(r->cos_fd);
     gpio_close(r->ctcss_fd);
     free(r);
@@ -440,6 +448,7 @@ int radio_rbnano_ptt_off(void)
     if (fd < 0)
         return -1;
     gpio_close(fd);
+    gpio_close(gpio_open(PIN_RX_LED, true, false, 0, "rx led"));
     return 0;
 }
 

@@ -281,7 +281,7 @@ and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 
 ### Procedure
 
-1. Enable the codec, disable `uart1` (it uses the ~CTCSS pin, `PG6`), and reboot:
+1. Enable the codec, disable `uart1` (it uses `PG6` and `PG7`, the ~CTCSS input and the RX active LED), and reboot:
 
    ```bash
    grep -q '^overlays=' /boot/armbianEnv.txt || echo 'overlays=' | sudo tee -a /boot/armbianEnv.txt
