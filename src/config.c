@@ -53,9 +53,10 @@ void config_defaults(config_t *cfg)
     cfg->link.opus_frame_ms = 60;
     cfg->link.start_mode    = LINK_MODE_TX;
     cfg->link.send_gain     = 1.0;
+    cfg->link.jitter_prefill_ms = 40;
     cfg->link.receive_gain  = 1.0;
 
-    cfg->audio.master_gain          = 1.0;
+    cfg->audio.controller_gain      = 1.0;
     cfg->audio.morse_wpm            = 20;
     cfg->audio.morse_pitch          = 700;
     cfg->audio.morse_level          = 0.9;
@@ -232,11 +233,12 @@ static const field_t FIELDS[] = {
     INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080),
     CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES),
     DBL("link",  "send_gain",     link.send_gain, 0, 10),
+    INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300),
     DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */
-    DBL("audio",  "master_gain",          audio.master_gain, 0, 10),
+    DBL("audio",  "controller_gain",      audio.controller_gain, 0, 10),
     INT("audio",  "morse_wpm",            audio.morse_wpm, 5, 60),
     INT("audio",  "morse_pitch",          audio.morse_pitch, 100, 3400),
     DBL("audio",  "morse_level",          audio.morse_level, 0, 2),
@@ -426,6 +428,10 @@ static void err_unknown_setting(const char *section, const char *key)
     }
     if (strcmp(section, "link") == 0 && strcmp(key, "start_on") == 0) {
         cfg_err("%s: renamed to link.start_mode: tx (was true), rx or off (was false)\n", have);
+        return;
+    }
+    if (strcmp(section, "audio") == 0 && strcmp(key, "master_gain") == 0) {
+        cfg_err("%s: renamed to audio.controller_gain (see UPGRADE.md)\n", have);
         return;
     }
     if (strcmp(section, "events") == 0 && strcmp(key, "tail_message") == 0) {
@@ -2332,8 +2338,8 @@ static void warn_settings(const config_t *cfg, const config_t *base)
     if (NEWLY_P(cw_id_fast))
         LOGW("config: " WHERE_FMT "audio.morse_wpm is %d and an ID uses CW; in the US an automatic CW ID "
              "may not exceed 20 wpm (FCC 97.119(b)(1))\n", WHERE_ARGS, cfg->audio.morse_wpm);
-    if (NEWLY(audio.master_gain, == 0.0))
-        LOGW("config: " WHERE_FMT "audio.master_gain is 0: IDs and all other controller audio are silent\n",
+    if (NEWLY(audio.controller_gain, == 0.0))
+        LOGW("config: " WHERE_FMT "audio.controller_gain is 0: IDs and all other controller audio are silent\n",
              WHERE_ARGS);
     if (NEWLY_P(cw_id_silent))
         LOGW("config: " WHERE_FMT "audio.morse_level is 0: CW IDs are silent\n", WHERE_ARGS);
@@ -2439,6 +2445,8 @@ static void validate(const entries_t *es, const config_t *cfg)
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
+    if (cfg->link.jitter_prefill_ms % 20 != 0)
+        cfg_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
     if (cfg->link.enabled) {
         if (cfg->link.remote_host[0] == '\0')
             cfg_err("link.remote_host is required (or set link.enabled = false)\n");

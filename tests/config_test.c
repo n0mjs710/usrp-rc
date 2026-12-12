@@ -151,7 +151,8 @@ static const test_case_t CASES[] = {
     {"timeouts can be off", BASE "[timers]\ntimeout = 0\nlink_timeout = 0\n", NULL},
     {"link timeout range",  BASE "[timers]\nlink_timeout = 4000\n", "timers.link_timeout: 4000 is out of range"},
     {"nan rejected",        BASE "[timers]\nhang = nan\n", "is out of range"},
-    {"absurd gain",         BASE "[audio]\nmaster_gain = 50.0\n", "audio.master_gain: 50 is out of range"},
+    {"renamed master gain", BASE "[audio]\nmaster_gain = 0.5\n", "audio.master_gain: renamed to audio.controller_gain"},
+    {"absurd gain",         BASE "[audio]\ncontroller_gain = 50.0\n", "audio.controller_gain: 50 is out of range"},
     {"negative wpm",        BASE "[audio]\nmorse_wpm = -3\n", "audio.morse_wpm: -3 is out of range"},
     {"anxious not before deadline", BASE "[messages]\nm = cw: ID\n[events]\nanxious_id = m\n[timers]\nid_interval = 60\nid_anxious = 60\n",
                                     "timers.id_anxious (60) must be less than"},
@@ -213,6 +214,12 @@ static const test_case_t CASES[] = {
     {"code under read prefix", BASE "[dtmf]\ntime_code = 49\n",
                             "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes the two keys after it"},
     {"opus frame too big",   "[link]\nremote_host = 127.0.0.1\ncodec = opus\nopus_bitrate = 64000\nopus_frame_ms = 60\n", "480 bytes a frame, over the 256-byte limit"},
+    {"jitter prefill 0",     BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 0\n", NULL},
+    {"jitter prefill 300",   BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 300\n", NULL},
+    {"jitter prefill steps", BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 50\n",
+                             "link.jitter_prefill_ms: 50 is not a multiple of 20 ms"},
+    {"jitter prefill range", BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 320\n",
+                             "link.jitter_prefill_ms: 320 is out of range"},
     {"link host is a name",  "[link]\nremote_host = localhost\n", "link.remote_host: 'localhost' must be an IPv4 address"},
     {"manual window",        BASE "[macros]\nwx = id=07 timeout=0\n", NULL},
     {"window id twice",      BASE "[macros]\na = id=07 timeout=0\nb = id=07 hang=1\n[schedule]\nb = tue 19:00-20:00 b\n",
@@ -319,7 +326,7 @@ static const test_case_t CASES[] = {
     {"announce empty",      BASE "[external]\nsite = 60\n[schedule]\na = {site.alarm} announce=\n",
                             "schedule.a: announce= needs a message name"},
     {"schedule a timer",    BASE "[macros]\na = hang=3 timeout=600 timers.ct_delay=0\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
-    {"schedule audio",      BASE "[macros]\na = morse_wpm=15 morse_pitch=600 master_gain=0.8\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
+    {"schedule audio",      BASE "[macros]\na = morse_wpm=15 morse_pitch=600 controller_gain=0.8\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
     {"schedule dtmf",       BASE "[macros]\na = link_on_code= interdigit_ms=6000\n[schedule]\na = wed 07:00-08:00 a\n", NULL},
     {"schedule out of range", BASE "[macros]\na = hang=900\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: hang: 900 is out of range (0 to 600)"},
     {"schedule not a number", BASE "[macros]\na = hang=long\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: hang: 'long' must be a number"},
@@ -592,8 +599,8 @@ int main(void)
     check("an ID interval over 10 minutes warns, but loads", rc == 0 && strstr(s_log, "97.119(a)"));
     rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[audio]\nimpolite_morse_level = 0\n");
     check("a silent impolite ID warns", rc == 0 && strstr(s_log, "impolite ID is silent"));
-    rc = load_text(BASE "[audio]\nmaster_gain = 0\n");
-    check("a master gain of 0 warns", rc == 0 && strstr(s_log, "master_gain is 0"));
+    rc = load_text(BASE "[audio]\ncontroller_gain = 0\n");
+    check("a controller gain of 0 warns", rc == 0 && strstr(s_log, "controller_gain is 0"));
 
     printf("[6] shipped configs load\n");
     check("usrp-rc.conf.sample", capture_load("usrp-rc.conf.sample") == 0);

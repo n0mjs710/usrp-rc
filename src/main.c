@@ -517,7 +517,7 @@ static void run_command(app_t *a, const command_t *c)
                                       0, d->regen_level, &n);
         if (t) {
             sbuf_t b = {.data = t, .len = n, .cap = n};
-            sbuf_scale(&b, a->cfg.audio.master_gain);
+            sbuf_scale(&b, a->cfg.audio.controller_gain);
         }
         port_queue_reply(a->port, t, n, monotonic_ms());
         break;
@@ -1089,7 +1089,7 @@ int main(int argc, char *argv[])
     }
 
     if (a->cfg.link.enabled) {
-        if (jitter_buffer_create(&a->jb, JITTER_PREFILL_DEFAULT) != 0) {
+        if (jitter_buffer_create(&a->jb, (unsigned)a->cfg.link.jitter_prefill_ms) != 0) {
             LOGE("usrp-rc: failed to init jitter buffer\n");
             return 1;
         }

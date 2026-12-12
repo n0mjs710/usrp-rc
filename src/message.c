@@ -282,7 +282,7 @@ rendered_audio_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
     sbuf_t buf = {0};
     for (int i = 0; i < nclips; i++)
         append_clip(cfg, vocab, clips[i], &buf);
-    sbuf_scale(&buf, cfg->audio.master_gain);
+    sbuf_scale(&buf, cfg->audio.controller_gain);
 
     rendered_audio_t result = {.samples = buf.data, .n = buf.len};
     return result;
@@ -590,7 +590,7 @@ static rendered_audio_t render(const config_t *cfg, vocab_cache_t *vocab, const 
                         ? morse_level_override : cfg->audio.morse_level;
     sbuf_t buf = {0};
     render_into(cfg, vocab, m, morse_level, mode, &buf);
-    sbuf_scale(&buf, cfg->audio.master_gain);
+    sbuf_scale(&buf, cfg->audio.controller_gain);
 
     result.samples = buf.data;
     result.n       = buf.len;

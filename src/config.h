@@ -163,12 +163,13 @@ typedef struct {
     int          start_mode; /* link_mode_t at startup; DTMF commands change it after that */
     int          auto_off_min;   /* turns the link off after this; 0 = never */
     link_auto_off_mode_t auto_off_mode;
+    int          jitter_prefill_ms;   /* link audio held at each link key-up before it plays */
     double       send_gain;      /* local audio to the link; 1.0 = untouched */
     double       receive_gain;   /* audio from the link; 1.0 = untouched */
 } config_link_t;
 
 typedef struct {
-    double   master_gain;   /* final multiplier on all rendered controller audio */
+    double   controller_gain;   /* final multiplier on all rendered controller audio */
     int      morse_wpm;
     int      morse_pitch;
     double   morse_level;

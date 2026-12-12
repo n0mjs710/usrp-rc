@@ -257,9 +257,9 @@ the ports to agree with `MMDVM-Host.ini`.
 
 ### Audio levels
 
-1. Set `audio.master_gain` for the deviation of the transmitter. This setting changes the
+1. Set `audio.controller_gain` for the deviation of the transmitter. This setting changes the
    level of all controller audio: tones, CW and voice.
-2. Start with `master_gain` well below 1.0. A steady tone gives more deviation than
+2. Start with `controller_gain` well below 1.0. A steady tone gives more deviation than
    speech at the same digital peak level.
 3. Set `morse_level`, `voice_level` and `tone_level` to balance the sounds against each
    other.

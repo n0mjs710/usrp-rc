@@ -24,7 +24,7 @@ For more data, see [README.md](../README.md), "Voice clips", and
 ## Preparation of recordings
 
 `usrp-rc` applies no equalization to clips. It changes only their level, with
-`audio.voice_level` and `audio.master_gain`.
+`audio.voice_level` and `audio.controller_gain`.
 
 - Do not normalize clips to full scale. A clip with peaks near 0 dBFS is louder than
   repeat audio.

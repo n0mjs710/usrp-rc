@@ -87,7 +87,7 @@ used. Speech and sound effects are WAV clips and text definitions.
   | Unit | Meaning | Settings |
   | --- | --- | --- |
   | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
-  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `master_gain`, `voice_level`, `send_gain`, `receive_gain` |
+  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `send_gain`, `receive_gain` |
   | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
   | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
@@ -731,7 +731,7 @@ Procedure:
    stops a DTMF test tone. Start the service (so that it will repeat). Then transmit DTMF `3`
    through the repeater, and adjust `rx_gain` until the repeater deviation, less its CTCSS deviation,
    is the same.
-6. Controller audio: set `[audio] master_gain`, then `morse_level`, `voice_level` and
+6. Controller audio: set `[audio] controller_gain`, then `morse_level`, `voice_level` and
    `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
    if necessary. Because the audio derived from speech synthesizer clips and tones will sound louder
    to the ear than the level on an oscilloscope shows, these are best tuned by ear, but monitored
@@ -983,7 +983,7 @@ To add a clip, or to replace a stock clip:
 3. Restart the service.
 
 `usrp-rc` does not equalize clips. It only scales them, by `audio.voice_level` and
-`audio.master_gain`.
+`audio.controller_gain`.
 
 > **Note:** Do not normalize clips to full scale: they will be louder than repeat audio,
 > and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
@@ -1077,7 +1077,7 @@ have other rules.
 | --- | --- |
 | An ID at least every 10 minutes | `id_interval` is more than 600 |
 | A CW ID at 20 WPM or less | `morse_wpm` is more than 20 and an ID uses CW |
-| The ID must be heard | An ID level is 0: `master_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
+| The ID must be heard | An ID level is 0: `controller_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
 
 `--check` cannot tell whether an ID contains the call sign: use `{call}` or a site clip
 that speaks it. When an ID keys the transmitter, `keyup_delay_ms` adds to the time between
@@ -1611,6 +1611,18 @@ that comes from the link, before it is repeated. Both are multipliers, 1.0 by de
 compared with the local repeater. Regen tones to the link are set by `dtmf.regen_level`,
 not by `send_gain`.
 
+#### Jitter buffer
+
+Advanced users only – recommended to accept the default and not change this!
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| `jitter_prefill_ms` | 40 | Link audio held at each link key-up before it plays, in 20 ms steps from 0 to 300. 0 plays at once. |
+
+At each link unkey, the log line `link: RX ended ... silence=N` shows the frames of silence
+played since start when the buffer ran empty. If N grows and link audio has gaps, increase
+`jitter_prefill_ms` one step at a time. Each step adds 20 ms of delay to link audio.
+
 ### 10.2 Traffic priority
 
 Local traffic has priority over link traffic. While a local station transmits, link audio
@@ -1802,7 +1814,7 @@ measure deviation.
   kerchunk ends the test.
 - No ID plays during the tone. An ID that comes due plays after it.
 - The tone goes through the transmit pre-emphasis and clipper ([5.6](#56-transmitter-connection)),
-  but not `master_gain`. It does not go to the link.
+  but not `controller_gain`. It does not go to the link.
 - On rb-nano, the voice high-pass filter removes a tone below 300 Hz when `tx_tone` is
   `main` or `aux`.
 - The log shows `test: tone 1000 Hz, -6 dBFS, 60 s`, then `test: tone DONE` or
@@ -1841,7 +1853,7 @@ For use, see [2.6](#26-dtmf-regen). To turn the command off, set `regen_code` em
 | `regen_level` | `0.5` | Tone level. Both frequencies of each tone are at the same level. |
 
 - These settings apply only at startup. A macro cannot change them.
-- `audio.master_gain` applies to the tones on the transmitter, not on the link.
+- `audio.controller_gain` applies to the tones on the transmitter, not on the link.
 - The tones on the link start right after the unkey. They do not wait for the tones on
   the transmitter.
 - The log shows `link: KEY -> peer (DTMF)` at the start and `link: DTMF sent` at the end.
@@ -2060,6 +2072,7 @@ default gives audio that operates but is incorrect.
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
 | `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#link-audio-level). |
 | `receive_gain` | `1.0` | 0-10 | Multiplier on audio from the link |
+| `jitter_prefill_ms` | `40` | 0-300 | Advanced. Link audio held at each link key-up, in 20 ms steps. See [Jitter buffer](#jitter-buffer). |
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
 | `remote_port` | `34001` | | Port of the peer |
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
@@ -2087,7 +2100,7 @@ default gives audio that operates but is incorrect.
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `master_gain` | `1.0` | 0-10 | Last multiplier on all controller audio. Set it for the transmitter deviation. |
+| `controller_gain` | `1.0` | 0-10 | Last multiplier on all controller audio. Set it for the transmitter deviation. |
 | `morse_wpm` | `20` | 5-60 | CW speed, in words per minute. Above 20 with a CW ID causes a warning. See [8.1](#81-identification). |
 | `morse_pitch` | `700` | 100-3400 | CW frequency, in Hz |
 | `morse_level` | `0.9` | 0-2 | CW level |

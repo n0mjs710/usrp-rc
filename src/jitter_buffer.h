@@ -20,9 +20,7 @@
  * prefill is deliberately small, a little on top of that, not a
  * replacement for it. */
 
-#define JITTER_PREFILL_MIN_MS   20u
-#define JITTER_PREFILL_MAX_MS   250u
-#define JITTER_PREFILL_DEFAULT  40u   /* 2 frames -- "a little" on top of the modem's 75ms */
+/* prefill_ms: link.jitter_prefill_ms, 0-300 in 20 ms steps; config.c checks it. */
 
 typedef struct jitter_buffer jitter_buffer_t;
 

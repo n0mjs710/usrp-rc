@@ -4,9 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Hard overflow ceiling, independent of the (much smaller) prefill target --
- * bounds worst-case latency growth during a burst. Not a reorder window. */
-#define MAX_SLOTS 16u   /* 320ms at 20ms/frame */
+/* Hard overflow ceiling, HEADROOM frames above the prefill target -- bounds
+ * worst-case latency growth during a burst. Not a reorder window. At the
+ * default 40 ms prefill it is 16 frames, 320 ms. */
+#define HEADROOM  14u
+#define MAX_SLOTS (300u / 20u + HEADROOM)
 
 typedef struct {
     int16_t samples[USRP_AUDIO_FRAMES];
@@ -17,6 +19,7 @@ struct jitter_buffer {
     unsigned int     read_idx;       /* next slot to drain */
     unsigned int     count;          /* frames currently buffered */
     unsigned int     prefill_frames; /* target depth before playout starts */
+    unsigned int     cap;            /* frames held at most */
     bool             priming;        /* true until count reaches prefill_frames */
     uint64_t         silence_count;
     uint64_t         overflow_count;
@@ -24,14 +27,13 @@ struct jitter_buffer {
 
 int jitter_buffer_create(jitter_buffer_t **jb, unsigned int prefill_ms)
 {
-    if (prefill_ms < JITTER_PREFILL_MIN_MS) prefill_ms = JITTER_PREFILL_MIN_MS;
-    if (prefill_ms > JITTER_PREFILL_MAX_MS) prefill_ms = JITTER_PREFILL_MAX_MS;
 
     jitter_buffer_t *self = calloc(1, sizeof(*self));
     if (!self) return -1;
 
     self->prefill_frames = (prefill_ms + 19u) / 20u;
-    if (self->prefill_frames > MAX_SLOTS) self->prefill_frames = MAX_SLOTS;
+    if (self->prefill_frames > MAX_SLOTS - HEADROOM) self->prefill_frames = MAX_SLOTS - HEADROOM;
+    self->cap = self->prefill_frames + HEADROOM;
     self->priming = true;
     *jb = self;
     return 0;
@@ -39,15 +41,15 @@ int jitter_buffer_create(jitter_buffer_t **jb, unsigned int prefill_ms)
 
 void jitter_buffer_push(jitter_buffer_t *jb, const int16_t *samples)
 {
-    if (jb->count >= MAX_SLOTS) {
+    if (jb->count >= jb->cap) {
         /* At capacity: drop the oldest frame to make room for this one --
          * prefer fresh audio over stale backlog. */
-        jb->read_idx = (jb->read_idx + 1u) % MAX_SLOTS;
+        jb->read_idx = (jb->read_idx + 1u) % jb->cap;
         jb->count--;
         jb->overflow_count++;
     }
 
-    unsigned int write_idx = (jb->read_idx + jb->count) % MAX_SLOTS;
+    unsigned int write_idx = (jb->read_idx + jb->count) % jb->cap;
     memcpy(jb->slots[write_idx].samples, samples, USRP_AUDIO_BYTES);
     jb->count++;
 
@@ -67,7 +69,7 @@ bool jitter_buffer_pull(jitter_buffer_t *jb, int16_t *samples_out)
     bool real;
     if (jb->count > 0) {
         memcpy(samples_out, jb->slots[jb->read_idx].samples, USRP_AUDIO_BYTES);
-        jb->read_idx = (jb->read_idx + 1u) % MAX_SLOTS;
+        jb->read_idx = (jb->read_idx + 1u) % jb->cap;
         jb->count--;
         real = true;
     } else {

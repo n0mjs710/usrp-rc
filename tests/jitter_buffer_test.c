@@ -77,9 +77,9 @@ static void test_overflow_drops_oldest(void)
 {
     printf("\n[3] overflow: pushing past capacity drops oldest, keeps freshest, counts it\n");
     jitter_buffer_t *jb;
-    jitter_buffer_create(&jb, 20u);
+    jitter_buffer_create(&jb, 40u);
 
-    /* Capacity is 16 frames (MAX_SLOTS). Push 20 without pulling. */
+    /* Capacity at the default 40 ms prefill is 16 frames. Push 20 without pulling. */
     for (int16_t v = 0; v < 20; v++) {
         int16_t f[USRP_AUDIO_FRAMES];
         make_frame(f, v);

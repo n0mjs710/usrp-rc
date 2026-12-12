@@ -192,9 +192,9 @@ timeout_end_voice = voice: TIME OUT END
 #tx_level_db      = 0        # analog attenuator after the DAC, -30 to 0 dB
 
 #[audio]
-# master_gain is a final multiplier on ALL generated controller audio: set it
+# controller_gain is a final multiplier on ALL generated controller audio: set it
 # once for your modulator's headroom, then balance sounds with the levels below.
-#master_gain          = 1.0
+#controller_gain      = 1.0
 #morse_wpm            = 20     # above 20 warns if an ID uses CW (US: FCC 97.119(b)(1))
 #morse_pitch          = 700
 #morse_level          = 0.9
