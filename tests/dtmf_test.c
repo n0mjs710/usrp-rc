@@ -383,6 +383,22 @@ static void test_commands(void)
         press_all(&r, "123334");
         check("+ 4 is no ID type", !command_session_end_of_tx(r.s, &c));
 
+        press_all(&r, "1238010000660");
+        check("80 + Hz + dB + seconds is the test tone", command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_TEST_TONE && c.control_op && strcmp(c.digits, "10000660") == 0);
+        press_all(&r, "123803000060");
+        check("... the seconds can be 1 key, and 3000 Hz is the top", command_session_end_of_tx(r.s, &c)
+              && strcmp(c.digits, "3000060") == 0);
+        press_all(&r, "123800030123456");
+        check("... or 4 keys, and 30 Hz is the bottom", command_session_end_of_tx(r.s, &c)
+              && strcmp(c.digits, "0030123456") == 0);
+        press_all(&r, "123800029060");
+        check("29 Hz is too low", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "123803001060");
+        check("3001 Hz is too high", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "12380100006");
+        check("the seconds are needed", !command_session_end_of_tx(r.s, &c));
+
         s_cfg.nmacros = 2;
         s_cfg.macros[0].id = 7;
         s_cfg.macros[0].link = 0;

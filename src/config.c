@@ -2176,6 +2176,8 @@ const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(read_prefix,      CODE_KEYS,    2, COMMAND_READ,          "read"),
     CTRL("33",             CODE_KEYS,    1, COMMAND_FORCE_ID,      "force ID"),
     CTRL("19",             CODE_KEYS,    3, COMMAND_MACRO,         "macro"),
+    /* 8x: test and diagnostics */
+    CTRL("80",             CODE_KEYS,   10, COMMAND_TEST_TONE,     "test tone"),
 };
 #undef USER
 #undef CTRL

@@ -1752,12 +1752,14 @@ controllers, so the commands work on a new installation with no setup.
 | `123` `19` NN `1` | Execute the macro with `id=NN` | Its `announce=`, if set |
 | `123` `19` NN `0` | Revert the macro with `id=NN` | None |
 | `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
+| `123` `80` FFFF DD S | Test tone: FFFF Hz, DD dB below full scale, for S seconds | The tone |
 
 `00`, `01`, `11`, `12` and `33` are the ACC codes for the same functions. `19` is an ACC autopatch
 code, a function `usrp-rc` does not have. For macros, see
 [9.5](#95-execute-and-revert-by-command).
 
 - After the prefix, a code can reuse the digits of a user code.
+- The `8x` codes are for test and diagnostics.
 - Control operator commands work when the repeater is down and during a local time-out.
   Down stops the repeated audio, not the controller: replies and IDs still key the
   transmitter.
@@ -1783,6 +1785,27 @@ restarts the ID timer ([8.1](#81-identification)).
   conversation.
 - If `initial_ids` or `anxious_id` is empty, that command does nothing. If
   `mandatory_ids` is empty, the impolite ID plays in its place.
+
+#### Test tone
+
+`123 80 1000 06 60` sends 1000 Hz at −6 dBFS for 60 seconds, for example to set or
+measure deviation.
+
+| Field | Keys | Range |
+| --- | --- | --- |
+| FFFF, frequency in Hz | 4 | `0030` to `3000` |
+| DD, dB below full scale | 2 | `00` to `99` |
+| S, time in seconds | 1 to 4 | `0` is the longest: `timers.timeout`, or 3600 with no time-out. A longer time is the longest. |
+
+- The tone plays after the unkey, as a command reply. A key-up stops it, so with `0` a
+  kerchunk ends the test.
+- No ID plays during the tone. An ID that comes due plays after it.
+- The tone goes through the transmit pre-emphasis and clipper ([5.6](#56-transmitter-connection)),
+  but not `master_gain`. It does not go to the link.
+- On rb-nano, the voice high-pass filter removes a tone below 300 Hz when `tx_tone` is
+  `main` or `aux`.
+- The log shows `test: tone 1000 Hz, -6 dBFS, 60 s`, then `test: tone DONE` or
+  `test: tone STOPPED` with the time it played.
 
 #### Repeater down and up
 

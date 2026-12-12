@@ -22,6 +22,7 @@
 #include "sbuf.h"
 #include "log.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +109,15 @@ struct port {
     int16_t     *reply;
     size_t       reply_len;
     id_kind_t    reply_id;   /* a forced ID: it counts as sent once it starts */
+    bool         reply_test; /* the reply is the first second of the test tone */
+
+    /* The test tone: made one second at a time as the ctrl buffer drains, so a long
+     * tone takes no memory. A keyup stops it, as any controller audio. */
+    struct {
+        bool   on;
+        double amp, rc, rs, pc, ps;   /* level, and the phasor's step and state */
+        size_t done, total;           /* samples */
+    } test;
 
     /* The echo test is waiting for a local keyup to record, until the tail ends. */
     bool         echo_armed;
@@ -149,8 +159,35 @@ static bool mix_playing(const port_t *p)
     return p->mix_pos < p->mix_len;
 }
 
+#define TEST_CHUNK 8000   /* one second */
+#define TEST_RAMP  40     /* 5 ms on and off, as tone_render() */
+
+static void test_fill(port_t *p, int16_t *out, size_t n)
+{
+    for (size_t i = 0; i < n; i++, p->test.done++) {
+        size_t k = p->test.done, left = p->test.total - k;
+        double env = 1.0;
+        if (k < TEST_RAMP)
+            env = 0.5 - 0.5 * cos(M_PI * (double)k / TEST_RAMP);
+        else if (left <= TEST_RAMP)
+            env = 0.5 - 0.5 * cos(M_PI * (double)(left - 1) / TEST_RAMP);
+        out[i] = (int16_t)lround(p->test.ps * p->test.amp * env * 32767.0);
+        double c = p->test.pc * p->test.rc - p->test.ps * p->test.rs;
+        p->test.ps = p->test.ps * p->test.rc + p->test.pc * p->test.rs;
+        p->test.pc = c;
+    }
+}
+
+static void test_stop(port_t *p, const char *why)
+{
+    if (p->test.on)
+        LOGI("test: tone %s after %zu s\n", why, p->test.done / TEST_CHUNK);
+    p->test.on = false;
+}
+
 static void ctrl_buf_clear(port_t *p)
 {
+    test_stop(p, "STOPPED");
     p->ctrl.buf.len  = 0;
     p->ctrl.pos      = 0;
     p->ctrl.on_drain = NULL;
@@ -180,6 +217,19 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
 
         if (c->pos < c->buf.len)
             break;   /* frame full; remaining buffer carries to the next tick */
+
+        /* The test tone goes on before anything that waits for the buffer to drain. */
+        if (p->test.on && p->test.done < p->test.total) {
+            int16_t chunk[TEST_CHUNK];
+            size_t left = p->test.total - p->test.done;
+            size_t m = left < TEST_CHUNK ? left : TEST_CHUNK;
+            test_fill(p, chunk, m);
+            c->buf.len = 0;
+            c->pos     = 0;
+            sbuf_append(&c->buf, chunk, m);
+            continue;
+        }
+        test_stop(p, "DONE");
 
         /* Fires on_drain once pos catches up to len -- including
          * immediately, when a message rendered to nothing (missing/failed
@@ -279,6 +329,7 @@ static void reply_discard(port_t *p)
     p->reply     = NULL;
     p->reply_len = 0;
     p->reply_id  = ID_NONE;
+    p->reply_test = false;
 }
 
 /* ct_delay and the hang are silences of their own: they serve as the gap. */
@@ -326,6 +377,10 @@ static void reply_play(port_t *p, uint64_t now)
     ctrl_buf_queue(p, p->reply, p->reply_len);
     if (p->reply_id != ID_NONE)
         id_sent(p, p->reply_id, now);
+    if (p->reply_test) {
+        p->test.on = true;
+        LOGI("test: tone STARTED\n");
+    }
     reply_discard(p);
 }
 
@@ -687,6 +742,11 @@ static void on_id(port_t *p, uint64_t now)
         p->id_owed = true;
     if (!p->id_owed)
         return;
+    /* The ID would spoil a measurement: it waits for the test tone to end. */
+    if (p->test.on) {
+        p->id_deadline = now + 1000;
+        return;
+    }
 
     if (p->state == PORT_ACTIVE)
         do_impolite_id(p, now);
@@ -851,16 +911,17 @@ bool port_take_echo(port_t *p)
     return armed;
 }
 
-static void queue_reply(port_t *p, int16_t *samples, size_t n, id_kind_t id, uint64_t now)
+static void queue_reply(port_t *p, int16_t *samples, size_t n, id_kind_t id, bool test, uint64_t now)
 {
     reply_discard(p);
     if (!samples || n == 0) {
         free(samples);
         return;
     }
-    p->reply     = samples;
-    p->reply_len = n;
-    p->reply_id  = id;
+    p->reply      = samples;
+    p->reply_len  = n;
+    p->reply_id   = id;
+    p->reply_test = test;
     if (p->state != PORT_IDLE)
         return;
     /* No tail to wait for: it is a transmission of its own. */
@@ -872,7 +933,25 @@ static void queue_reply(port_t *p, int16_t *samples, size_t n, id_kind_t id, uin
 
 void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now)
 {
-    queue_reply(p, samples, n, ID_NONE, now);
+    queue_reply(p, samples, n, ID_NONE, false, now);
+}
+
+void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
+{
+    double w = 2.0 * M_PI * hz / 8000.0;
+    p->test.on    = false;
+    p->test.amp   = amp;
+    p->test.rc    = cos(w);
+    p->test.rs    = sin(w);
+    p->test.pc    = 1.0;
+    p->test.ps    = 0.0;
+    p->test.done  = 0;
+    p->test.total = (size_t)seconds * TEST_CHUNK;
+    size_t n = p->test.total < TEST_CHUNK ? p->test.total : TEST_CHUNK;
+    int16_t *first = malloc(n * sizeof(int16_t));
+    if (first)
+        test_fill(p, first, n);
+    queue_reply(p, first, n, ID_NONE, true, now);
 }
 
 void port_force_id(port_t *p, char type, uint64_t now)
@@ -890,7 +969,7 @@ void port_force_id(port_t *p, char type, uint64_t now)
         return;
     LOGI("id: FORCED  '%s'\n", name);
     rendered_audio_t r = message_render(p->cfg, p->vocab, name, level);
-    queue_reply(p, r.samples, r.n, id_kind(p, name), now);
+    queue_reply(p, r.samples, r.n, id_kind(p, name), false, now);
 }
 
 /* ── repeater down / up ────────────────────────────────────────────────── */

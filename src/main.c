@@ -534,6 +534,19 @@ static void run_command(app_t *a, const command_t *c)
             macro_execute(a, m, m->announce, "by command");
         break;
     }
+    case COMMAND_TEST_TONE: {
+        /* command.c only accepts 0030-3000 Hz. The longest is the time-out, or an hour
+         * with no time-out. */
+        int hz = atoi((char[]){c->digits[0], c->digits[1], c->digits[2], c->digits[3], 0});
+        int db = (c->digits[4] - '0') * 10 + (c->digits[5] - '0');
+        int secs = atoi(c->digits + 6);
+        int most = a->cfg.timers.timeout > 0.0 ? (int)a->cfg.timers.timeout : 3600;
+        if (secs == 0 || secs > most)
+            secs = most;
+        LOGI("test: tone %d Hz, -%d dBFS, %d s\n", hz, db, secs);
+        port_test_tone(a->port, hz, pow(10.0, -db / 20.0), secs, monotonic_ms());
+        break;
+    }
     case COMMAND_USER_ON:
     case COMMAND_USER_OFF: {
         bool on = c->type == COMMAND_USER_ON;

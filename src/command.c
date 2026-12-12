@@ -84,8 +84,10 @@ static bool matches(const command_session_t *s, size_t i, bool whole)
         size_t want = len + (size_t)CODES[i].nkeys;
         if (n > want || strspn(s->digits + len, "0123456789") != n - len)
             return false;
-        /* A macro with nothing to revert takes no 1 or 0: bad_keys() holds it to that. */
-        return n == want || (CODES[i].type == COMMAND_MACRO && n == want - 1) || !whole;
+        /* A macro with nothing to revert takes no 1 or 0: bad_keys() holds it to that.
+         * The test tone's seconds take 1 to 4 keys. */
+        return n == want || (CODES[i].type == COMMAND_MACRO && n == want - 1)
+            || (CODES[i].type == COMMAND_TEST_TONE && n >= want - 3) || !whole;
     }
     }
     return false;
@@ -104,6 +106,10 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
         if (!config_macro_reverts(m))
             return arg[2] ? "nothing to revert, takes no 1 or 0:" : NULL;
         return arg[2] == '0' || arg[2] == '1' ? NULL : "not execute 1 or revert 0:";
+    }
+    if (type == COMMAND_TEST_TONE) {
+        int hz = (arg[0] - '0') * 1000 + (arg[1] - '0') * 100 + (arg[2] - '0') * 10 + (arg[3] - '0');
+        return hz >= 30 && hz <= 3000 ? NULL : "frequency not 0030 to 3000 Hz:";
     }
     if (type != COMMAND_FORCE_ID)
         return NULL;

@@ -1639,6 +1639,52 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
     return ok;
 }
 
+/* The test tone: made as it plays, cut by a keyup, and the ID waits for it. */
+static bool scenario_test_tone(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[27] the test tone plays its time, a keyup stops it, and the ID waits for it\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.timers.id_interval = 3600.0;
+    port_t *p = fresh_port(&cfg, vocab);
+    prime(p);
+
+    port_test_tone(p, 1000, 0.5, 3, g_now);
+    int ms = audible_ms_until_idle(p);
+    CHECK(ms >= 2980 && ms <= 3020, "3 s, idle: it plays 3 s on its own (%d ms)", ms);
+
+    cap_start();
+    port_test_tone(p, 1000, 0.5, 30, g_now);
+    wait_ms(p, 1500);
+    key_local(p, true);
+    wait_ms(p, 150);
+    key_local(p, false);
+    wait_until_idle(p, 5000);
+    char *log = cap_stop();
+    CHECK(strstr(log, "test: tone STOPPED") != NULL, "a keyup stops it");
+    CHECK(!port_ptt(p), "... and the tail ends as usual");
+    free(log);
+    port_destroy(p);
+
+    cfg.timers.id_interval = 2.0;
+    p = fresh_port(&cfg, vocab);
+    prime(p);              /* the ID timer starts; the tone keys up, so an ID is pending */
+    cap_start();
+    port_test_tone(p, 1000, 0.5, 5, g_now);
+    wait_until_idle(p, 10000);
+    wait_ms(p, 3000);
+    log = cap_stop();
+    const char *done = strstr(log, "test: tone DONE");
+    const char *id = strstr(log, "id: mandatory");
+    CHECK(done != NULL, "the tone plays to its end");
+    CHECK(id != NULL && done != NULL && id > done, "the ID that came due plays after it");
+    free(log);
+    port_destroy(p);
+
+    printf(ok ? "[27] PASS\n" : "[27] FAIL\n");
+    return ok;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1684,6 +1730,7 @@ int main(void)
         scenario_timeout_over_impolite_id,
         scenario_forced_id,
         scenario_timeout_warning,
+        scenario_test_tone,
     };
     int n = (int)(sizeof(scenarios) / sizeof(scenarios[0]));
 

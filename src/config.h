@@ -246,6 +246,7 @@ typedef enum {
     COMMAND_REPEATER_DOWN,
     COMMAND_FORCE_ID,   /* digits: "0" initial, "1" impolite, "2" anxious, "3" mandatory */
     COMMAND_MACRO,      /* digits: macro id NN; then "1" execute or "0" revert, if it reverts */
+    COMMAND_TEST_TONE,  /* digits: Hz (4), dB below full scale (2), seconds (1-4; 0 = the most) */
     COMMAND_NO_LINK,    /* a link command on a repeater with no link */
     COMMAND_REGEN,      /* send `digits` as fresh DTMF, here and over the link */
     COMMAND_ECHO,       /* record the next local transmission and play it back */

@@ -47,6 +47,10 @@ void port_on_link_keyup(port_t *p, bool active, uint64_t now);
  * its own. Takes ownership of samples. */
 void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now);
 
+/* The test tone, as a reply: a sine at `amp` of full scale for `seconds`, made as it
+ * plays. A keyup stops it, and the ID waits for it to end. */
+void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now);
+
 /* Play an ID now, as a reply: '0' initial, '1' impolite (at impolite_morse_level),
  * '2' anxious, '3' mandatory. A rotating list gives its next entry. The ID counts
  * as sent once it starts, as an automatic one does. */
