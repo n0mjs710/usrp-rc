@@ -31,6 +31,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <math.h>
 #include <time.h>
 
 #define DEFAULT_CONFIG "/etc/usrp-rc/usrp-rc.conf"
@@ -135,6 +136,17 @@ static void flush_opus_uplink(app_t *a)
 }
 
 static void link_traffic(app_t *a);
+
+/* A gain of 1.0 leaves the audio untouched and costs nothing. */
+static void scale_frame(int16_t *f, size_t n, double gain)
+{
+    if (gain == 1.0)
+        return;
+    for (size_t i = 0; i < n; i++) {
+        long v = lround(f[i] * gain);
+        f[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
 
 static void send_link_voice(app_t *a, const int16_t frame[160])
 {
@@ -679,8 +691,12 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
     send_radio_voice(a, frame);
 
     /* Flow 2: radio RX -> link TX. */
-    if (a->link_keyed && a->local_to_link)
-        send_link_voice(a, link);
+    if (a->link_keyed && a->local_to_link) {
+        int16_t up[160];
+        memcpy(up, link, sizeof(up));
+        scale_frame(up, 160, a->cfg.link.send_gain);
+        send_link_voice(a, up);
+    }
 }
 
 static void radio_rx_key(void *arg, bool keyed, uint64_t now)
@@ -733,12 +749,15 @@ static void handle_link(app_t *a)
             jitter_buffer_flush(a->jb);
 
         if (pkt.has_audio) {
+            scale_frame(pkt.audio, 160, a->cfg.link.receive_gain);
             if (keep)
                 jitter_buffer_push(a->jb, pkt.audio);
         } else if (pkt.type == USRP_TYPE_OPUS && pkt.opus_len > 0) {
             a->link_rx_opus++;
             int16_t pcm[OPUS_MAX_DECODE_SAMPLES];
             int dn = opus_codec_decode(a->opus, pkt.opus, (int)pkt.opus_len, pcm);
+            if (dn > 0)
+                scale_frame(pcm, (size_t)dn, a->cfg.link.receive_gain);
             for (int i = 0; keep && i < dn / 160; i++)
                 jitter_buffer_push(a->jb, pcm + i * 160);
         }

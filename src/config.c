@@ -52,6 +52,8 @@ void config_defaults(config_t *cfg)
     cfg->link.opus_bitrate  = 8000;
     cfg->link.opus_frame_ms = 60;
     cfg->link.start_on      = true;
+    cfg->link.send_gain     = 1.0;
+    cfg->link.receive_gain  = 1.0;
 
     cfg->audio.master_gain          = 1.0;
     cfg->audio.morse_wpm            = 20;
@@ -222,6 +224,8 @@ static const field_t FIELDS[] = {
     BOOL("link", "start_on",      link.start_on),
     INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080),
     CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES),
+    DBL("link",  "send_gain",     link.send_gain, 0, 10),
+    DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */

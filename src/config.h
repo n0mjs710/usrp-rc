@@ -159,6 +159,8 @@ typedef struct {
     bool         start_on;   /* link state at startup; DTMF commands change it after that */
     int          auto_off_min;   /* turns the link off after this; 0 = never */
     link_auto_off_mode_t auto_off_mode;
+    double       send_gain;      /* local audio to the link; 1.0 = untouched */
+    double       receive_gain;   /* audio from the link; 1.0 = untouched */
 } config_link_t;
 
 typedef struct {

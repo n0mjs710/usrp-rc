@@ -25,6 +25,8 @@ codec       = pcm      # pcm or opus: what is sent; both are received
 #auto_off_min  = 0      # turn the link off after this many minutes; 0 = never
 #auto_off_mode = idle   # idle: minutes with no link traffic. absolute: minutes after it
                         # turns on, traffic or not (a link with no COS, e.g. HF)
+#send_gain     = 1.0    # multiplier on local audio to the link; 1.0 = untouched
+#receive_gain  = 1.0    # multiplier on audio from the link, before it is repeated
 
 [events]
 # Which message plays for each occasion. Empty = play nothing. Each courtesy tone

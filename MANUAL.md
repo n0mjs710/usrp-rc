@@ -87,7 +87,7 @@ used. Speech and sound effects are WAV clips and text definitions.
   | Unit | Meaning | Settings |
   | --- | --- | --- |
   | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
-  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `master_gain`, `voice_level` |
+  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `master_gain`, `voice_level`, `send_gain`, `receive_gain` |
   | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
   | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
@@ -1590,6 +1590,14 @@ auto_off_mode = idle
 - At expiry, `link_off_message` plays, as for `73`. The log shows
   `link: turned OFF by auto-off`.
 
+#### Link audio level
+
+`send_gain` scales the local audio that goes to the link. `receive_gain` scales the audio
+that comes from the link, before it is repeated. Both are multipliers, 1.0 by default. At
+1.0 the audio is untouched. Use them when a peer, for example an ASL node, is hot or quiet
+compared with the local repeater. Regen tones to the link are set by `dtmf.regen_level`,
+not by `send_gain`.
+
 ### 10.2 Traffic priority
 
 Local traffic has priority over link traffic. While a local station transmits, link audio
@@ -1993,6 +2001,8 @@ default gives audio that operates but is incorrect.
 | `start_on` | `true` | `true`, `false` | The link is on at start, and after a macro with `link=` reverts |
 | `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.1](#101-link-state). |
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
+| `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#link-audio-level). |
+| `receive_gain` | `1.0` | 0-10 | Multiplier on audio from the link |
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
 | `remote_port` | `34001` | | Port of the peer |
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
