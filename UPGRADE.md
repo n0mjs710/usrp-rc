@@ -146,6 +146,9 @@ These changes apply when you update from 1.2.
   control terminal shows `link TX`, `link RX` or `link OFF`.
 - The test tone and `controller_gain`: the test tone does not use `controller_gain`, so
   its level is in dBFS.
+- Two sample configurations: `usrp-rc.conf.sample` is a basic configuration for a typical
+  repeater, and `usrp-rc.conf.full` has every setting at its default. `make install`
+  installs both in `/etc/usrp-rc/`. A new installation starts from the basic one.
 
 ## 1.2 (November 2026)
 

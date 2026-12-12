@@ -171,7 +171,8 @@ muted audio goes out as silence, so the trim adds no delay.
 | `/usr/local/bin/usrp-rc` | Program |
 | `/usr/local/bin/usrp-crx` | Control terminal. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9. |
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
-| `/etc/usrp-rc/usrp-rc.conf.sample` | Sample configuration, with all settings and their defaults |
+| `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
+| `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
 | `/usr/local/share/usrp-rc/tones.conf` | Tone catalog |
 | `/usr/local/share/usrp-rc/vocab_8k/` | Stock voice clips |
 | `/usr/local/share/usrp-rc/user_8k/` | Site voice clips |
@@ -180,7 +181,7 @@ muted audio goes out as silence, so the trim adds no delay.
 | `/run/usrp-rc/crx.sock` | Socket of the control terminal, while `usrp-rc` operates |
 
 > **Note:** `make install` does not replace a configuration file that exists. If no
-> configuration exists, it copies the sample to `usrp-rc.conf`.
+> configuration exists, it copies the basic sample to `usrp-rc.conf`.
 
 > **Note:** `make install` replaces all stock voice clips in `vocab_8k/`. It removes
 > stock clips that are no longer in the repository. Put site clips in `user_8k/` only.
@@ -343,9 +344,9 @@ sudo systemctl start usrp-rc
 
 ## Configuration
 
-The configuration file is `/etc/usrp-rc/usrp-rc.conf`. The installed sample,
-`/etc/usrp-rc/usrp-rc.conf.sample`, lists every setting with its default. For a complete
-basic example, the format, and how to check and apply a change, see
+The configuration file is `/etc/usrp-rc/usrp-rc.conf`. `usrp-rc.conf.sample` is a basic
+configuration for a typical repeater. `usrp-rc.conf.full` lists every setting at its
+default. For a complete basic example, the format, and how to check and apply a change, see
 [MANUAL.md](MANUAL.md#3-configuration-file) section 3. `usrp-rc` does not start if the
 configuration has errors.
 
@@ -420,4 +421,5 @@ This version does not include:
 | [UPGRADE.md](UPGRADE.md) | Changes between versions |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Program internals, project origin and the rebuild of the stock vocabulary |
 | [user_8k/README.md](user_8k/README.md) | Preparation of voice clips |
-| [usrp-rc.conf.sample](usrp-rc.conf.sample) | All settings, with their defaults |
+| [usrp-rc.conf.sample](usrp-rc.conf.sample) | Basic configuration for a typical repeater |
+| [usrp-rc.conf.full](usrp-rc.conf.full) | Every setting, at its default |

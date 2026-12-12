@@ -238,7 +238,8 @@ operator assigns to that number. For example, `417` will play the message set in
 | File | Function |
 | --- | --- |
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
-| `/etc/usrp-rc/usrp-rc.conf.sample` | All settings, with defaults and comments |
+| `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
+| `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
 
 ### 3.2 Format
 

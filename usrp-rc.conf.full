@@ -1,0 +1,175 @@
+# usrp-rc: every setting, at its default. Uncomment a line to change it.
+# A short example: usrp-rc.conf.sample. Each setting: MANUAL.md section 13.
+# Check before a restart: usrp-rc --check /etc/usrp-rc/usrp-rc.conf
+
+callsign = W1XYZ                     # required
+
+#[log]
+#level = info                        # error, warn, info, debug
+
+#[radio]
+#interface = mmdvm                   # mmdvm or rb-nano
+
+# MMDVM-Host FM Network (MANUAL.md 4). MMDVM-Host has the ports reversed.
+#[mmdvm]
+#local_address = 127.0.0.1
+#local_port    = 4810                # MMDVM-Host GatewayPort
+#rpt_address   = 127.0.0.1
+#rpt_port      = 3810                # MMDVM-Host LocalPort
+
+# rb-nano interface board (MANUAL.md 5)
+#[rb-nano]
+#rx_audio         =                  # required: flat or processed
+#rx_access        = cos              # cos, ctcss, or, and
+#rx_carrier       = cos              # cos or noise
+#rx_tone          =                  # input or decode
+#rx_tone_hz       =                  # with decode: a CTCSS tone, for example 100.0
+#rx_noise_ref     =                  # with noise, dBFS, from usrp-rc --rx-level
+#rx_noise_open    = 5                # dB of quieting
+#rx_noise_close   = -3               # advanced: dB relative to rx_noise_open
+#rx_noise_strong  = 3                # advanced: dB relative to rx_noise_open
+#rx_noise_tail_ms = 250              # advanced
+#rx_tone_tail_ms  = 200              # advanced
+#rx_boost_db      = 0                # 0 to 6 in 1.5 dB steps
+#rx_gain          = 1.0
+#tx_audio         =                  # required: flat or processed
+#tx_tone          = none             # none, main, aux
+#tx_tone_hz       =                  # with main or aux: a CTCSS tone
+#tx_tone_level    = 0.1              # 0.03 to 0.3, from usrp-rc --tx-level
+#tx_ste           = none             # none, chicken, reverse, reverse_180
+#tx_chicken_ms    = 200              # 20 to 1000 in 20 ms steps
+#tx_limit         =                  # dBFS; not set = the highest; 0 = no clipper
+#tx_level_db      = 0                # -30 to 0
+
+# Link (MANUAL.md 10)
+[link]
+#enabled           = true
+remote_host        = 127.0.0.1       # required when enabled
+#remote_port       = 34001
+#local_port        = 34002
+#bind_address      = 0.0.0.0
+#codec             = pcm             # pcm or opus: what is sent; both are received
+#opus_bitrate      = 8000            # 4000 to 64000
+#opus_frame_ms     = 60              # 20, 40, 60
+#start_mode        = tx              # off, rx, tx
+#auto_off_min      = 0               # 0 = off
+#auto_off_mode     = idle            # idle or absolute
+#send_gain         = 1.0
+#receive_gain      = 1.0
+#jitter_prefill_ms = 40              # advanced: 0 to 300 in 20 ms steps
+
+# What plays for each event (MANUAL.md 8). Empty = nothing.
+[events]
+#initial_ids               =         # list, up to 8, rotates
+#mandatory_ids             =         # list, up to 8, rotates; empty = impolite_id
+impolite_id                = id_cw   # required
+#anxious_id                =
+#startup_message           =
+#tail_messages             =         # list, up to 8, rotates
+#ct_link_off_message       =
+#ct_link_rx_message        =
+#ct_link_on_message        =
+#ct_link_message           =         # link traffic
+#timeout_message           =
+#timeout_cancel_message    =
+#timeout_warning_message   = timeout_beeps
+#time_message              = time_readback
+#stats_message             = stats_readback
+#echo_message              = echo_reply
+#echo_cancel_message       = echo_cancel_reply
+#link_on_message           = link_on_reply
+#link_off_message          = link_off_reply
+#link_rx_message           = link_rx_reply
+#link_none_message         = link_none_reply
+#user_commands_on_message  = user_commands_on_reply
+#user_commands_off_message = user_commands_off_reply
+#repeater_up_message       = repeater_up_reply
+#repeater_down_message     = repeater_down_reply
+
+# Message segments: voice:, cw:, tone:, dtmf:, joined with | (MANUAL.md 7)
+[messages]
+id_cw = cw: {call}/R
+#id_voice = voice: THISIS {call} REPEATER _ {time} {ampm}
+#ct_up    = tone: 660:50 880:50@0.4
+#page     = dtmf: 123# _500 456:80/50
+#both     = voice: {call} | cw: {call}
+
+# Controller audio (MANUAL.md 7)
+#[audio]
+#controller_gain      = 1.0
+#morse_wpm            = 20
+#morse_pitch          = 700
+#morse_level          = 0.9
+#impolite_morse_level = 0.3
+#voice_level          = 0.9
+#tone_level           = 0.5
+#voice_gap_ms         = 150
+#ste_delay_ms         = 0
+#lead_trim_ms         = 0
+#keyup_delay_ms       = 0
+#message_gap_ms       = 0
+
+# Seconds (MANUAL.md 6 and 8). 0 = off where a timer can be off.
+#[timers]
+#hang              = 2.5
+#ct_delay          = 0.5
+#kerchunk          = 0.5
+#timeout           = 180
+#link_timeout      = 180
+#timeout_warning   = 20
+#id_interval       = 600
+#id_anxious        = 60
+#tail_every        = 0
+#tail_min_interval = 0
+
+# DTMF control (MANUAL.md 2 and 11). Empty code = command off.
+#[dtmf]
+#enabled           = false
+#user_commands     = true
+#star_unmute       = false
+#min_tone_ms       = 40
+#max_tone_ms       = 3000
+#interdigit_ms     = 2000
+#end_of_tx_ms      = 4000
+#mute_hang_ms      = 1500
+#cover_message     = dtmf_cover
+#pad_test_prefix   = 5
+#time_code         = 39
+#stats_code        = 38
+#echo_code         = 30
+#link_status_code  = 70
+#link_rx_code      = 71
+#link_on_code      = 72
+#link_off_code     = 73
+#control_op_prefix = 123             # change it: the default is published
+#regen_code        = 31
+#regen_tone_ms     = 100
+#regen_gap_ms      = 100
+#regen_lead_ms     = 200
+#regen_level       = 0.5
+#read_prefix       = 4
+#read_00           =                 # read_00 to read_99: a message name
+
+#[stats]
+#file = /var/local/usrp-rc/stats     # empty = not kept
+
+#[state]
+#file = /var/local/usrp-rc/state     # empty = not kept
+
+#[crx]
+#socket = /run/usrp-rc/crx.sock      # empty = off
+
+# Producers (MANUAL.md Appendix C): name = lifetime_seconds [fallback_message]
+#[external]
+#dir = /run/usrp-rc/ext
+#wx  = 5400 wx_unavailable
+
+# name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value ...] (MANUAL.md 9)
+#[macros]
+#net = id=07 link=off timeout=600
+#stats_zero = stats=reset
+
+# name = [once] DAYS HH:MM[-HH:MM] [{producer.field}] [macro] [announce=message] (MANUAL.md 9)
+#[schedule]
+#net_window  = wed 19:30-20:30 net
+#stats_reset = once daily 00:00 stats_zero

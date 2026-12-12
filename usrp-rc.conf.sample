@@ -1,280 +1,46 @@
-# usrp-rc configuration. Copy to /etc/usrp-rc/usrp-rc.conf and edit for your site.
-#
-# Check your edits before restarting:  usrp-rc --check /etc/usrp-rc/usrp-rc.conf
-# usrp-rc will not start with config errors. Each one is reported by line number.
-#
-# Format: "key = value", no quotes. # starts a comment. Any setting you leave
-# out takes the default shown in the optional sections further down.
+# usrp-rc basic configuration: a typical repeater. Edit for your site.
+# Every setting, with its default: usrp-rc.conf.full. Each setting: MANUAL.md section 13.
+# Check before a restart: usrp-rc --check /etc/usrp-rc/usrp-rc.conf
 
-# Your callsign, letters and digits only. {call} in a message is replaced by it:
-# sent as-is in CW, spelled out word by word in voice (W1XYZ = W ONE X Y Z).
 callsign = W1XYZ
 
+[radio]
+interface = mmdvm              # mmdvm or rb-nano (MANUAL.md 4 and 5)
+
 [link]
-# Network USRP peer: rusrp, usrp-reflector, or ASL-compatible endpoint.
-# Set enabled = false for a standalone local repeater with no link socket at all.
-enabled     = true
-remote_host = 127.0.0.1
-remote_port = 41001
+enabled     = true             # false: no link
+remote_host = 127.0.0.1        # the USRP peer, for example ASL
+remote_port = 34001
 local_port  = 34002
-codec       = pcm      # pcm or opus: what is sent; both are received
-#bind_address  = 0.0.0.0
-#opus_bitrate  = 8000   # 4000 to 64000; used when codec = opus
-#opus_frame_ms = 60     # 20, 40 or 60 only; 20 = least delay, 60 = fewest packets (MANUAL 10.1)
-#start_mode    = tx     # link at startup: tx (on), rx (receive only) or off; DTMF changes it after
-#auto_off_min  = 0      # turn the link off after this many minutes; 0 = never
-#auto_off_mode = idle   # idle: minutes with no link traffic. absolute: minutes after it
-                        # turns on, traffic or not (a link with no COS, e.g. HF)
-#send_gain     = 1.0    # multiplier on local audio to the link; 1.0 = untouched
-#receive_gain  = 1.0    # multiplier on audio from the link, before it is repeated
 
 [events]
-# Which message plays for each occasion. Empty = play nothing. Each courtesy tone
-# is independent: an empty one plays no tone, and does not use another one.
-# initial_ids, mandatory_ids and tail_messages rotate through a comma-separated list (max 8).
-initial_ids     = default_voice
-mandatory_ids   = default_cw
-impolite_id     = default_cw   # required: also the ID of last resort if mandatory_ids is empty
-ct_link_off_message = yellow_jacket   # local traffic, link off or no link
-ct_link_rx_message  = yellow_jacket   # local traffic, link receive only
+initial_ids         = id_voice
+mandatory_ids       = id_cw
+impolite_id         = id_cw    # required
+ct_link_off_message = bumble_bee      # local traffic, link off
+ct_link_rx_message  = bumble_bee      # local traffic, link receive only
 ct_link_on_message  = yellow_jacket   # local traffic, link on
-ct_link_message     = bumble_bee      # link traffic
+ct_link_message     = wasp            # link traffic
 timeout_message         = timeout_voice
 timeout_cancel_message  = timeout_end_voice
-timeout_warning_message = timeout_beeps   # again and again near a time-out; see timers.timeout_warning
-#startup_message        =
-#anxious_id             =
-#tail_messages          =               # see timers.tail_every; empty = none
-#time_message           = time_readback  # replies to DTMF commands; empty = no reply
-#stats_message          = stats_readback
-#echo_message           = echo_reply      # echo test prompt
-#echo_cancel_message    = echo_cancel_reply   # no keyup to record before the tail ended
-#link_on_message        = link_on_reply
-#link_off_message       = link_off_reply
-#link_rx_message        = link_rx_reply   # "link receive only"
-#link_none_message      = link_none_reply # link commands when link.enabled = false
-#user_commands_on_message  = user_commands_on_reply    # control op 11
-#user_commands_off_message = user_commands_off_reply   # control op 12
-#repeater_up_message    = repeater_up_reply
-#repeater_down_message  = repeater_down_reply   # an ID always follows it
 
 [messages]
-# Your own messages, by name, for use in [events] above.
-#
-# {call} works in voice and cw. Voice messages can also use these, each as its own
-# word, spoken as of when the message plays: {time}, {ampm}, {greeting}, {day}, {date},
-# {year}, and usage since the last reset: {keyups}, {minutes}, {keyups_local},
-# {minutes_local}, {keyups_link}, {minutes_link}.
-# {msg:name} plays another message in its place; one level only.
-# {producer.field}, for example {wx.temp}, speaks words that a producer writes:
-# see [external] at the end.
-#
-#     name = voice: THISIS {call} REPEATER     voice clips from vocab_8k/ or user_8k/
-#                                              "_" pauses audio.voice_gap_ms, "_400" pauses 400 ms
-#     name = cw: {call}/R                      Morse; spaces are real word gaps
-#     name = tone: 660:50 495:50               FREQ:MS notes, played in order
-#     name = tone: 500+700:100                 two frequencies together
-#     name = tone: 1760:30 _30 1760:30         _MS is silence
-#     name = tone: 1200:60@0.9                 @LEVEL overrides audio.tone_level for one note
-#     name = dtmf: 123# _500 456:80/50         DTMF keys; :ON/OFF ms, default dtmf.regen_ timing
-#     name = voice: THISIS {call} | cw: {call} | joins segments into one message
-#
-# A ready-made tone catalog is always available by name -- see tones.conf, which
-# lists each tone with its notes and what it sounds like. Define a message here
-# with the same name to replace a catalog tone.
-default_voice = voice: THISIS {call} REPEATER
-default_cw    = cw: {call}/R
+id_voice          = voice: THISIS {call} REPEATER
+id_cw             = cw: {call}/R
 timeout_voice     = voice: TIME OUT
 timeout_end_voice = voice: TIME OUT END
 
+[timers]
+hang        = 2.5              # seconds
+timeout     = 180              # seconds; 0 = off
+id_interval = 600              # seconds
+
+[dtmf]
+enabled = false                # change control_op_prefix before you set true
+#control_op_prefix = 123
+
 [macros]
-# Named sets of changes. The schedule executes them, and a control operator can too.
-#
-#     name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value ...]
-#
-# Any setting can change, except the ones that only take effect at startup: the top
-# of the file, [log], [radio], [mmdvm], [rb-nano], [link], [stats], [state], [crx], dtmf.enabled,
-# dtmf.min_tone_ms, dtmf.cover_message, the regen_ settings,
-# audio.ste_delay_ms, audio.lead_trim_ms and events.startup_message. Write a setting by
-# its name, or as section.name. A list like mandatory_ids takes no spaces here. An empty
-# value turns a setting off. A new timer value applies the next time that timer starts.
-#
-# A macro changes the running repeater, never this file, and the last change wins.
-# Reverting a macro loads the values of what it names from this file, and puts the link
-# in the mode of link.start_mode. stats=reset zeroes the usage figures and can't be reverted.
-#
-# id=NN lets a control operator execute (prefix 19 NN 1) and revert (prefix 19 NN 0) a
-# macro. One with no settings and no link= is just prefix 19 NN. announce= here plays
-# only when a command executes the macro. See MANUAL.md 9.5.
-#
-# On a list, = replaces it, += adds to it and -= removes from it. Use += and -= where
-# windows can overlap, so they don't cancel each other.
-#
-#net_reminder = tail_messages+=net_tonight tail_every=5
-#net_running  = id=07 link=off timeout=600 hang=1 ct_link_on_message=net_ct ct_link_off_message=net_ct
-#stats_zero   = id=08 stats=reset
+stats_zero = stats=reset
 
 [schedule]
-# When to execute macros. A window executes its macro when it opens and reverts it when
-# it closes; a restart in the middle picks it back up. A one-shot, marked by once, only
-# executes it. Don't overlap windows that change the same setting: each close loads its
-# value from this file. Use two one-shots instead. See MANUAL.md 9.1.
-#
-#     name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
-#     name = {producer.field} [macro] [announce=message]
-#     name = once DAYS HH:MM [macro] [announce=message]
-#
-# DAYS is sun..sat, daily, weekdays or weekends, or by the calendar: 2nd-tue (1st to 5th),
-# 15th, last-day or dec-8, which repeats every year. Comma-separated, no spaces. A day that
-# doesn't occur in a given month just doesn't match. Times are 24-hour on the system
-# clock. A window includes its start minute, not its end minute; one that ends before it
-# starts runs past midnight.
-#
-# A window can also be open while a producer field has current words, alone or with days
-# and times. announce= plays once as the window opens or the one-shot is due, keying the
-# transmitter if the repeater is idle. See MANUAL.md 9.8 and 9.9.
-#
-#reminder = wed 07:00-19:25 net_reminder
-#net      = wed 19:30-20:30 net_running
-#alarm    = {site.alarm} announce=site_alarm
-#
-# Zero the usage figures each midnight. Without a reset they count forever.
-#stats_reset = once daily 00:00 stats_zero
-
-# ── Optional: everything below shows the defaults ─────────────────────────
-#
-# Uncomment a section header along with the settings you want to change.
-
-#[log]
-#level = info          # error, warn, info, or debug
-
-#[radio]
-#interface = mmdvm     # mmdvm: through MMDVM-Host, [mmdvm]. rb-nano: the rb-nano board
-                       # on a NanoPi NEO, direct to the radio, no MMDVM, [rb-nano]. MANUAL 5.
-
-#[mmdvm]
-# Loopback link to MMDVM-Host's native FM Network protocol. usrp-rc takes the
-# place of G4KLX's FMGateway here -- do NOT run FMGateway as well. Requires
-# [FM] LinkMode=1, and in MMDVM-Host.ini the ports are the reverse of these:
-#     [FM Network]
-#     Enable=1
-#     LocalPort=3810     <- must equal rpt_port
-#     GatewayPort=4810   <- must equal local_port
-#local_address = 127.0.0.1
-#local_port    = 4810
-#rpt_address   = 127.0.0.1
-#rpt_port      = 3810
-
-#[rb-nano]
-# Used when [radio] interface = rb-nano (NanoPi NEO). The board fixes the pins
-# (PTT PA6, ~COS PG11, ~CTCSS PG6) and the outputs (MAIN left, AUX right). MANUAL 5.
-# rx_audio and tx_audio have no default: the wiring decides them.
-# flat: the radio's audio path is bypassed (discriminator out, modulator in), usrp-rc
-# does emphasis and filters. processed: the radio's own audio path does them.
-#rx_audio         =          # flat (discriminator) or processed (speaker/line out)
-#rx_access        = cos      # active with: cos, ctcss, or (either), and (both). MANUAL 5.3
-#rx_carrier       = cos      # COS from: cos (~COS input) or noise (noise squelch, flat only)
-#rx_tone          =          # CTCSS from: input (~CTCSS input) or decode (flat only)
-#rx_tone_hz       =          # with decode: an EIA CTCSS tone, e.g. 100.0
-#rx_noise_ref     =          # with noise: noise with no signal, dBFS, from usrp-rc --rx-level
-#rx_noise_open    = 5        # dB of quieting: the squelch setting (MANUAL 5.4)
-#rx_boost_db      = 0        # codec input gain, 0 to 6 dB (1.5 dB steps), weak receivers only
-#rx_gain          = 1.0
-#tx_audio         =          # flat (modulator) or processed (mic/line in); flat for tone main
-#tx_tone          = none     # none, main (added to the voice), or aux (own output)
-#tx_tone_hz       =          # with main or aux: an EIA CTCSS tone
-#tx_tone_level    = 0.1      # 0.03 to 0.3 of full scale: set with usrp-rc --tx-level
-#tx_ste           = none     # none, chicken (no tone), reverse (Motorola: -120 deg, 180 ms),
-                             # reverse_180 (180 deg, 150 ms sent as 160 ms). MANUAL 5.7
-#tx_chicken_ms    = 200      # chicken burst, 20 to 1000 ms in 20 ms steps
-#tx_limit         =          # clip level, dBFS; not set = the highest (-2 dBFS, less a CTCSS tone on main);
-                             # 0 = no clipper (warning): only if the radio limits its input
-#tx_level_db      = 0        # analog attenuator after the DAC, -30 to 0 dB
-
-#[audio]
-# controller_gain is a final multiplier on ALL generated controller audio: set it
-# once for your modulator's headroom, then balance sounds with the levels below.
-#controller_gain      = 1.0
-#morse_wpm            = 20     # above 20 warns if an ID uses CW (US: FCC 97.119(b)(1))
-#morse_pitch          = 700
-#morse_level          = 0.9
-#impolite_morse_level = 0.3    # CW level when IDing over an active QSO (ducking)
-#voice_level          = 0.9
-#tone_level           = 0.5    # tones without their own @LEVEL
-#voice_gap_ms         = 150    # length of a bare "_" pause
-#ste_delay_ms         = 0      # squelch tail elimination delay (0 = off)
-#lead_trim_ms         = 0      # mute this much leading RX audio per transmission (0 = off)
-#keyup_delay_ms       = 0      # dead air when the controller keys up for its own audio
-#message_gap_ms       = 0      # dead air between messages, and after the last before it drops PTT
-
-#[timers]
-# All in seconds.
-#hang        = 2.5     # transmitter hold after the courtesy tone; 0 = none
-#ct_delay    = 0.5     # from RX loss to courtesy tone; 0 = none
-#kerchunk    = 0.5     # minimum COS hold to respond (anti-kerchunk)
-#timeout     = 180     # local time-out timer (TOT); resets at the courtesy tone
-                       # (the end of ct_delay, also with no tone); 0 = off
-#link_timeout = 180    # link time-out timer; resets each time the link unkeys; 0 = off
-#timeout_warning = 20  # events.timeout_warning_message plays this long before either
-                       # time-out, mixed with the repeated audio; 0 = off
-#id_interval = 600     # mandatory ID interval, from the start of an ID (US: at most 10 minutes)
-#id_anxious  = 60      # sneak an anxious ID this far before the deadline
-#tail_every  = 0       # play events.tail_messages every this many tails; 0 = off
-#tail_min_interval = 0 # ... but at least this many seconds apart; 0 = no limit
-
-#[stats]
-# Where usage figures survive a restart. Empty = keep them in memory only.
-#file = /var/local/usrp-rc/stats
-
-#[state]
-#file = /var/local/usrp-rc/state   # keeps repeater down across a restart; empty = not kept
-
-#[crx]
-# The control terminal, usrp-crx: DTMF entries and the live log for a logged-in
-# operator, members of group usrp-rc (MANUAL.md 11.9). Empty = off.
-#socket = /run/usrp-rc/crx.sock
-
-#[dtmf]
-# Over-the-air DTMF commands from the repeater receiver. Off by default.
-#enabled         = false
-#user_commands   = true   # user commands from the receiver; control op 11 on, 12 off
-#star_unmute     = false  # a leading * passes the rest of the transmission's DTMF
-#min_tone_ms     = 40     # a tone must hold this long to count as a digit
-#max_tone_ms     = 3000   # a tone held longer discards the sequence
-#interdigit_ms   = 2000   # a longer gap between digits discards what came before
-#end_of_tx_ms    = 4000   # a longer gap from last digit to unkey discards the sequence
-#mute_hang_ms    = 2000   # repeat audio stays muted this long after the last tone
-#cover_message   = dtmf_cover   # plays on the repeater during the mute, again and again;
-                                # empty = silence. The link gets silence, and unkeys at
-                                # the second tone of an entry.
-# Codes are 2 to 7 keys; the pad test and read prefixes can be 1. The pad test and
-# regen take every key after their code, # and D included, to the unkey, and the read
-# prefix takes the two digits after it, so no other code can start with theirs.
-#pad_test_prefix = 5      # pad test: prefix, then keys to read back. Empty = off.
-#time_code       = 39     # speak the time. Empty = off, likewise the codes below.
-#stats_code      = 38     # speak usage since the last reset (events.stats_message)
-#echo_code       = 30     # record the next local transmission, up to 10 s, and play it back
-#link_on_code    = 72
-#link_rx_code    = 71     # link receive only: link audio repeated, nothing sent; empty = no such mode
-#link_off_code   = 73
-#link_status_code = 70   # says link on, receive only or off, without a change
-#control_op_prefix = 123  # control operator commands: prefix + fixed code (MANUAL.md 11.7),
-                          # e.g. 123 01 = repeater down. CHANGE IT: the default is published.
-                          # Empty = off. No other code can start with it.
-#regen_code      = 31     # + keys to send as fresh DTMF, here and over the link if it's on
-#read_prefix     = 4      # + two digits NN: plays the message named by read_NN
-#read_17         = weather   # read_00 to read_99: 417 plays the message 'weather'
-#regen_tone_ms   = 100    # regen settings take effect at startup only; tone and gap
-                          # are also the default timing of dtmf: message segments
-#regen_gap_ms    = 100
-#regen_lead_ms   = 200    # silence on the link before the first tone
-#regen_level     = 0.5
-
-#[external]
-# Producers: separate programs that write words for messages, for example weather.
-# usrp-rc reads their files when a message plays and never waits for them.
-#dir = /run/usrp-rc/ext   # <dir>/<producer>/<field> is read as {producer.field}
-# One line per producer: name = lifetime_seconds [fallback_message]. The fallback
-# plays in place of each variable with no current data; with none, it is silent.
-# See MANUAL.md Appendix C.
-#wx = 5400 wx_unavailable
+stats_reset = once daily 00:00 stats_zero   # usage counts from midnight

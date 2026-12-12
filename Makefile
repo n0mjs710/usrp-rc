@@ -136,6 +136,8 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_T
 	./$(CONFIG_TEST)
 	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
+	./$(TARGET) --check usrp-rc.conf.full
+	sh tests/sample_keys.sh
 
 -include $(DEPFILES)
 -include $(wildcard $(BUILDDIR)/tests/*.d)
@@ -155,6 +157,7 @@ install: $(TARGET) $(CRX)
 	install -Dm755 $(TARGET)                  $(DESTDIR)$(BINDIR)/usrp-rc
 	install -Dm755 $(CRX)                     $(DESTDIR)$(BINDIR)/usrp-crx
 	install -Dm644 usrp-rc.conf.sample         $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.sample
+	install -Dm644 usrp-rc.conf.full           $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.full
 	install -Dm644 tones.conf                  $(DESTDIR)$(DATADIR)/tones.conf
 	install -Dm644 systemd/usrp-rc.service     $(DESTDIR)$(UNITDIR)/usrp-rc.service
 	install -dm755 $(DESTDIR)$(STATEDIR)
