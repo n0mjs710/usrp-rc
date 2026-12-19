@@ -1722,11 +1722,13 @@ static bool scenario_kerchunk_answered(config_t *base, vocab_cache_t *vocab)
 
     cap_start();
     kerchunk_local(p);
-    wait_ms(p, 300);
+    CHECK(wait_until_idle(p, 5000), "the tail ends");
     log = cap_stop();
-    CHECK(count_occurrences(log, "kerchunk (") == 1 && strstr(log, "— ignored"),
-          "timer running, no kerchunk message: ignored as before");
-    CHECK(!port_ptt(p), "... with no tail");
+    CHECK(strstr(log, "— answered") && count_occurrences(log, "id: ") == 0
+          && count_occurrences(log, "kerchunk: '") == 0,
+          "timer running, no kerchunk message: nothing plays");
+    CHECK(count_occurrences(log, "hang: armed") == 1, "... but the courtesy tone and hang do");
+    CHECK(g_activity_count == 0, "... and it doesn't count as usage (%d)", g_activity_count);
     free(log);
     port_destroy(p);
 

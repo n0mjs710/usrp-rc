@@ -591,17 +591,17 @@ static void do_anxious_id(port_t *p, uint64_t now)
     p->ctrl.on_drain = message_then_ct;
 }
 
-/* A local kerchunk is answered when a kerchunk ID or a kerchunk message can play. A
- * keyup that stopped the test tone had a purpose, as a valid command has. */
+/* With kerchunk IDs or kerchunk messages set, a local kerchunk gets a tail. A keyup
+ * that stopped the test tone had a purpose, as a valid command has. */
 static bool kerchunk_answered(const port_t *p, port_source_t source)
 {
     return source == SRC_LOCAL && !p->keyup_stopped_test
-        && ((p->id_deadline == 0 && p->ev->n_kerchunk_ids) || p->ev->n_kerchunk_messages);
+        && (p->ev->n_kerchunk_ids || p->ev->n_kerchunk_messages);
 }
 
 /* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
  * kerchunk message plays, and the timer starts with the ID still pending if it wasn't
- * running. The courtesy tone follows either. */
+ * running. With neither, the tail is that of any transmission. */
 static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
     const config_events_t *ev = p->ev;
@@ -609,6 +609,9 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
         const char *name = ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, ev->n_kerchunk_ids)];
         LOGI("id: kerchunk  '%s'\n", name);
         queue_id(p, name, now);
+    } else if (!ev->n_kerchunk_messages) {
+        schedule_ct_delay(p, now);
+        return;
     } else {
         const char *name = ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
         LOGI("kerchunk: '%s'\n", name);

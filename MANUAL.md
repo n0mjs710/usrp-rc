@@ -836,9 +836,10 @@ A local kerchunk follows one of these rules. The first rule that applies is used
 | --- | --- |
 | The ID timer is not running and `kerchunk_ids` is set | A kerchunk ID plays in place of the initial ID. The courtesy tone and the tail follow. |
 | `kerchunk_messages` is set | A kerchunk message plays. The courtesy tone and the tail follow. |
+| `kerchunk_ids` is set | The courtesy tone and the tail, as for a full transmission. |
 | Neither | No courtesy tone, no tail. |
 
-When a kerchunk ID or message plays, the transmission cycle is the same as for a full
+When a kerchunk gets a tail, the transmission cycle is the same as for a full
 transmission: an anxious ID or a tail message plays if it is due. The kerchunk does not
 count in the usage statistics.
 
