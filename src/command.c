@@ -116,7 +116,7 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
     switch (*arg) {
     case '0': return ev->n_initial_ids ? NULL : "no initial ID";
     case '1': return NULL;   /* impolite_id is required */
-    case '2': return ev->anxious_id[0] ? NULL : "no anxious ID";
+    case '2': return ev->n_anxious_ids ? NULL : "no anxious ID";
     case '3': return NULL;   /* with no mandatory ID, impolite_id stands in */
     default:  return "no ID type";
     }

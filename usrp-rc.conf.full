@@ -63,9 +63,11 @@ remote_host        = 127.0.0.1       # required when enabled
 #initial_ids               =         # list, up to 8, rotates
 #mandatory_ids             =         # list, up to 8, rotates; empty = impolite_id
 impolite_id                = id_cw   # required
-#anxious_id                =
+#anxious_ids               =         # list, up to 8, rotates
+#kerchunk_ids              =         # list, up to 8, rotates
 #startup_message           =
 #tail_messages             =         # list, up to 8, rotates
+#kerchunk_messages         =         # list, up to 8, rotates
 #ct_link_off_message       =
 #ct_link_rx_message        =
 #ct_link_on_message        =

@@ -373,13 +373,14 @@ static void test_commands(void)
         press_all(&r, "123332");
         check("no anxious ID set: + 2 does nothing", !command_session_end_of_tx(r.s, &c));
         s_cfg.events.n_initial_ids = 1;
-        strcpy(s_cfg.events.anxious_id, "anx");
+        strcpy(s_cfg.events.anxious_ids[0], "anx");
+        s_cfg.events.n_anxious_ids = 1;
         press_all(&r, "123330");
         check("+ 0 is the initial ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '0');
         press_all(&r, "123332");
         check("+ 2 is the anxious ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '2');
         s_cfg.events.n_initial_ids = 0;
-        strcpy(s_cfg.events.anxious_id, "");
+        s_cfg.events.n_anxious_ids = 0;
         press_all(&r, "123334");
         check("+ 4 is no ID type", !command_session_end_of_tx(r.s, &c));
 

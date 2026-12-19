@@ -357,7 +357,8 @@ static bool scenario_anxious_between_ct_delay_and_ct(config_t *base, vocab_cache
      * sees one continuous run -- CW's inter-letter/word gaps would
      * otherwise be indistinguishable from the post-message pause we're
      * trying to measure. */
-    strncpy(cfg.events.anxious_id, "id_voice", sizeof(cfg.events.anxious_id) - 1);
+    snprintf(cfg.events.anxious_ids[0], CFG_NAME_STR, "id_voice");
+    cfg.events.n_anxious_ids = 1;
     cfg.timers.id_interval = 4.00;
     cfg.timers.id_anxious  = 3.50;   /* the window opens 0.5 s after an ID starts */
     port_t *p = fresh_port(&cfg, vocab);
@@ -875,7 +876,8 @@ static bool scenario_empty_mandatory_uses_impolite(config_t *base, vocab_cache_t
     cfg.events.n_mandatory_ids = 1;
     cfg.timers.id_interval = 3.0;
     cfg.timers.id_anxious = 2.5;
-    snprintf(cfg.events.anxious_id, sizeof(cfg.events.anxious_id), "id_voice");
+    snprintf(cfg.events.anxious_ids[0], CFG_NAME_STR, "id_voice");
+    cfg.events.n_anxious_ids = 1;
     p = fresh_port(&cfg, vocab);
     prime(p);
     wait_ms(p, 700);
@@ -889,7 +891,7 @@ static bool scenario_empty_mandatory_uses_impolite(config_t *base, vocab_cache_t
 
     /* With no anxious ID, nothing plays early: the timer waits for the mandatory ID. */
     cfg.events.n_initial_ids = 1;
-    cfg.events.anxious_id[0] = '\0';
+    cfg.events.n_anxious_ids = 0;
     cfg.timers.id_interval = 3.0;
     cfg.timers.id_anxious = 1.0;
     p = fresh_port(&cfg, vocab);
@@ -899,7 +901,7 @@ static bool scenario_empty_mandatory_uses_impolite(config_t *base, vocab_cache_t
     wait_for_log(p, "id: mandatory", 3000);
     log = cap_stop();
     CHECK(count_occurrences(log, "id: anxious") == 0 && count_occurrences(log, "id: impolite") == 0,
-          "with no anxious_id, it waits for the mandatory ID");
+          "with no anxious_ids, it waits for the mandatory ID");
     CHECK(count_occurrences(log, "id: mandatory") == 1, "and that plays");
     free(log);
     wait_until_idle(p, 8000);
@@ -1685,6 +1687,107 @@ static bool scenario_test_tone(config_t *base, vocab_cache_t *vocab)
     return ok;
 }
 
+/* A kerchunk is answered: the kerchunk ID when no ID timer runs, else the kerchunk
+ * message; a courtesy tone and tail follow either. Link kerchunks and a keyup that
+ * stops the test tone are never answered, and no answered kerchunk counts as usage. */
+static void kerchunk_local(port_t *p)
+{
+    key_local(p, true);
+    wait_ms(p, 50);         /* under the 100ms kerchunk threshold */
+    key_local(p, false);
+}
+
+static bool scenario_kerchunk_answered(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[28] kerchunk IDs and kerchunk messages, each with a courtesy tone and tail\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.timers.id_interval = 600.0;
+    snprintf(cfg.events.kerchunk_ids[0], CFG_NAME_STR, "id_voice");
+    cfg.events.n_kerchunk_ids = 1;
+
+    /* Mode 2: only the kerchunk ID. */
+    port_t *p = fresh_port(&cfg, vocab);
+    port_set_activity_callback(p, on_activity, NULL);
+    g_activity_count = 0;
+    cap_start();
+    kerchunk_local(p);
+    CHECK(wait_until_idle(p, 5000), "the tail ends");
+    char *log = cap_stop();
+    CHECK(count_occurrences(log, "id: kerchunk  'id_voice'") == 1, "timer idle: the kerchunk ID plays");
+    CHECK(count_occurrences(log, "id: initial") == 0, "... in place of the initial ID");
+    CHECK(count_occurrences(log, "hang: armed") == 1, "... then the courtesy tone and hang");
+    CHECK(g_activity_count == 0, "an answered kerchunk doesn't count as usage (%d)", g_activity_count);
+    free(log);
+
+    cap_start();
+    kerchunk_local(p);
+    wait_ms(p, 300);
+    log = cap_stop();
+    CHECK(count_occurrences(log, "kerchunk (") == 1 && strstr(log, "— ignored"),
+          "timer running, no kerchunk message: ignored as before");
+    CHECK(!port_ptt(p), "... with no tail");
+    free(log);
+    port_destroy(p);
+
+    /* Mode 3: and the kerchunk message, in rotation. */
+    snprintf(cfg.events.kerchunk_messages[0], CFG_NAME_STR, "id_cw");
+    snprintf(cfg.events.kerchunk_messages[1], CFG_NAME_STR, "ct_off");
+    cfg.events.n_kerchunk_messages = 2;
+    p = fresh_port(&cfg, vocab);
+    prime(p);
+    cap_start();
+    kerchunk_local(p);
+    CHECK(wait_until_idle(p, 5000), "the tail ends");
+    kerchunk_local(p);
+    CHECK(wait_until_idle(p, 5000), "the tail ends");
+    log = cap_stop();
+    const char *first = strstr(log, "kerchunk: 'id_cw'");
+    const char *second = strstr(log, "kerchunk: 'ct_off'");
+    CHECK(first && second && first < second, "timer running: the kerchunk messages rotate");
+    CHECK(count_occurrences(log, "id: kerchunk") == 0, "... and no kerchunk ID plays");
+    CHECK(count_occurrences(log, "hang: armed") == 2, "... each with a courtesy tone and hang");
+    free(log);
+
+    /* A link kerchunk is never answered. */
+    cap_start();
+    port_on_link_keyup(p, true, g_now);
+    wait_ms(p, 50);
+    port_on_link_keyup(p, false, g_now);
+    wait_ms(p, 300);
+    log = cap_stop();
+    CHECK(count_occurrences(log, "kerchunk: '") == 0 && strstr(log, "— ignored"), "a link kerchunk is ignored");
+    free(log);
+
+    /* Nor is a keyup that stops the test tone. */
+    port_test_tone(p, 1000, 0.5, 30, g_now);
+    wait_ms(p, 1500);
+    cap_start();
+    kerchunk_local(p);
+    wait_ms(p, 300);
+    log = cap_stop();
+    CHECK(strstr(log, "test: tone STOPPED") && count_occurrences(log, "kerchunk: '") == 0,
+          "a kerchunk that stops the test tone is ignored");
+    CHECK(!port_ptt(p), "... with no tail");
+    free(log);
+    port_destroy(p);
+
+    /* Only the kerchunk message: it plays with the timer idle too, and starts it. */
+    cfg.events.n_kerchunk_ids = 0;
+    p = fresh_port(&cfg, vocab);
+    cap_start();
+    kerchunk_local(p);
+    CHECK(wait_until_idle(p, 5000), "the tail ends");
+    log = cap_stop();
+    CHECK(count_occurrences(log, "kerchunk: 'id_cw'") == 1 && count_occurrences(log, "id: ") == 0,
+          "no kerchunk ID: the kerchunk message plays, and no ID");
+    free(log);
+    port_destroy(p);
+
+    printf(ok ? "[28] PASS\n" : "[28] FAIL\n");
+    return ok;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1731,6 +1834,7 @@ int main(void)
         scenario_forced_id,
         scenario_timeout_warning,
         scenario_test_tone,
+        scenario_kerchunk_answered,
     };
     int n = (int)(sizeof(scenarios) / sizeof(scenarios[0]));
 

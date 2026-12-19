@@ -288,7 +288,10 @@ typedef struct {
     int  n_initial_ids;
     char mandatory_ids[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
     int  n_mandatory_ids;
-    char anxious_id[CFG_NAME_STR];
+    char anxious_ids[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
+    int  n_anxious_ids;
+    char kerchunk_ids[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
+    int  n_kerchunk_ids;
     char impolite_id[CFG_NAME_STR];
     char ct_link_on_message[CFG_NAME_STR];
     char ct_link_message[CFG_NAME_STR];
@@ -296,6 +299,8 @@ typedef struct {
     char ct_link_rx_message[CFG_NAME_STR];    /* local traffic while the link is receive only */
     char tail_messages[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
     int  n_tail_messages;
+    char kerchunk_messages[CFG_MAX_ID_ROTATION][CFG_NAME_STR];
+    int  n_kerchunk_messages;
     char time_message[CFG_NAME_STR];
     char stats_message[CFG_NAME_STR];
     char echo_message[CFG_NAME_STR];          /* echo test prompt */

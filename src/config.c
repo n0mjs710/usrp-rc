@@ -294,13 +294,15 @@ static const field_t FIELDS[] = {
     STR("events", "startup_message",        events.startup_message),
     NAMES("initial_ids",   events.initial_ids,   events.n_initial_ids),
     NAMES("mandatory_ids", events.mandatory_ids, events.n_mandatory_ids),
-    STR("events", "anxious_id",             events.anxious_id),
+    NAMES("anxious_ids",   events.anxious_ids,   events.n_anxious_ids),
+    NAMES("kerchunk_ids",  events.kerchunk_ids,  events.n_kerchunk_ids),
     STR("events", "impolite_id",            events.impolite_id),
     STR("events", "ct_link_on_message",             events.ct_link_on_message),
     STR("events", "ct_link_message",        events.ct_link_message),
     STR("events", "ct_link_off_message",    events.ct_link_off_message),
     STR("events", "ct_link_rx_message",     events.ct_link_rx_message),
     NAMES("tail_messages", events.tail_messages, events.n_tail_messages),
+    NAMES("kerchunk_messages", events.kerchunk_messages, events.n_kerchunk_messages),
     STR("events", "time_message",           events.time_message),
     STR("events", "stats_message",          events.stats_message),
     STR("events", "echo_message",           events.echo_message),
@@ -415,6 +417,38 @@ static void make_path(char *buf, size_t bufsz, const char *section, const char *
         snprintf(buf, bufsz, "%s", key);
 }
 
+/* Settings that are gone, and what to do instead. A key that ends in '*' matches
+ * every key it starts. */
+static const struct { const char *section, *key, *why; } RETIRED[] = {
+    {"events", "ct_message",       "renamed to events.ct_link_on_message (see UPGRADE.md)"},
+    {"events", "tail_message",     "renamed to events.tail_messages, a comma-separated list"},
+    {"events", "anxious_id",       "renamed to events.anxious_ids, a comma-separated list"},
+    {"link",   "start_on",         "renamed to link.start_mode: tx (was true), rx or off (was false)"},
+    {"audio",  "master_gain",      "renamed to audio.controller_gain (see UPGRADE.md)"},
+    {"audio",  "pre_message_ms",   "renamed to audio.keyup_delay_ms (see UPGRADE.md)"},
+    {"audio",  "post_message_ms",  "renamed to audio.message_gap_ms, which is also the gap between messages (see UPGRADE.md)"},
+    {"dtmf",   "beep_*",           "replaced by dtmf.cover_message, a message (see UPGRADE.md)"},
+    {"dtmf",   "cover_tone_*",     "replaced by dtmf.cover_message, a message (see UPGRADE.md)"},
+    {"dtmf",   "local_cover_tone", "replaced by dtmf.cover_message, a message (see UPGRADE.md)"},
+    {"dtmf",   "link_cover_tone",  "removed, the link gets silence during the mute; delete this line (see UPGRADE.md)"},
+    {"audio",  "voice_filter",     "removed, delete this line (see UPGRADE.md)"},
+    {"",       "access_mode",      "removed, delete this line (see UPGRADE.md)"},
+    {"timers", "tail_after_hang",  "replaced by timers.tail_min_interval, which limits how often a tail message plays"},
+};
+
+/* What replaced a retired setting, or NULL. A NULL section matches any section. */
+static const char *retired_setting(const char *section, const char *key)
+{
+    for (size_t i = 0; i < sizeof(RETIRED) / sizeof(RETIRED[0]); i++) {
+        const char *k = RETIRED[i].key;
+        size_t n = strlen(k);
+        bool hit = k[n - 1] == '*' ? strncmp(key, k, n - 1) == 0 : strcmp(key, k) == 0;
+        if (hit && (!section || strcmp(section, RETIRED[i].section) == 0))
+            return RETIRED[i].why;
+    }
+    return NULL;
+}
+
 /* Report a key the table doesn't know. A key that exists verbatim in another
  * section beats a spelling match -- it's almost certainly just misplaced. */
 static void err_unknown_setting(const char *section, const char *key)
@@ -422,48 +456,9 @@ static void err_unknown_setting(const char *section, const char *key)
     char have[96];
     make_path(have, sizeof(have), section, key);
 
-    if (strcmp(section, "events") == 0 && strcmp(key, "ct_message") == 0) {
-        cfg_err("%s: renamed to events.ct_link_on_message (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "link") == 0 && strcmp(key, "start_on") == 0) {
-        cfg_err("%s: renamed to link.start_mode: tx (was true), rx or off (was false)\n", have);
-        return;
-    }
-    if (strcmp(section, "audio") == 0 && strcmp(key, "master_gain") == 0) {
-        cfg_err("%s: renamed to audio.controller_gain (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "events") == 0 && strcmp(key, "tail_message") == 0) {
-        cfg_err("%s: renamed to events.tail_messages, a comma-separated list\n", have);
-        return;
-    }
-    if (strcmp(section, "audio") == 0 && strcmp(key, "pre_message_ms") == 0) {
-        cfg_err("%s: renamed to audio.keyup_delay_ms (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "audio") == 0 && strcmp(key, "post_message_ms") == 0) {
-        cfg_err("%s: renamed to audio.message_gap_ms, which is also the gap between messages (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "dtmf") == 0
-        && (strncmp(key, "beep_", 5) == 0 || strncmp(key, "cover_tone_", 11) == 0
-            || strcmp(key, "local_cover_tone") == 0)) {
-        cfg_err("%s: replaced by dtmf.cover_message, a message (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "dtmf") == 0 && strcmp(key, "link_cover_tone") == 0) {
-        cfg_err("%s: removed, the link gets silence during the mute; delete this line "
-                "(see UPGRADE.md)\n", have);
-        return;
-    }
-    if ((strcmp(section, "audio") == 0 && strcmp(key, "voice_filter") == 0)
-        || (!section[0] && strcmp(key, "access_mode") == 0)) {
-        cfg_err("%s: removed, delete this line (see UPGRADE.md)\n", have);
-        return;
-    }
-    if (strcmp(section, "timers") == 0 && strcmp(key, "tail_after_hang") == 0) {
-        cfg_err("%s: replaced by timers.tail_min_interval, which limits how often a tail message plays\n", have);
+    const char *why = retired_setting(section, key);
+    if (why) {
+        cfg_err("%s: %s\n", have, why);
         return;
     }
 
@@ -1627,9 +1622,16 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         op = eq[-1] == '+' ? OVERRIDE_ADD : OVERRIDE_REMOVE;
         eq[-1] = '\0';
     }
-    if (strcmp(tok, "tail_message") == 0) {
-        cfg_err("%s: tail_message is renamed to tail_messages, a comma-separated list\n", path);
-        return;
+    {
+        const char *dot = strchr(tok, '.');
+        char section[32] = "";
+        if (dot && (size_t)(dot - tok) < sizeof(section))
+            memcpy(section, tok, (size_t)(dot - tok));
+        const char *why = retired_setting(dot ? section : NULL, dot ? dot + 1 : tok);
+        if (why) {
+            cfg_err("%s: %s: %s\n", path, tok, why);
+            return;
+        }
     }
     const char *key = tok, *value = eq + 1;
 
@@ -2118,6 +2120,9 @@ static void check_macro_lists(const config_t *cfg)
         {"initial_ids",   offsetof(config_t, events.initial_ids),   offsetof(config_t, events.n_initial_ids)},
         {"mandatory_ids", offsetof(config_t, events.mandatory_ids), offsetof(config_t, events.n_mandatory_ids)},
         {"tail_messages", offsetof(config_t, events.tail_messages), offsetof(config_t, events.n_tail_messages)},
+        {"anxious_ids",   offsetof(config_t, events.anxious_ids),   offsetof(config_t, events.n_anxious_ids)},
+        {"kerchunk_ids",  offsetof(config_t, events.kerchunk_ids),  offsetof(config_t, events.n_kerchunk_ids)},
+        {"kerchunk_messages", offsetof(config_t, events.kerchunk_messages), offsetof(config_t, events.n_kerchunk_messages)},
     };
     for (size_t l = 0; l < sizeof(LISTS) / sizeof(LISTS[0]); l++) {
         int most = *(const int *)((const char *)cfg + LISTS[l].count_offset);
@@ -2265,7 +2270,7 @@ static void check_consistency(const config_t *cfg)
         cfg_err(WHERE_FMT "dtmf.mute_hang_ms (%d) must be less than dtmf.interdigit_ms (%d)\n", WHERE_ARGS,
                 cfg->dtmf.mute_hang_ms, cfg->dtmf.interdigit_ms);
 
-    if (ev->anxious_id[0] && cfg->timers.id_anxious >= cfg->timers.id_interval)
+    if (ev->n_anxious_ids && cfg->timers.id_anxious >= cfg->timers.id_interval)
         cfg_err(WHERE_FMT "timers.id_anxious (%g) must be less than timers.id_interval (%g)\n", WHERE_ARGS,
                 cfg->timers.id_anxious, cfg->timers.id_interval);
 }
@@ -2291,7 +2296,13 @@ static bool id_uses(const config_t *cfg, int type)
     for (int i = 0; i < ev->n_mandatory_ids; i++)
         if (message_uses(cfg, ev->mandatory_ids[i], type))
             return true;
-    return message_uses(cfg, ev->anxious_id, type);
+    for (int i = 0; i < ev->n_anxious_ids; i++)
+        if (message_uses(cfg, ev->anxious_ids[i], type))
+            return true;
+    for (int i = 0; i < ev->n_kerchunk_ids; i++)
+        if (message_uses(cfg, ev->kerchunk_ids[i], type))
+            return true;
+    return false;
 }
 
 static bool cw_id_fast(const config_t *c)

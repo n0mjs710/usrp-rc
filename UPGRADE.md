@@ -4,6 +4,24 @@ This document lists the configuration changes necessary for each new version. Af
 each change, examine the configuration with `usrp-rc --check <file>`. `--check` shows
 each out-of-date setting by line number.
 
+## Next version (not released)
+
+These changes apply when you update from 2.0.
+
+### Necessary changes
+
+1. In `[events]`, `anxious_id` is now `anxious_ids`, a list that rotates like
+   `initial_ids`. `--check` shows each old name, also in `[macros]`. Change the name. One
+   message is a list of one.
+
+### New functions
+
+| Function | Setting | MANUAL.md |
+| --- | --- | --- |
+| Kerchunk ID: an ID in place of the initial ID after a local kerchunk | `events.kerchunk_ids` | 6.2 |
+| Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
+| A list of anxious IDs | `events.anxious_ids` | 8.1 |
+
 ## 2.0 (December 2026)
 
 These changes apply when you update from 1.2.

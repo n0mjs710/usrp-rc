@@ -151,10 +151,16 @@ static const test_case_t CASES[] = {
     {"timeouts can be off", BASE "[timers]\ntimeout = 0\nlink_timeout = 0\n", NULL},
     {"link timeout range",  BASE "[timers]\nlink_timeout = 4000\n", "timers.link_timeout: 4000 is out of range"},
     {"nan rejected",        BASE "[timers]\nhang = nan\n", "is out of range"},
+    {"renamed anxious ID",  BASE "[events]\nanxious_id = x\n", "events.anxious_id: renamed to events.anxious_ids"},
+    {"anxious ID in a macro", BASE "[macros]\na = anxious_id=x\n[schedule]\na = mon 01:00-02:00 a\n", "anxious_id: renamed to events.anxious_ids"},
+    {"retired name in a macro", BASE "[macros]\na = audio.master_gain=0.5\n[schedule]\na = mon 01:00-02:00 a\n", "audio.master_gain: renamed to audio.controller_gain"},
+    {"anxious ID list",     BASE "[messages]\nm = cw: A\nn = cw: B\n[events]\nanxious_ids = m,n\n", NULL},
+    {"kerchunk lists",      BASE "[messages]\nm = cw: A\nn = cw: B\n[events]\nkerchunk_ids = m,n\nkerchunk_messages = n,m\n", NULL},
+    {"kerchunk dangling",   BASE "[events]\nkerchunk_messages = nope\n", "events.kerchunk_messages: no message named 'nope'"},
     {"renamed master gain", BASE "[audio]\nmaster_gain = 0.5\n", "audio.master_gain: renamed to audio.controller_gain"},
     {"absurd gain",         BASE "[audio]\ncontroller_gain = 50.0\n", "audio.controller_gain: 50 is out of range"},
     {"negative wpm",        BASE "[audio]\nmorse_wpm = -3\n", "audio.morse_wpm: -3 is out of range"},
-    {"anxious not before deadline", BASE "[messages]\nm = cw: ID\n[events]\nanxious_id = m\n[timers]\nid_interval = 60\nid_anxious = 60\n",
+    {"anxious not before deadline", BASE "[messages]\nm = cw: ID\n[events]\nanxious_ids = m\n[timers]\nid_interval = 60\nid_anxious = 60\n",
                                     "timers.id_anxious (60) must be less than"},
     {"missing remote_host", "[link]\nenabled = true\n", "link.remote_host is required"},
     {"bad opus frame",      "[link]\nremote_host = x\ncodec = opus\nopus_frame_ms = 30\n", "link.opus_frame_ms must be"},
@@ -276,7 +282,7 @@ static const test_case_t CASES[] = {
     {"tail settings",       BASE "[messages]\nm = cw: NET\n[events]\ntail_messages = m\n[timers]\ntail_every = 5\ntail_min_interval = 300\n", NULL},
     {"old tail_after_hang name", BASE "[timers]\ntail_after_hang = 300\n", "timers.tail_after_hang: replaced by timers.tail_min_interval"},
     {"old tail_message name", BASE "[events]\ntail_message = honk\n", "events.tail_message: renamed to events.tail_messages"},
-    {"old tail_message in a schedule", BASE "[macros]\na = tail_message=honk\n[schedule]\na = mon 01:00-02:00 a\n", "tail_message is renamed to tail_messages"},
+    {"old tail_message in a schedule", BASE "[macros]\na = tail_message=honk\n[schedule]\na = mon 01:00-02:00 a\n", "tail_message: renamed to events.tail_messages"},
     {"tail message list", BASE "[messages]\nm = cw: A\nn = cw: B\n[events]\ntail_messages = m,n\n[macros]\na = tail_messages=n,m\n[schedule]\na = mon 01:00-02:00 a\n", NULL},
     {"tail message dangling", BASE "[events]\ntail_messages = nope\n", "events.tail_messages: no message named 'nope'"},
 
@@ -974,8 +980,8 @@ int main(void)
     printf("[10] only messages that can play are kept\n");
     {
         static const char *const KEYS[] = {
-            "startup_message", "initial_ids", "mandatory_ids", "anxious_id", "impolite_id",
-            "ct_link_on_message", "ct_link_message", "ct_link_off_message", "tail_messages",
+            "startup_message", "initial_ids", "mandatory_ids", "anxious_ids", "kerchunk_ids", "impolite_id",
+            "ct_link_on_message", "ct_link_message", "ct_link_off_message", "tail_messages", "kerchunk_messages",
             "time_message", "stats_message", "link_on_message", "link_off_message", "link_rx_message",
             "link_none_message", "ct_link_rx_message", "user_commands_on_message", "user_commands_off_message",
             "repeater_up_message", "repeater_down_message",

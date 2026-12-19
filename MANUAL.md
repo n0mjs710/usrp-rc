@@ -771,7 +771,7 @@ Most timers and events start at one point in this cycle:
 ```text
  Carrier starts
    |  The repeater repeats the audio.
-   |  Shorter than timers.kerchunk: kerchunk. No courtesy tone, no tail.
+   |  Shorter than timers.kerchunk: kerchunk (see 6.2).
    |  Over an ID, it is a full transmission, and the ID finishes.
    |  Longer than timers.timeout (local) or timers.link_timeout (link):
    |  time-out (see 8.3).
@@ -827,6 +827,34 @@ ct_link_message     =
 
 The transmitter stops in the next 20 ms audio frame after the carrier stops. An ID or a
 command reply that is due still plays before the transmitter stops. You can't hear 20ms.
+
+### 6.2 Kerchunk
+
+A local kerchunk follows one of these rules. The first rule that applies is used:
+
+| Condition | Result |
+| --- | --- |
+| The ID timer is not running and `kerchunk_ids` is set | A kerchunk ID plays in place of the initial ID. The courtesy tone and the tail follow. |
+| `kerchunk_messages` is set | A kerchunk message plays. The courtesy tone and the tail follow. |
+| Neither | No courtesy tone, no tail. |
+
+When a kerchunk ID or message plays, the transmission cycle is the same as for a full
+transmission: an anxious ID or a tail message plays if it is due. The kerchunk does not
+count in the usage statistics.
+
+A link kerchunk and a kerchunk that stops a test tone always have no courtesy tone and no
+tail.
+
+If a message every kerchunk is too frequent, messages that are only a pause may be added
+to the `kerchunk_messages` list:
+
+```ini
+[messages]
+quiet = tone: _1
+
+[events]
+kerchunk_messages = id_reminder, quiet, quiet
+```
 
 ---
 
@@ -1039,7 +1067,8 @@ nothing. No event falls back to another event's message.
 | --- | --- | --- |
 | `initial_ids` | At the end of the first transmission when no ID timer is running | Yes |
 | `mandatory_ids` | When the ID timer (`timers.id_interval`) expires and no station transmits. The courtesy tone and the end of the hang wait for it. | Yes |
-| `anxious_id` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires | No |
+| `kerchunk_ids` | In place of an initial ID, after a local kerchunk. See [6.2](#62-kerchunk). | Yes |
+| `anxious_ids` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires | Yes |
 | `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. CW plays at `audio.impolite_morse_level`. **Required.** | No |
 
 A setting with a list rotates: each ID is the next name in the list. A control operator
@@ -1082,7 +1111,7 @@ have other rules.
 
 `--check` cannot tell whether an ID contains the call sign: use `{call}` or a site clip
 that speaks it. When an ID keys the transmitter, `keyup_delay_ms` adds to the time between
-IDs. For an ID closer to the end of each conversation, set `initial_ids` and `anxious_id`.
+IDs. For an ID closer to the end of each conversation, set `initial_ids` and `anxious_ids`.
 
 ### 8.2 Courtesy tones
 
@@ -1192,6 +1221,12 @@ of the first hang after 5 minutes have passed.
   say, for example a producer variable with no current data and no fallback. The log then
   shows `tail: 'name' SILENT, nothing to say`.
 - With `tail_messages` set and `tail_every = 0`, `--check` warns.
+
+### 8.7 Kerchunk messages
+
+| Setting | Plays | Lists |
+| --- | --- | --- |
+| `kerchunk_messages` | After a local kerchunk that has no kerchunk ID. See [6.2](#62-kerchunk). | Yes |
 
 ---
 
@@ -1797,7 +1832,7 @@ restarts the ID timer ([8.1](#81-identification)).
 
 - The impolite ID plays in the tail at `audio.impolite_morse_level`, not mixed with a
   conversation.
-- If `initial_ids` or `anxious_id` is empty, that command does nothing. If
+- If `initial_ids` or `anxious_ids` is empty, that command does nothing. If
   `mandatory_ids` is empty, the impolite ID plays in its place.
 
 #### Test tone
@@ -2086,7 +2121,7 @@ default gives audio that operates but is incorrect.
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `kerchunk` | `0.5` | 0-60 | The repeater ignores a carrier shorter than this time. |
+| `kerchunk` | `0.5` | 0-60 | A carrier shorter than this time is a kerchunk. See [6.2](#62-kerchunk). |
 | `ct_delay` | `0.5` | 0-60 | Time from carrier stop to the courtesy tone |
 | `hang` | `2.5` | 0-600 | Time that the transmitter stays on after the courtesy tone |
 | `timeout` | `180` | 0-3600 | Local time-out timer. 0 is off. See [8.3](#83-time-out). |
@@ -2174,7 +2209,8 @@ event's message in its place.
 | `startup_message` | Empty | No | [8.5](#85-startup-message) |
 | `initial_ids` | Empty | Yes | [8.1](#81-identification) |
 | `mandatory_ids` | Empty | Yes | [8.1](#81-identification) |
-| `anxious_id` | Empty | No | [8.1](#81-identification) |
+| `kerchunk_ids` | Empty | Yes | [8.1](#81-identification) |
+| `anxious_ids` | Empty | Yes | [8.1](#81-identification) |
 | `impolite_id` | None. Necessary. | No | [8.1](#81-identification) |
 | `ct_link_off_message` | Empty | No | [8.2](#82-courtesy-tones) |
 | `ct_link_rx_message` | Empty | No | [8.2](#82-courtesy-tones) |
@@ -2184,6 +2220,7 @@ event's message in its place.
 | `timeout_cancel_message` | Empty | No | [8.3](#83-time-out) |
 | `timeout_warning_message` | `timeout_beeps` | No | [8.3.1](#831-time-out-warning) |
 | `tail_messages` | Empty | Yes | [8.6](#86-tail-messages) |
+| `kerchunk_messages` | Empty | Yes | [8.7](#87-kerchunk-messages) |
 | `time_message` | `time_readback` | No | [8.4](#84-command-replies) |
 | `stats_message` | `stats_readback` | No | [8.4](#84-command-replies) |
 | `echo_message` | `echo_reply` | No | [8.4](#84-command-replies) |

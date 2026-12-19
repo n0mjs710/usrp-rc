@@ -68,6 +68,9 @@ struct port {
 
     int  id_rot_initial;
     int  id_rot_mandatory;
+    int  id_rot_anxious;
+    int  id_rot_kerchunk;
+    int  kerchunk_rot;
     bool id_owed;
 
     /* timers — absolute monotonic ms deadlines; 0 = not armed */
@@ -118,6 +121,9 @@ struct port {
         double amp, rc, rs, pc, ps;   /* level, and the phasor's step and state */
         size_t done, total;           /* samples */
     } test;
+
+    /* The keyup stopped the test tone, so it is never answered as a kerchunk. */
+    bool         keyup_stopped_test;
 
     /* The echo test is waiting for a local keyup to record, until the tail ends. */
     bool         echo_armed;
@@ -564,14 +570,52 @@ static void do_initial_id(port_t *p, uint64_t now)
 static bool anxious_id_due(const port_t *p, uint64_t now)
 {
     double lead = p->cfg->timers.id_anxious;
-    return p->ev->anxious_id[0] && p->id_owed && p->id_deadline && lead > 0.0
+    return p->ev->n_anxious_ids && p->id_owed && p->id_deadline && lead > 0.0
         && now + (uint64_t)(lead * 1000.0) >= p->id_deadline;
+}
+
+/* The next anxious ID, or NULL if none are set. */
+static const char *anxious_id_next(port_t *p)
+{
+    int n = p->ev->n_anxious_ids;
+    if (n == 0)
+        return NULL;
+    const char *name = p->ev->anxious_ids[rotate(&p->id_rot_anxious, n)];
+    LOGI("id: anxious  '%s'\n", name);
+    return name;
 }
 
 static void do_anxious_id(port_t *p, uint64_t now)
 {
-    LOGI("id: anxious  '%s'\n", p->ev->anxious_id);
-    queue_id(p, p->ev->anxious_id, now);
+    queue_id(p, anxious_id_next(p), now);
+    p->ctrl.on_drain = message_then_ct;
+}
+
+/* A local kerchunk is answered when a kerchunk ID or a kerchunk message can play. A
+ * keyup that stopped the test tone had a purpose, as a valid command has. */
+static bool kerchunk_answered(const port_t *p, port_source_t source)
+{
+    return source == SRC_LOCAL && !p->keyup_stopped_test
+        && ((p->id_deadline == 0 && p->ev->n_kerchunk_ids) || p->ev->n_kerchunk_messages);
+}
+
+/* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
+ * kerchunk message plays, and the timer starts with the ID still pending if it wasn't
+ * running. The courtesy tone follows either. */
+static void do_kerchunk_answer(port_t *p, uint64_t now)
+{
+    const config_events_t *ev = p->ev;
+    if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
+        const char *name = ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, ev->n_kerchunk_ids)];
+        LOGI("id: kerchunk  '%s'\n", name);
+        queue_id(p, name, now);
+    } else {
+        const char *name = ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
+        LOGI("kerchunk: '%s'\n", name);
+        if (p->id_deadline == 0)
+            schedule_id(p, now);
+        queue_message(p, name, -1.0);
+    }
     p->ctrl.on_drain = message_then_ct;
 }
 
@@ -765,6 +809,7 @@ static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
     /* A keyup interrupts a reply that hasn't started; one already playing is
      * cut when the transition to ACTIVE clears the ctrl buffer. */
     reply_discard(p);
+    p->keyup_stopped_test = p->test.on;
 
     const char *src = source == SRC_LOCAL ? "local" : "link";
     const char *action = source == SRC_LOCAL
@@ -785,8 +830,9 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
     if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
         /* A valid command is never a kerchunk, however quickly it was entered, and an ID
          * under the keyup finishes in a tail like any other. */
-        if (p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk && !p->reply
-            && !mix_playing(p)) {
+        bool kerchunk = p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk
+                     && !p->reply && !mix_playing(p);
+        if (kerchunk && !kerchunk_answered(p, source)) {
             LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
                     duration_s, p->cfg->timers.kerchunk);
             p->local_tot_used_s    = 0.0;
@@ -794,11 +840,16 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
                 schedule_id(p, now);
             port_transition(p, rest_state(p), now);
         } else {
-            if (p->activity_cb)
+            if (kerchunk)
+                LOGD("cos: kerchunk (%.1fs < %.1fs)  — answered\n",
+                        duration_s, p->cfg->timers.kerchunk);
+            else if (p->activity_cb)
                 p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
             port_transition(p, PORT_TAIL, now);
             if (mix_playing(p))
                 ;   /* the CT follows the ID */
+            else if (kerchunk)
+                do_kerchunk_answer(p, now);
             else if (p->id_deadline == 0)
                 do_initial_id(p, now);
             else
@@ -962,7 +1013,7 @@ void port_force_id(port_t *p, char type, uint64_t now)
     switch (type) {
     case '0': name = initial_id_next(p); break;
     case '1': name = ev->impolite_id; level = p->cfg->audio.impolite_morse_level; break;
-    case '2': name = ev->anxious_id; break;
+    case '2': name = anxious_id_next(p); break;
     case '3': name = mandatory_id_next(p); break;
     }
     if (!name || !name[0])
