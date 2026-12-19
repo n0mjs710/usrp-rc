@@ -799,7 +799,7 @@ advent of courtesy tones. See [14.8](#148-no-courtesy-tone-short-tail).
 
 | Timer | Default | Function |
 | --- | --- | --- |
-| `kerchunk` | 0.5 s | Minimum carrier time for a full transmission |
+| `kerchunk` | 0.5 s | Minimum carrier time for a full transmission. 0 is no kerchunk. |
 | `ct_delay` | 0.5 s | Time from carrier stop to the courtesy tone. 0 is no delay. |
 | `hang` | 2.5 s | Time from the end of the courtesy tone to transmitter stop. 0 is no hang. |
 | `timeout` | 180 s | Maximum local transmission time |
@@ -2121,7 +2121,7 @@ default gives audio that operates but is incorrect.
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `kerchunk` | `0.5` | 0-60 | A carrier shorter than this time is a kerchunk. See [6.2](#62-kerchunk). |
+| `kerchunk` | `0.5` | 0-60 | A carrier shorter than this time is a kerchunk. 0 is no kerchunk. See [6.2](#62-kerchunk). |
 | `ct_delay` | `0.5` | 0-60 | Time from carrier stop to the courtesy tone |
 | `hang` | `2.5` | 0-600 | Time that the transmitter stays on after the courtesy tone |
 | `timeout` | `180` | 0-3600 | Local time-out timer. 0 is off. See [8.3](#83-time-out). |
