@@ -111,6 +111,13 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
         int hz = (arg[0] - '0') * 1000 + (arg[1] - '0') * 100 + (arg[2] - '0') * 10 + (arg[3] - '0');
         return hz >= 30 && hz <= 3000 ? NULL : "frequency not 0030 to 3000 Hz:";
     }
+    if (type == COMMAND_NEXT_MESSAGE) {
+        switch (*arg) {
+        case '0': return ev->n_tail_messages ? NULL : "no tail messages";
+        case '1': return ev->n_kerchunk_messages ? NULL : "no kerchunk messages";
+        default:  return "no message list";
+        }
+    }
     if (type != COMMAND_FORCE_ID)
         return NULL;
     switch (*arg) {
@@ -118,6 +125,7 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
     case '1': return NULL;   /* impolite_id is required */
     case '2': return ev->n_anxious_ids ? NULL : "no anxious ID";
     case '3': return NULL;   /* with no mandatory ID, impolite_id stands in */
+    case '4': return ev->n_kerchunk_ids ? NULL : "no kerchunk ID";
     default:  return "no ID type";
     }
 }

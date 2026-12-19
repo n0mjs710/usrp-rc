@@ -1973,6 +1973,7 @@ const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(pad_test_prefix,  CODE_CAPTURE, 0, COMMAND_PAD_TEST,      "DTMF test +"),
     USER(read_prefix,      CODE_KEYS,    2, COMMAND_READ,          "read"),
     CTRL("33",             CODE_KEYS,    1, COMMAND_FORCE_ID,      "force ID"),
+    CTRL("34",             CODE_KEYS,    1, COMMAND_NEXT_MESSAGE,  "next message"),
     CTRL("19",             CODE_KEYS,    3, COMMAND_MACRO,         "macro"),
     /* 8x: test and diagnostics */
     CTRL("80",             CODE_KEYS,   10, COMMAND_TEST_TONE,     "test tone"),

@@ -599,6 +599,16 @@ static bool kerchunk_answered(const port_t *p, port_source_t source)
         && (p->ev->n_kerchunk_ids || p->ev->n_kerchunk_messages);
 }
 
+static const char *kerchunk_id_next(port_t *p)
+{
+    int n = p->ev->n_kerchunk_ids;
+    if (n == 0)
+        return NULL;
+    const char *name = p->ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
+    LOGI("id: kerchunk  '%s'\n", name);
+    return name;
+}
+
 /* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
  * kerchunk message plays, and the timer starts with the ID still pending if it wasn't
  * running. With neither, the tail is that of any transmission. */
@@ -606,9 +616,7 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
     const config_events_t *ev = p->ev;
     if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
-        const char *name = ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, ev->n_kerchunk_ids)];
-        LOGI("id: kerchunk  '%s'\n", name);
-        queue_id(p, name, now);
+        queue_id(p, kerchunk_id_next(p), now);
     } else if (!ev->n_kerchunk_messages) {
         schedule_ct_delay(p, now);
         return;
@@ -1018,12 +1026,25 @@ void port_force_id(port_t *p, char type, uint64_t now)
     case '1': name = ev->impolite_id; level = p->cfg->audio.impolite_morse_level; break;
     case '2': name = anxious_id_next(p); break;
     case '3': name = mandatory_id_next(p); break;
+    case '4': name = kerchunk_id_next(p); break;
     }
     if (!name || !name[0])
         return;
     LOGI("id: FORCED  '%s'\n", name);
     rendered_audio_t r = message_render(p->cfg, p->vocab, name, level);
     queue_reply(p, r.samples, r.n, id_kind(p, name), false, now);
+}
+
+/* The next message of a list, on command. It takes its turn in the rotation; the tail
+ * count and interval are not changed. command.c only accepts a list that is set. */
+const char *port_next_message(port_t *p, char list)
+{
+    const config_events_t *ev = p->ev;
+    const char *name = list == '0'
+        ? ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)]
+        : ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
+    LOGI("%s: FORCED  '%s'\n", list == '0' ? "tail" : "kerchunk", name);
+    return name;
 }
 
 /* ── repeater down / up ────────────────────────────────────────────────── */

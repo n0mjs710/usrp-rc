@@ -31,6 +31,7 @@ These changes apply when you update from 2.0.
 | Kerchunk ID: an ID in place of the initial ID after a local kerchunk | `events.kerchunk_ids` | 6.2 |
 | Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
+| Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.3 |
 | `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
 

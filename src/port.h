@@ -55,6 +55,7 @@ void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now);
  * '2' anxious, '3' mandatory. A rotating list gives its next entry. The ID counts
  * as sent once it starts, as an automatic one does. */
 void port_force_id(port_t *p, char type, uint64_t now);
+const char *port_next_message(port_t *p, char list);
 
 /* Echo test. Arming waits for the next local keyup, which port_take_echo() claims for
  * recording. If the tail ends first, echo_cancel_message plays. Going down clears it. */

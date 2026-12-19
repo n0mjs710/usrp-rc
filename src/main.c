@@ -534,6 +534,9 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_FORCE_ID:
         port_force_id(a->port, c->digits[0], monotonic_ms());
         break;
+    case COMMAND_NEXT_MESSAGE:
+        reply_with_message(a, port_next_message(a->port, c->digits[0]));
+        break;
     case COMMAND_MACRO: {
         /* command.c only accepts a macro's id, and 0 only where there's something to revert. */
         const config_macro_t *m = config_find_macro(&a->base, (c->digits[0] - '0') * 10 + (c->digits[1] - '0'));

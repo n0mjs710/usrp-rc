@@ -1797,6 +1797,7 @@ dtmf: '38': ACCEPTED command = usage
 | | A link command on a repeater with no link. The reply is "No link service". | `'70': ERROR command = link status, no link service` |
 | | A read number with no message. No reply plays. | `'417': ERROR no message 17` |
 | | A forced ID of a type that is not set. No ID plays. | `'123330': ERROR no initial ID 0` |
+| | A message list that is not set. No message plays. | `'123340': ERROR no tail messages 0` |
 | | An id that no macro has. Nothing executes. | `'12319991': ERROR no macro for 991` |
 | | A macro that needs `1` or `0`. Nothing executes. | `'1231907': ERROR not execute 1 or revert 0: 07` |
 | | A macro with nothing to revert. Nothing executes. | `'12319081': ERROR nothing to revert, takes no 1 or 0: 081` |
@@ -1828,6 +1829,9 @@ controllers, so the commands work on a new installation with no setup.
 | `123` `33` `1` | Send the impolite ID | The ID |
 | `123` `33` `2` | Send the anxious ID | The ID |
 | `123` `33` `3` | Send the mandatory ID | The ID |
+| `123` `33` `4` | Send the kerchunk ID | The ID |
+| `123` `34` `0` | Play the next tail message | The message |
+| `123` `34` `1` | Play the next kerchunk message | The message |
 | `123` `19` NN `1` | Execute the macro with `id=NN` | Its `announce=`, if set |
 | `123` `19` NN `0` | Revert the macro with `id=NN` | None |
 | `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
@@ -1839,6 +1843,9 @@ code, a function `usrp-rc` does not have. For macros, see
 
 - After the prefix, a code can reuse the digits of a user code.
 - The `8x` codes are for test and diagnostics.
+- An ID or message from a list (`33`, `34`) is the next one in the rotation. The next event
+  plays the one after it. A tail message by command does not change `tail_every` or
+  `tail_min_interval`.
 - Control operator commands work when the repeater is down and during a local time-out.
   Down stops the repeated audio, not the controller: replies and IDs still key the
   transmitter.
