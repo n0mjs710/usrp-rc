@@ -65,6 +65,7 @@ asl1 = 198.51.100.21:34002
 | `log_level` | `info` | `error`, `warn`, `info`, `debug` | `debug` shows each dropped packet |
 | `opus_bitrate` | `8000` | 4000-64000 | For audio that the reflector encodes |
 | `opus_frame_ms` | `60` | 20, 40, 60 | For audio that the reflector encodes |
+| `status_interval_min` | `60` | 0-1440 | Interval of the `CONNECTED` log line. 0 = no line. |
 
 ### 3.2 `[groups]`
 
@@ -114,6 +115,7 @@ Each change is one log line:
 | `LOST name (group)` | No packet for 60 s |
 | `REJECTED 'name' from address: why` | At most once each 30 s for each address |
 | `KEY name codec`, `UNKEY name codec (why, time, packets)` | The floor |
+| `CONNECTED n: names (group), name (static)` | Each `status_interval_min`. The repeaters that are connected now. `(static, quiet)`: no packet from that static repeater for 60 s. It is not in the count. |
 
 A restart of the reflector removes all bindings. Each repeater registers again in its
 next registration, at most 15 s later.

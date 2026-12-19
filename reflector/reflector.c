@@ -73,6 +73,7 @@ typedef struct {
     unsigned floor_timeout_ms;
     int      opus_bitrate;
     int      opus_frame_ms;
+    unsigned status_interval_min;
 } refl_cfg_t;
 
 static repeater_t rpt[MAX_REPEATERS];
@@ -105,7 +106,8 @@ static bool same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
 
 static const char *const SECTIONS[] = { "reflector", "groups", "repeaters", NULL };
 static const char *const KEYS[] = {
-    "bind_address", "port", "floor_timeout_ms", "opus_bitrate", "opus_frame_ms", "log_level", NULL
+    "bind_address", "port", "floor_timeout_ms", "opus_bitrate", "opus_frame_ms", "log_level",
+    "status_interval_min", NULL
 };
 
 static bool parse_num(const char *s, long lo, long hi, long *out)
@@ -152,6 +154,11 @@ static void read_setting(const ini_entry_t *e)
             cfg.opus_frame_ms = (int)v;
         else
             ini_err("opus_frame_ms: '%s' must be 20, 40 or 60\n", e->value);
+    } else if (strcmp(e->key, "status_interval_min") == 0) {
+        if (parse_num(e->value, 0, 1440, &v))
+            cfg.status_interval_min = (unsigned)v;
+        else
+            ini_err("status_interval_min: '%s' is out of range (0 to 1440)\n", e->value);
     } else if (strcmp(e->key, "log_level") == 0) {
         log_set_level(e->value);
     } else {
@@ -257,6 +264,7 @@ static int load_config(const char *path)
     cfg.floor_timeout_ms = 1000;
     cfg.opus_bitrate = 8000;
     cfg.opus_frame_ms = 60;
+    cfg.status_interval_min = 60;
 
     ini_t ini = {0};
     if (ini_read(path, SECTIONS, &ini) != 0) {
@@ -606,6 +614,37 @@ static void check_lost(uint64_t now)
             unbind(i, "LOST");
 }
 
+/* One line: who is connected, by group, then the static repeaters. A static
+ * repeater with no packet for LOST_MS is listed as quiet and not counted. */
+static void log_status(uint64_t now)
+{
+    char line[2048];
+    size_t len = 0;
+    int n = 0;
+    for (int k = 0; k <= n_grp; k++) {
+        int g = k < n_grp ? k : -1;
+        bool any = false;
+        for (int i = 0; i < n_rpt; i++) {
+            if (!rpt[i].used || rpt[i].group != g)
+                continue;
+            bool quiet = g < 0 && now - rpt[i].last_rx_ms >= LOST_MS;
+            n += !quiet;
+            len += snprintf(line + len, sizeof(line) - len, "%s%s%s",
+                            len ? (any && g >= 0 ? " " : ", ") : ": ", rpt[i].name,
+                            g < 0 ? (quiet ? " (static, quiet)" : " (static)") : "");
+            any = true;
+            if (len >= sizeof(line))
+                len = sizeof(line) - 1;
+        }
+        if (any && g >= 0)
+            len += snprintf(line + len, sizeof(line) - len, " (%s)", grp[g].name);
+        if (len >= sizeof(line))
+            len = sizeof(line) - 1;
+    }
+    line[len] = '\0';
+    LOGI("CONNECTED %d%s\n", n, line);
+}
+
 /* ── packets ─────────────────────────────────────────────────────────────── */
 
 static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in *src)
@@ -704,13 +743,15 @@ int main(int argc, char *argv[])
     sigaction(SIGINT, &sa, NULL);
 
     LOGI("usrp-reflector: %s:%u, %d groups, %d static repeaters, floor timeout %u ms, "
-         "opus %d ms %d bps\n", cfg.bind_address, cfg.port, n_grp, n_rpt,
-         cfg.floor_timeout_ms, cfg.opus_frame_ms, cfg.opus_bitrate);
+         "opus %d ms %d bps, status every %u min\n", cfg.bind_address, cfg.port, n_grp, n_rpt,
+         cfg.floor_timeout_ms, cfg.opus_frame_ms, cfg.opus_bitrate, cfg.status_interval_min);
     for (int g = 0; g < n_grp; g++)
         LOGI("  group  %-16s %s\n", grp[g].name, CODECS[grp[g].codec]);
     for (int i = 0; i < n_rpt; i++)
         LOGI("  static %-16s %-21s %s\n", rpt[i].name, addr_str(&rpt[i].addr), CODECS[rpt[i].codec]);
 
+    uint64_t status_ms = (uint64_t)cfg.status_interval_min * 60000;
+    uint64_t status_due = monotonic_ms() + status_ms;
     struct pollfd pfd = { .fd = sock, .events = POLLIN };
     while (!g_stop) {
         int rc = poll(&pfd, 1, 100);
@@ -733,6 +774,10 @@ int main(int argc, char *argv[])
         uint64_t now = monotonic_ms();
         check_floor_timeout(now);
         check_lost(now);
+        if (status_ms && now >= status_due) {
+            log_status(now);
+            status_due += status_ms;
+        }
     }
 
     opus_codec_destroy(g_opus);
