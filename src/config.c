@@ -1,4 +1,5 @@
 #include "config.h"
+#include "ini.h"
 #include "fm_dsp.h"
 #include "log.h"
 #include "util.h"
@@ -235,6 +236,8 @@ static const field_t FIELDS[] = {
     DBL("link",  "send_gain",     link.send_gain, 0, 10),
     INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300),
     DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
+    STR("link",  "name",          link.name),
+    STR("link",  "passphrase",    link.passphrase),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */
@@ -342,72 +345,7 @@ static const char *const TONE_CATALOGS[] = {
 
 /* ── error reporting ────────────────────────────────────────────────────── */
 
-/* Problems are counted rather than returned so that one pass reports all of
- * them -- fixing a config shouldn't take one restart per typo. */
-static int         s_errors;
-static int         s_line;   /* line the current error refers to; 0 = none */
-static const char *s_file;   /* set while reading the tone catalog, so errors say which file */
 
-__attribute__((format(printf, 1, 2)))
-static void cfg_err(const char *fmt, ...)
-{
-    LOGE("config: ");
-    if (s_file)
-        LOGE("%s ", s_file);
-    if (s_line)
-        LOGE("line %d: ", s_line);
-    va_list ap;
-    va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
-    va_end(ap);
-    s_errors++;
-}
-
-static size_t edit_distance(const char *a, const char *b)
-{
-    size_t la = strlen(a), lb = strlen(b);
-    size_t row[65];
-    if (la > 64 || lb > 64)
-        return (size_t)-1;
-    for (size_t j = 0; j <= lb; j++)
-        row[j] = j;
-    for (size_t i = 1; i <= la; i++) {
-        size_t diag = row[0];
-        row[0] = i;
-        for (size_t j = 1; j <= lb; j++) {
-            size_t up = row[j];
-            size_t sub = diag + (tolower((unsigned char)a[i - 1]) != tolower((unsigned char)b[j - 1]));
-            size_t best = sub;
-            if (up + 1 < best)         best = up + 1;
-            if (row[j - 1] + 1 < best) best = row[j - 1] + 1;
-            row[j] = best;
-            diag = up;
-        }
-    }
-    return row[lb];
-}
-
-static bool looks_like(const char *typed, const char *known)
-{
-    size_t d = edit_distance(typed, known);
-    size_t len = strlen(known);
-    return d <= 2 && d < len && d < strlen(typed);
-}
-
-/* Is typed a better match for known than the current best? */
-static bool closer(const char *typed, const char *known, const char *best)
-{
-    return looks_like(typed, known) && (!best || edit_distance(typed, known) < edit_distance(typed, best));
-}
-
-static const char *closest_of(const char *typed, const char *const *known)
-{
-    const char *best = NULL;
-    for (int i = 0; known[i]; i++)
-        if (closer(typed, known[i], best))
-            best = known[i];
-    return best;
-}
 
 static void make_path(char *buf, size_t bufsz, const char *section, const char *key)
 {
@@ -458,7 +396,7 @@ static void err_unknown_setting(const char *section, const char *key)
 
     const char *why = retired_setting(section, key);
     if (why) {
-        cfg_err("%s: %s\n", have, why);
+        ini_err("%s: %s\n", have, why);
         return;
     }
 
@@ -468,172 +406,21 @@ static void err_unknown_setting(const char *section, const char *key)
             hint = &FIELDS[i];
     if (!hint) {
         for (size_t i = 0; i < NFIELDS; i++)
-            if (strcmp(FIELDS[i].section, section) == 0 && closer(key, FIELDS[i].key, hint ? hint->key : NULL))
+            if (strcmp(FIELDS[i].section, section) == 0 && ini_closer(key, FIELDS[i].key, hint ? hint->key : NULL))
                 hint = &FIELDS[i];
     }
 
     if (hint) {
         char want[96];
         make_path(want, sizeof(want), hint->section, hint->key);
-        cfg_err("%s: unknown setting (did you mean %s?)\n", have, want);
+        ini_err("%s: unknown setting (did you mean %s?)\n", have, want);
     } else {
-        cfg_err("%s: unknown setting\n", have);
+        ini_err("%s: unknown setting\n", have);
     }
 }
 
 /* ── reading the file ───────────────────────────────────────────────────── */
 
-/* The whole file is read into entries first, then interpreted, so the order
- * of sections doesn't matter and references can be checked against anything
- * in the file. */
-typedef struct {
-    int   line;
-    char  section[16];
-    char *key;
-    char *value;
-} entry_t;
-
-typedef struct {
-    entry_t *v;
-    int      n;
-    int      cap;
-} entries_t;
-
-static void entries_free(entries_t *es)
-{
-    for (int i = 0; i < es->n; i++) {
-        free(es->v[i].key);
-        free(es->v[i].value);
-    }
-    free(es->v);
-    memset(es, 0, sizeof(*es));
-}
-
-static const entry_t *entry_find(const entries_t *es, const char *section, const char *key)
-{
-    for (int i = 0; i < es->n; i++)
-        if (strcmp(es->v[i].section, section) == 0 && strcmp(es->v[i].key, key) == 0)
-            return &es->v[i];
-    return NULL;
-}
-
-/* Trim in place; returns the start of the trimmed text. */
-static char *trim(char *s)
-{
-    while (isspace((unsigned char)*s))
-        s++;
-    char *end = s + strlen(s);
-    while (end > s && isspace((unsigned char)end[-1]))
-        *--end = '\0';
-    return s;
-}
-
-/* '#' starts a comment at the start of a line or after whitespace. It isn't a
- * Morse character or part of any name, so this can't eat real content. */
-static void strip_comment(char *s)
-{
-    for (char *p = s; *p; p++) {
-        if (*p == '#' && (p == s || isspace((unsigned char)p[-1]))) {
-            *p = '\0';
-            return;
-        }
-    }
-}
-
-static void read_section_header(char *line, char *section, size_t sectionsz, bool *skipping)
-{
-    size_t len = strlen(line);
-    if (line[len - 1] != ']') {
-        cfg_err("expected [section]: %s\n", line);
-        *skipping = true;
-        return;
-    }
-    line[len - 1] = '\0';
-    char *name = trim(line + 1);
-
-    for (int i = 0; SECTIONS[i]; i++) {
-        if (strcmp(SECTIONS[i], name) == 0) {
-            snprintf(section, sectionsz, "%s", name);
-            *skipping = false;
-            return;
-        }
-    }
-
-    /* Don't also report every key under it. */
-    *skipping = true;
-    const char *hint = closest_of(name, SECTIONS);
-    if (hint)
-        cfg_err("[%s]: unknown section (did you mean [%s]?)\n", name, hint);
-    else
-        cfg_err("[%s]: unknown section\n", name);
-}
-
-static int read_entries(const char *path, entries_t *es)
-{
-    FILE *fp = fopen(path, "r");
-    if (!fp)
-        return -1;
-
-    char   *buf = NULL;
-    size_t  bufsz = 0;
-    int     lineno = 0;
-    char    section[16] = "";
-    bool    skipping = false;
-
-    while (getline(&buf, &bufsz, fp) != -1) {
-        s_line = ++lineno;
-        strip_comment(buf);
-        char *line = trim(buf);
-        if (!line[0])
-            continue;
-
-        if (line[0] == '[') {
-            read_section_header(line, section, sizeof(section), &skipping);
-            continue;
-        }
-        if (skipping)
-            continue;
-
-        char *eq = strchr(line, '=');
-        if (!eq) {
-            cfg_err("expected key = value: %s\n", line);
-            continue;
-        }
-        *eq = '\0';
-        char *key = trim(line);
-        char *value = trim(eq + 1);
-
-        if (!key[0] || strcspn(key, " \t") != strlen(key)) {
-            cfg_err("'%s' is not a valid setting name\n", key);
-            continue;
-        }
-        size_t vlen = strlen(value);
-        if (vlen >= 2 && value[0] == '"' && value[vlen - 1] == '"') {
-            cfg_err("%s: values don't take quotes\n", key);
-            continue;
-        }
-        const entry_t *dup = entry_find(es, section, key);
-        if (dup) {
-            cfg_err("%s: already set on line %d\n", key, dup->line);
-            continue;
-        }
-
-        if (es->n >= es->cap) {
-            es->cap = es->cap ? es->cap * 2 : 128;
-            es->v = xrealloc(es->v, (size_t)es->cap * sizeof(entry_t));
-        }
-        entry_t *e = &es->v[es->n++];
-        e->line = lineno;
-        snprintf(e->section, sizeof(e->section), "%s", section);
-        e->key = strdup(key);
-        e->value = strdup(value);
-    }
-
-    free(buf);
-    fclose(fp);
-    s_line = 0;
-    return 0;
-}
 
 /* ── field reading ──────────────────────────────────────────────────────── */
 
@@ -643,7 +430,7 @@ static void err_choices(const char *path, const char *got, const char *const *ch
     size_t used = 0;
     for (int i = 0; choices[i]; i++)
         used += (size_t)snprintf(list + used, sizeof(list) - used, "%s%s", i ? ", " : "", choices[i]);
-    cfg_err("%s: '%s' is not valid (expected one of: %s)\n", path, got, list);
+    ini_err("%s: '%s' is not valid (expected one of: %s)\n", path, got, list);
 }
 
 static int choice_index(const char *const *choices, const char *s)
@@ -680,7 +467,7 @@ static void read_name_list(const char *value, const char *path, const field_t *f
         tok += strspn(tok, " \t");
         size_t len = strcspn(tok, " \t");
         if (tok[len + strspn(tok + len, " \t")]) {
-            cfg_err("%s: '%s' needs commas between names\n", path, tok);
+            ini_err("%s: '%s' needs commas between names\n", path, tok);
             continue;
         }
         tok[len] = '\0';
@@ -688,12 +475,12 @@ static void read_name_list(const char *value, const char *path, const field_t *f
             continue;
         seen++;
         if (strlen(tok) >= CFG_NAME_STR)
-            cfg_err("%s: '%s' is too long (max %d characters)\n", path, tok, CFG_NAME_STR - 1);
+            ini_err("%s: '%s' is too long (max %d characters)\n", path, tok, CFG_NAME_STR - 1);
         else if (count < max)
             strcpy(dst[count++], tok);
     }
     if (seen > max)
-        cfg_err("%s: has %d entries (max %d)\n", path, seen, max);
+        ini_err("%s: has %d entries (max %d)\n", path, seen, max);
     *(int *)((char *)cfg + f->count_offset) = count;
     free(copy);
 }
@@ -711,7 +498,7 @@ static void read_field(const char *value, const char *path, const field_t *f, co
         } else if (f->type == FT_ENUM) {
             memcpy(dst, &idx, sizeof(idx));
         } else if (strlen(value) >= f->size) {
-            cfg_err("%s: is too long (max %zu characters)\n", path, f->size - 1);
+            ini_err("%s: is too long (max %zu characters)\n", path, f->size - 1);
         } else {
             strcpy((char *)dst, value);
         }
@@ -720,9 +507,9 @@ static void read_field(const char *value, const char *path, const field_t *f, co
     case FT_INT: {
         long long v;
         if (!parse_int(value, &v))
-            cfg_err("%s: '%s' must be a whole number\n", path, value);
+            ini_err("%s: '%s' must be a whole number\n", path, value);
         else if ((double)v < f->min || (double)v > f->max)
-            cfg_err("%s: %lld is out of range (%g to %g)\n", path, v, f->min, f->max);
+            ini_err("%s: %lld is out of range (%g to %g)\n", path, v, f->min, f->max);
         else
             *(int *)dst = (int)v;
         return;
@@ -730,9 +517,9 @@ static void read_field(const char *value, const char *path, const field_t *f, co
     case FT_PORT: {
         long long v;
         if (!parse_int(value, &v))
-            cfg_err("%s: '%s' must be a whole number\n", path, value);
+            ini_err("%s: '%s' must be a whole number\n", path, value);
         else if (v < 1 || v > 65535)
-            cfg_err("%s: %lld is not a valid port (1 to 65535)\n", path, v);
+            ini_err("%s: %lld is not a valid port (1 to 65535)\n", path, v);
         else
             *(uint16_t *)dst = (uint16_t)v;
         return;
@@ -740,9 +527,9 @@ static void read_field(const char *value, const char *path, const field_t *f, co
     case FT_DOUBLE: {
         double v;
         if (!parse_double(value, &v))
-            cfg_err("%s: '%s' must be a number\n", path, value);
+            ini_err("%s: '%s' must be a number\n", path, value);
         else if (!(v >= f->min && v <= f->max))
-            cfg_err("%s: %g is out of range (%g to %g)\n", path, v, f->min, f->max);
+            ini_err("%s: %g is out of range (%g to %g)\n", path, v, f->min, f->max);
         else
             *(double *)dst = v;
         return;
@@ -753,7 +540,7 @@ static void read_field(const char *value, const char *path, const field_t *f, co
         else if (strcasecmp(value, "false") == 0)
             *(bool *)dst = false;
         else
-            cfg_err("%s: '%s' must be true or false\n", path, value);
+            ini_err("%s: '%s' must be true or false\n", path, value);
         return;
     case FT_NAME_LIST:
         read_name_list(value, path, f, cfg);
@@ -763,7 +550,7 @@ static void read_field(const char *value, const char *path, const field_t *f, co
 
 /* read_NN in [dtmf]: the message the read prefix plays for keys NN. Returns false if
  * the key isn't of that form. */
-static bool read_slot(const entry_t *e, config_t *cfg)
+static bool read_slot(const ini_entry_t *e, config_t *cfg)
 {
     const char *k = e->key;
     if (strcmp(e->section, "dtmf") != 0 || strncmp(k, "read_", 5) != 0
@@ -771,22 +558,22 @@ static bool read_slot(const entry_t *e, config_t *cfg)
         return false;
     char *slot = cfg->dtmf.read_messages[(k[5] - '0') * 10 + (k[6] - '0')];
     if (!e->value[0] || strpbrk(e->value, " \t,"))
-        cfg_err("dtmf.%s: needs one message name\n", k);
+        ini_err("dtmf.%s: needs one message name\n", k);
     else if (strlen(e->value) >= CFG_NAME_STR)
-        cfg_err("dtmf.%s: '%s' is too long (max %d characters)\n", k, e->value, CFG_NAME_STR - 1);
+        ini_err("dtmf.%s: '%s' is too long (max %d characters)\n", k, e->value, CFG_NAME_STR - 1);
     else
         strcpy(slot, e->value);
     return true;
 }
 
-static void read_settings(const entries_t *es, config_t *cfg)
+static void read_settings(const ini_t *es, config_t *cfg)
 {
     for (int i = 0; i < es->n; i++) {
-        const entry_t *e = &es->v[i];
+        const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, MESSAGES_SECTION) == 0 || strcmp(e->section, MACROS_SECTION) == 0
             || strcmp(e->section, SCHEDULE_SECTION) == 0 || strcmp(e->section, EXTERNAL_SECTION) == 0)
             continue;
-        s_line = e->line;
+        ini_line = e->line;
         if (read_slot(e, cfg))
             continue;
 
@@ -802,7 +589,7 @@ static void read_settings(const entries_t *es, config_t *cfg)
         make_path(path, sizeof(path), e->section, e->key);
         read_field(e->value, path, f, cfg);
     }
-    s_line = 0;
+    ini_line = 0;
 }
 
 /* A producer or field name: letters, digits and _, so it is also a safe file name. */
@@ -818,31 +605,31 @@ static bool is_ident(const char *s, size_t len)
 
 /* [external]: dir, and one line per producer, "lifetime_seconds [fallback_message]".
  * Read before [messages], which name these producers. */
-static void read_external(const entries_t *es, config_t *cfg)
+static void read_external(const ini_t *es, config_t *cfg)
 {
     config_external_t *x = &cfg->external;
     for (int i = 0; i < es->n; i++) {
-        const entry_t *e = &es->v[i];
+        const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, EXTERNAL_SECTION) != 0)
             continue;
-        s_line = e->line;
+        ini_line = e->line;
         char path[64];
         snprintf(path, sizeof(path), "external.%s", e->key);
 
         if (strcmp(e->key, "dir") == 0) {
             if (e->value[0] != '/' || strlen(e->value) >= sizeof(x->dir))
-                cfg_err("%s: needs an absolute path, at most %zu characters\n", path, sizeof(x->dir) - 1);
+                ini_err("%s: needs an absolute path, at most %zu characters\n", path, sizeof(x->dir) - 1);
             else
                 strcpy(x->dir, e->value);
             continue;
         }
         if (!is_ident(e->key, strlen(e->key)) || strlen(e->key) >= CFG_NAME_STR) {
-            cfg_err("%s: a producer name is letters, digits and _, at most %d characters\n",
+            ini_err("%s: a producer name is letters, digits and _, at most %d characters\n",
                     path, CFG_NAME_STR - 1);
             continue;
         }
         if (x->nproducers == CFG_MAX_PRODUCERS) {
-            cfg_err("%s: more than %d producers\n", path, CFG_MAX_PRODUCERS);
+            ini_err("%s: more than %d producers\n", path, CFG_MAX_PRODUCERS);
             continue;
         }
         config_producer_t *p = &x->producers[x->nproducers];
@@ -856,15 +643,15 @@ static void read_external(const entries_t *es, config_t *cfg)
         char *fallback = strtok_r(NULL, " \t", &save);
         long long secs;
         if (!life || !parse_int(life, &secs) || secs < 1 || secs > 604800) {
-            cfg_err("%s: needs a lifetime in seconds, 1 to 604800, then optionally a message name\n", path);
+            ini_err("%s: needs a lifetime in seconds, 1 to 604800, then optionally a message name\n", path);
             continue;
         }
         if (strtok_r(NULL, " \t", &save)) {
-            cfg_err("%s: after the lifetime, only one message name\n", path);
+            ini_err("%s: after the lifetime, only one message name\n", path);
             continue;
         }
         if (fallback && strlen(fallback) >= CFG_NAME_STR) {
-            cfg_err("%s: '%s' is too long (max %d characters)\n", path, fallback, CFG_NAME_STR - 1);
+            ini_err("%s: '%s' is too long (max %d characters)\n", path, fallback, CFG_NAME_STR - 1);
             continue;
         }
         p->lifetime_s = (int)secs;
@@ -872,7 +659,7 @@ static void read_external(const entries_t *es, config_t *cfg)
             strcpy(p->fallback, fallback);
         x->nproducers++;
     }
-    s_line = 0;
+    ini_line = 0;
 }
 
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var)
@@ -889,20 +676,20 @@ const config_producer_t *config_find_producer(const config_t *cfg, const char *v
 
 /* The bare callsign: {call} has to work for both CW and spelled-out voice, so
  * suffixes like /R or REPEATER belong in the message that wants them. */
-static void check_callsign(const entries_t *es, config_t *cfg)
+static void check_callsign(const ini_t *es, config_t *cfg)
 {
-    const entry_t *e = entry_find(es, "", "callsign");
+    const ini_entry_t *e = ini_find(es, "", "callsign");
     if (e)
-        s_line = e->line;
+        ini_line = e->line;
     for (char *p = cfg->callsign; *p; p++) {
         if (!isalnum((unsigned char)*p)) {
-            cfg_err("callsign: '%s' must be letters and digits only (add /R or REPEATER in the message itself)\n",
+            ini_err("callsign: '%s' must be letters and digits only (add /R or REPEATER in the message itself)\n",
                     cfg->callsign);
             break;
         }
         *p = (char)toupper((unsigned char)*p);
     }
-    s_line = 0;
+    ini_line = 0;
 }
 
 /* ── message syntax ─────────────────────────────────────────────────────── */
@@ -929,7 +716,7 @@ static bool parse_voice_gap(const char *tok, int *out_ms)
 static config_elem_t *new_element(config_message_t *out, const char *path)
 {
     if (out->nelements == CFG_MAX_ELEMENTS)
-        cfg_err("%s: more than %d elements (each tone counts as one)\n", path, CFG_MAX_ELEMENTS);
+        ini_err("%s: more than %d elements (each tone counts as one)\n", path, CFG_MAX_ELEMENTS);
     if (out->nelements >= CFG_MAX_ELEMENTS) {
         out->nelements = CFG_MAX_ELEMENTS + 1;   /* report once */
         return NULL;
@@ -948,7 +735,7 @@ static void read_cw(char *text, const char *path, const config_t *cfg, config_me
     elem->type = ELEM_CW;
 
     if (!text[0]) {
-        cfg_err("%s: cw needs text, e.g. cw: {call}/R\n", path);
+        ini_err("%s: cw needs text, e.g. cw: {call}/R\n", path);
         return;
     }
 
@@ -959,18 +746,18 @@ static void read_cw(char *text, const char *path, const config_t *cfg, config_me
         size_t len = 1;
         if (strncmp(p, "{call}", 6) == 0) {
             if (!cfg->callsign[0])
-                cfg_err("%s: uses {call} but no callsign is set\n", path);
+                ini_err("%s: uses {call} but no callsign is set\n", path);
             piece = cfg->callsign;
             len = strlen(piece);
             p += 6;
         } else if (*p == '{') {
-            cfg_err("%s: unknown placeholder in '%s' (only {call} works in cw)\n", path, text);
+            ini_err("%s: unknown placeholder in '%s' (only {call} works in cw)\n", path, text);
             return;
         } else {
             p++;
         }
         if (used + len >= cap) {
-            cfg_err("%s: cw text is too long (max %zu characters)\n", path, cap - 1);
+            ini_err("%s: cw text is too long (max %zu characters)\n", path, cap - 1);
             return;
         }
         memcpy(elem->cw_text + used, piece, len);
@@ -984,7 +771,7 @@ static void read_cw(char *text, const char *path, const config_t *cfg, config_me
 static config_voice_word_t *new_voice_word(config_elem_t *elem, const char *path)
 {
     if (elem->n_voice_words == CFG_MAX_VOICE_WORDS)
-        cfg_err("%s: more than %d words\n", path, CFG_MAX_VOICE_WORDS);
+        ini_err("%s: more than %d words\n", path, CFG_MAX_VOICE_WORDS);
     if (elem->n_voice_words >= CFG_MAX_VOICE_WORDS) {
         elem->n_voice_words = CFG_MAX_VOICE_WORDS + 1;
         return NULL;
@@ -998,7 +785,7 @@ static void add_voice_clip(config_elem_t *elem, const char *path, const char *cl
     if (!w)
         return;
     if (strlen(clip) >= sizeof(w->clip)) {
-        cfg_err("%s: clip name '%s' is too long (max %zu characters)\n", path, clip, sizeof(w->clip) - 1);
+        ini_err("%s: clip name '%s' is too long (max %zu characters)\n", path, clip, sizeof(w->clip) - 1);
         return;
     }
     strcpy(w->clip, clip);
@@ -1042,13 +829,13 @@ static bool parse_producer_var(const char *tok, const char *path, const config_t
     const char *dot = strchr(tok, '.');
     if (tok[0] != '{' || !dot || tok[len - 1] != '}' || !is_ident(tok + 1, (size_t)(dot - tok - 1))
         || !is_ident(dot + 1, (size_t)(tok + len - 1 - dot - 1)) || len - 2 >= CFG_NAME_STR) {
-        cfg_err("%s: '%s' is not a producer variable: {producer.field}, letters, digits and _\n",
+        ini_err("%s: '%s' is not a producer variable: {producer.field}, letters, digits and _\n",
                 path, tok);
         return false;
     }
     snprintf(name, CFG_NAME_STR, "%.*s", (int)(len - 2), tok + 1);
     if (!config_find_producer(cfg, name)) {
-        cfg_err("%s: '%s' names no producer in [external]\n", path, tok);
+        ini_err("%s: '%s' names no producer in [external]\n", path, tok);
         return false;
     }
     return true;
@@ -1071,7 +858,7 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
                 w->var = var;
         } else if (strcmp(tok, "{call}") == 0) {
             if (!cfg->callsign[0])
-                cfg_err("%s: uses {call} but no callsign is set\n", path);
+                ini_err("%s: uses {call} but no callsign is set\n", path);
             add_voice_callsign(elem, path, cfg->callsign);
         } else if (tok[0] == '{' && strchr(tok, '.')) {
             char name[CFG_NAME_STR];
@@ -1083,17 +870,17 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
             /* {msg:name}: checked against the messages once they are all read */
             size_t len = strlen(tok);
             if (tok[len - 1] != '}' || len == 6 || len - 6 >= CFG_NAME_STR) {
-                cfg_err("%s: '%s' is not a message reference: {msg:name}\n", path, tok);
+                ini_err("%s: '%s' is not a message reference: {msg:name}\n", path, tok);
             } else if ((w = new_voice_word(elem, path))) {
                 w->var = VOICE_VAR_MESSAGE;
                 snprintf(w->clip, sizeof(w->clip), "%.*s", (int)(len - 6), tok + 5);
             }
         } else if (strchr(tok, '{')) {
-            cfg_err("%s: unknown placeholder '%s' (see MANUAL.md 7.5 for the list; each must be its own word)\n",
+            ini_err("%s: unknown placeholder '%s' (see MANUAL.md 7.5 for the list; each must be its own word)\n",
                     path, tok);
         } else if (parse_voice_gap(tok, &gap_ms)) {
             if (gap_ms > 60000)
-                cfg_err("%s: pause '%s' is too long (max 60000 ms)\n", path, tok);
+                ini_err("%s: pause '%s' is too long (max 60000 ms)\n", path, tok);
             if ((w = new_voice_word(elem, path))) {
                 w->is_gap = true;
                 w->gap_ms = gap_ms;
@@ -1105,7 +892,7 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
     if (elem->n_voice_words > CFG_MAX_VOICE_WORDS)
         elem->n_voice_words = CFG_MAX_VOICE_WORDS;
     if (elem->n_voice_words == 0)
-        cfg_err("%s: voice needs at least one word\n", path);
+        ini_err("%s: voice needs at least one word\n", path);
 }
 
 /* FREQ[+FREQ]:MS[@LEVEL], or _MS for silence. */
@@ -1204,11 +991,11 @@ static void read_dtmf(char *text, const char *path, config_message_t *out)
             ok = parse_dtmf(tok, elem);
         }
         if (!ok)
-            cfg_err("%s: bad dtmf '%s' (expected keys 0-9 A-D * #, then optionally :ON/OFF in ms and @LEVEL; or _MS for a pause)\n",
+            ini_err("%s: bad dtmf '%s' (expected keys 0-9 A-D * #, then optionally :ON/OFF in ms and @LEVEL; or _MS for a pause)\n",
                     path, tok);
     }
     if (count == 0)
-        cfg_err("%s: dtmf needs at least one key, e.g. dtmf: 123#\n", path);
+        ini_err("%s: dtmf needs at least one key, e.g. dtmf: 123#\n", path);
 }
 
 static void read_tones(char *tones, const char *path, config_message_t *out)
@@ -1222,19 +1009,19 @@ static void read_tones(char *tones, const char *path, config_message_t *out)
             continue;
         elem->type = ELEM_TONE;
         if (!parse_tone(tok, elem)) {
-            cfg_err("%s: bad tone '%s' (expected FREQ:MS, FREQ+FREQ:MS, or _MS for silence; add @LEVEL to set its level)\n",
+            ini_err("%s: bad tone '%s' (expected FREQ:MS, FREQ+FREQ:MS, or _MS for silence; add @LEVEL to set its level)\n",
                     path, tok);
             continue;
         }
         if (!(elem->freq1 >= 0 && elem->freq1 <= 4000) || !(elem->freq2 >= 0 && elem->freq2 <= 4000))
-            cfg_err("%s: tone '%s': frequency is out of range (0 to 4000 Hz)\n", path, tok);
+            ini_err("%s: tone '%s': frequency is out of range (0 to 4000 Hz)\n", path, tok);
         if (elem->ms < 1 || elem->ms > 60000)
-            cfg_err("%s: tone '%s': duration is out of range (1 to 60000 ms)\n", path, tok);
+            ini_err("%s: tone '%s': duration is out of range (1 to 60000 ms)\n", path, tok);
         if (strchr(tok, '@') && !(elem->amp >= 0.0 && elem->amp <= 2.0))
-            cfg_err("%s: tone '%s': level is out of range (0 to 2)\n", path, tok);
+            ini_err("%s: tone '%s': level is out of range (0 to 2)\n", path, tok);
     }
     if (count == 0)
-        cfg_err("%s: tone needs at least one note, e.g. tone: 660:50\n", path);
+        ini_err("%s: tone needs at least one note, e.g. tone: 660:50\n", path);
 }
 
 /* End of the text in [start, end), ignoring whitespace before end. */
@@ -1248,9 +1035,9 @@ static const char *trim_end(const char *start, const char *end)
 static void read_message_part(char *part, const char *path, bool catalog,
                               const config_t *cfg, config_message_t *out)
 {
-    part = trim(part);
+    part = ini_trim(part);
     if (!part[0]) {
-        cfg_err("%s: empty segment (expected cw:, voice:, tone: or dtmf:)\n", path);
+        ini_err("%s: empty segment (expected cw:, voice:, tone: or dtmf:)\n", path);
         return;
     }
     char *colon = strchr(part, ':');
@@ -1259,17 +1046,17 @@ static void read_message_part(char *part, const char *path, bool catalog,
         char word[16];
         snprintf(word, sizeof(word), "%.*s", (int)word_len, part);
         if (choice_index(ELEM_TYPES, word) >= 0)
-            cfg_err("%s: '%s' needs a colon after it, e.g. %s: ...\n", path, word, word);
+            ini_err("%s: '%s' needs a colon after it, e.g. %s: ...\n", path, word, word);
         else
-            cfg_err("%s: expected cw:, voice:, tone: or dtmf: before '%s'\n", path, part);
+            ini_err("%s: expected cw:, voice:, tone: or dtmf: before '%s'\n", path, part);
         return;
     }
     *colon = '\0';
-    part = trim(part);
-    char *args = trim(colon + 1);
+    part = ini_trim(part);
+    char *args = ini_trim(colon + 1);
 
     if (catalog && strcmp(part, "tone") != 0) {
-        cfg_err("%s: the tone catalog can only hold tones\n", path);
+        ini_err("%s: the tone catalog can only hold tones\n", path);
     } else if (strcmp(part, "cw") == 0) {
         read_cw(args, path, cfg, out);
     } else if (strcmp(part, "voice") == 0) {
@@ -1279,11 +1066,11 @@ static void read_message_part(char *part, const char *path, bool catalog,
     } else if (strcmp(part, "dtmf") == 0) {
         read_dtmf(args, path, out);
     } else {
-        const char *hint = closest_of(part, ELEM_TYPES);
+        const char *hint = ini_closest(part, ELEM_TYPES);
         if (hint)
-            cfg_err("%s: unknown type '%s' (did you mean %s?)\n", path, part, hint);
+            ini_err("%s: unknown type '%s' (did you mean %s?)\n", path, part, hint);
         else
-            cfg_err("%s: unknown type '%s' (expected cw, voice, tone or dtmf)\n", path, part);
+            ini_err("%s: unknown type '%s' (expected cw, voice, tone or dtmf)\n", path, part);
     }
 }
 
@@ -1297,7 +1084,7 @@ static config_message_t *message_slot(config_t *cfg, const char *name, int n_cat
         int cap = cfg->messages_cap ? cfg->messages_cap * 2 : 64;
         config_message_t *grown = realloc(cfg->messages, (size_t)cap * sizeof(*grown));
         if (!grown) {
-            cfg_err("%s: out of memory\n", path);
+            ini_err("%s: out of memory\n", path);
             return NULL;
         }
         cfg->messages = grown;
@@ -1306,24 +1093,24 @@ static config_message_t *message_slot(config_t *cfg, const char *name, int n_cat
     return &cfg->messages[cfg->nmessages++];
 }
 
-static void read_messages(const entries_t *es, config_t *cfg, bool catalog)
+static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
 {
     int n_catalog = cfg->nmessages;
 
     for (int i = 0; i < es->n; i++) {
-        const entry_t *e = &es->v[i];
+        const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, MESSAGES_SECTION) != 0)
             continue;
-        s_line = e->line;
+        ini_line = e->line;
 
         char path[64];
         snprintf(path, sizeof(path), "messages.%s", e->key);
         if (strlen(e->key) >= CFG_NAME_STR) {
-            cfg_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
             continue;
         }
         if (!e->value[0]) {
-            cfg_err("%s: has no content\n", path);
+            ini_err("%s: has no content\n", path);
             continue;
         }
         config_message_t *out = message_slot(cfg, e->key, n_catalog, path);
@@ -1348,7 +1135,7 @@ static void read_messages(const entries_t *es, config_t *cfg, bool catalog)
         if (out->nelements > CFG_MAX_ELEMENTS)
             out->nelements = CFG_MAX_ELEMENTS;
     }
-    s_line = 0;
+    ini_line = 0;
 }
 
 /* Replies that must exist for the commands to work out of the box. Loaded ahead
@@ -1384,22 +1171,22 @@ static void load_builtin_messages(config_t *cfg)
 static void load_tone_catalog(config_t *cfg)
 {
     for (size_t i = 0; i < sizeof(TONE_CATALOGS) / sizeof(TONE_CATALOGS[0]); i++) {
-        entries_t es = {0};
-        s_file = TONE_CATALOGS[i];
-        if (read_entries(TONE_CATALOGS[i], &es) != 0) {
-            s_file = NULL;
+        ini_t es = {0};
+        ini_file = TONE_CATALOGS[i];
+        if (ini_read(TONE_CATALOGS[i], SECTIONS, &es) != 0) {
+            ini_file = NULL;
             continue;
         }
         for (int j = 0; j < es.n; j++) {
             if (strcmp(es.v[j].section, MESSAGES_SECTION) != 0) {
-                s_line = es.v[j].line;
-                cfg_err("%s: the tone catalog can only hold [messages]\n", es.v[j].key);
-                s_line = 0;
+                ini_line = es.v[j].line;
+                ini_err("%s: the tone catalog can only hold [messages]\n", es.v[j].key);
+                ini_line = 0;
             }
         }
         read_messages(&es, cfg, true);
-        entries_free(&es);
-        s_file = NULL;
+        ini_free(&es);
+        ini_file = NULL;
         return;
     }
     LOGW("config: tone catalog not found -- only tones in this config are available\n");
@@ -1576,7 +1363,7 @@ static const field_t *find_macro_field(const char *name, const char *path)
         }
     }
     if (matches > 1) {
-        cfg_err("%s: '%s' is in more than one section; write it as section.%s\n", path, name, name);
+        ini_err("%s: '%s' is in more than one section; write it as section.%s\n", path, name, name);
         return NULL;
     }
     if (found)
@@ -1597,15 +1384,15 @@ static const field_t *find_macro_field(const char *name, const char *path)
             make_path(want, sizeof(want), FIELDS[i].section, FIELDS[i].key);
         else
             snprintf(want, sizeof(want), "%s", FIELDS[i].key);
-        if (closer(name, want, hint)) {
+        if (ini_closer(name, want, hint)) {
             snprintf(best, sizeof(best), "%s", want);
             hint = best;
         }
     }
     if (hint)
-        cfg_err("%s: '%s' is not a setting (did you mean %s?)\n", path, name, hint);
+        ini_err("%s: '%s' is not a setting (did you mean %s?)\n", path, name, hint);
     else
-        cfg_err("%s: '%s' is not a setting\n", path, name);
+        ini_err("%s: '%s' is not a setting\n", path, name);
     return NULL;
 }
 
@@ -1613,7 +1400,7 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
 {
     char *eq = strchr(tok, '=');
     if (!eq) {
-        cfg_err("%s: expected setting=value, got '%s'\n", path, tok);
+        ini_err("%s: expected setting=value, got '%s'\n", path, tok);
         return;
     }
     *eq = '\0';
@@ -1629,7 +1416,7 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
             memcpy(section, tok, (size_t)(dot - tok));
         const char *why = retired_setting(dot ? section : NULL, dot ? dot + 1 : tok);
         if (why) {
-            cfg_err("%s: %s: %s\n", path, tok, why);
+            ini_err("%s: %s: %s\n", path, tok, why);
             return;
         }
     }
@@ -1642,28 +1429,28 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
     if (why) {
         char full[96];
         make_path(full, sizeof(full), f->section, f->key);
-        cfg_err("%s: %s can't be in a macro: %s\n", path, full, why);
+        ini_err("%s: %s can't be in a macro: %s\n", path, full, why);
         return;
     }
     bool names = strcmp(f->section, "events") == 0;
     if (names && strcmp(f->key, "impolite_id") == 0 && !value[0]) {
-        cfg_err("%s: impolite_id can't be empty: it's the ID of last resort\n", path);
+        ini_err("%s: impolite_id can't be empty: it's the ID of last resort\n", path);
         return;
     }
     if (op != OVERRIDE_SET && f->type != FT_NAME_LIST) {
-        cfg_err("%s: %s takes one value, so it can't use += or -=\n", path, f->key);
+        ini_err("%s: %s takes one value, so it can't use += or -=\n", path, f->key);
         return;
     }
     if (op != OVERRIDE_SET && !value[0]) {
-        cfg_err("%s: %s%s= needs at least one message\n", path, f->key, op == OVERRIDE_ADD ? "+" : "-");
+        ini_err("%s: %s%s= needs at least one message\n", path, f->key, op == OVERRIDE_ADD ? "+" : "-");
         return;
     }
     if (out->nsets == CFG_MAX_MACRO_SETS) {
-        cfg_err("%s: more than %d settings\n", path, CFG_MAX_MACRO_SETS);
+        ini_err("%s: more than %d settings\n", path, CFG_MAX_MACRO_SETS);
         return;
     }
     if (strlen(value) >= sizeof(out->sets[0].value)) {
-        cfg_err("%s: value for %s is too long\n", path, f->key);
+        ini_err("%s: value for %s is too long\n", path, f->key);
         return;
     }
 
@@ -1680,9 +1467,9 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         /* Parsed and range-checked exactly as the same line in its own section. */
         char where[256];
         snprintf(where, sizeof(where), "%s: %s", path, f->key);
-        int before = s_errors;
+        int before = ini_errors;
         read_field(value, where, f, scratch);
-        if (s_errors != before)
+        if (ini_errors != before)
             return;
         memcpy(o.value, (const char *)scratch + f->offset, f->size);
     }
@@ -1697,11 +1484,11 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
     for (char *name = strtok_r(copy, ",", &save); name; name = strtok_r(NULL, ",", &save)) {
         count++;
         if (strlen(name) >= CFG_NAME_STR)
-            cfg_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
+            ini_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
     }
     int max = f->type == FT_NAME_LIST ? (int)(f->size / CFG_NAME_STR) : 1;
     if (count > max)
-        cfg_err("%s: %s takes at most %d name(s)\n", path, f->key, max);
+        ini_err("%s: %s takes at most %d name(s)\n", path, f->key, max);
 }
 
 static int name_position(char (*names)[CFG_NAME_STR], int count, const char *name)
@@ -1811,33 +1598,33 @@ const config_macro_t *config_find_macro(const config_t *cfg, int id)
 static void read_announce(const char *name, const char *path, char out[CFG_NAME_STR])
 {
     if (!name[0] || strlen(name) >= CFG_NAME_STR)
-        cfg_err("%s: announce= needs a message name\n", path);
+        ini_err("%s: announce= needs a message name\n", path);
     else
         strcpy(out, name);
 }
 
 /* name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value ...] */
-static void read_macros(const entries_t *es, config_t *cfg)
+static void read_macros(const ini_t *es, config_t *cfg)
 {
     config_t *scratch = calloc(1, sizeof(*scratch));
     if (!scratch) {
-        cfg_err("out of memory\n");
+        ini_err("out of memory\n");
         return;
     }
     for (int i = 0; i < es->n; i++) {
-        const entry_t *e = &es->v[i];
+        const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, MACROS_SECTION) != 0)
             continue;
-        s_line = e->line;
+        ini_line = e->line;
 
         char path[160];
         snprintf(path, sizeof(path), "macros.%s", e->key);
         if (strlen(e->key) >= CFG_NAME_STR) {
-            cfg_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
             continue;
         }
         if (cfg->nmacros == CFG_MAX_MACROS) {
-            cfg_err("%s: too many macros (max %d)\n", path, CFG_MAX_MACROS);
+            ini_err("%s: too many macros (max %d)\n", path, CFG_MAX_MACROS);
             continue;
         }
 
@@ -1847,7 +1634,7 @@ static void read_macros(const entries_t *es, config_t *cfg)
         out->link = -1;
         out->id = -1;
 
-        int before = s_errors;
+        int before = ini_errors;
         char *copy = strdup(e->value);
         char *save = NULL;
         for (char *tok = strtok_r(copy, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
@@ -1856,12 +1643,12 @@ static void read_macros(const entries_t *es, config_t *cfg)
             } else if (strncmp(tok, "id=", 3) == 0) {
                 const char *v = tok + 3;
                 if (strlen(v) != 2 || !isdigit((unsigned char)v[0]) || !isdigit((unsigned char)v[1])) {
-                    cfg_err("%s: id= needs two digits, 00 to 99\n", path);
+                    ini_err("%s: id= needs two digits, 00 to 99\n", path);
                     continue;
                 }
                 const config_macro_t *used = config_find_macro(cfg, atoi(v));
                 if (used)
-                    cfg_err("%s: id=%s is already used by macros.%s\n", path, v, used->name);
+                    ini_err("%s: id=%s is already used by macros.%s\n", path, v, used->name);
                 out->id = atoi(v);
             } else if (strncmp(tok, "link=", 5) == 0) {
                 const char *v = tok + 5;
@@ -1872,24 +1659,24 @@ static void read_macros(const entries_t *es, config_t *cfg)
                 else if (strcmp(v, "tx") == 0 || strcmp(v, "on") == 0)
                     out->link = LINK_MODE_TX;
                 else
-                    cfg_err("%s: link= needs off, rx or tx (on is tx)\n", path);
+                    ini_err("%s: link= needs off, rx or tx (on is tx)\n", path);
                 if (!cfg->link.enabled)
                     LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
             } else if (strncmp(tok, "stats=", 6) == 0) {
                 out->stats_reset = true;
                 if (strcmp(tok + 6, "reset") != 0)
-                    cfg_err("%s: stats= can only be reset\n", path);
+                    ini_err("%s: stats= can only be reset\n", path);
             } else {
                 read_override(tok, path, scratch, out);
             }
         }
-        if (s_errors == before && !config_macro_reverts(out) && !out->announce[0] && !out->stats_reset)
-            cfg_err("%s: changes nothing (add at least one setting=value, link=, stats=reset or announce=)\n", path);
+        if (ini_errors == before && !config_macro_reverts(out) && !out->announce[0] && !out->stats_reset)
+            ini_err("%s: changes nothing (add at least one setting=value, link=, stats=reset or announce=)\n", path);
         cfg->nmacros++;
         free(copy);
     }
     free(scratch);
-    s_line = 0;
+    ini_line = 0;
 }
 
 static int find_macro_name(const config_t *cfg, const char *name)
@@ -1903,22 +1690,22 @@ static int find_macro_name(const config_t *cfg, const char *name)
 /* name = DAYS HH:MM-HH:MM [{producer.field}] [macro] [announce=message]
  * name = {producer.field} [macro] [announce=message]
  * name = once DAYS HH:MM [macro] [announce=message] */
-static void read_schedule(const entries_t *es, config_t *cfg)
+static void read_schedule(const ini_t *es, config_t *cfg)
 {
     for (int i = 0; i < es->n; i++) {
-        const entry_t *e = &es->v[i];
+        const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, SCHEDULE_SECTION) != 0)
             continue;
-        s_line = e->line;
+        ini_line = e->line;
 
         char path[160];
         snprintf(path, sizeof(path), "schedule.%s", e->key);
         if (strlen(e->key) >= CFG_NAME_STR) {
-            cfg_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
             continue;
         }
         if (cfg->nschedule == CFG_MAX_SCHEDULE) {
-            cfg_err("%s: too many schedule entries (max %d)\n", path, CFG_MAX_SCHEDULE);
+            ini_err("%s: too many schedule entries (max %d)\n", path, CFG_MAX_SCHEDULE);
             continue;
         }
 
@@ -1927,7 +1714,7 @@ static void read_schedule(const entries_t *es, config_t *cfg)
         strcpy(out->name, e->key);
         out->macro = -1;
 
-        int before = s_errors;
+        int before = ini_errors;
         char *copy = strdup(e->value);
         char *save = NULL;
         char *tok = strtok_r(copy, " \t", &save);
@@ -1940,28 +1727,28 @@ static void read_schedule(const entries_t *es, config_t *cfg)
             int min;
             out->timed = true;
             if (!parse_days(days, out))
-                cfg_err("%s: '%s' is not valid days (use sun..sat, daily, weekdays, weekends, 2nd-tue, 15th, last-day or dec-8, comma-separated; at most %d of the last four kinds)\n",
+                ini_err("%s: '%s' is not valid days (use sun..sat, daily, weekdays, weekends, 2nd-tue, 15th, last-day or dec-8, comma-separated; at most %d of the last four kinds)\n",
                         path, days, CFG_MAX_DAY_RULES);
             if (!when)
-                cfg_err("%s: expected %s after '%s'\n", path,
+                ini_err("%s: expected %s after '%s'\n", path,
                         out->once ? "HH:MM" : "DAYS HH:MM-HH:MM", days);
             else if (out->once && parse_window(when, &out->start_min, &out->end_min))
-                cfg_err("%s: a one-shot has one time, HH:MM; remove 'once' for a window\n", path);
+                ini_err("%s: a one-shot has one time, HH:MM; remove 'once' for a window\n", path);
             else if (out->once && !parse_time(when, &out->start_min))
-                cfg_err("%s: '%s' is not a valid time (expected HH:MM, 24-hour)\n", path, when);
+                ini_err("%s: '%s' is not a valid time (expected HH:MM, 24-hour)\n", path, when);
             else if (!out->once && parse_time(when, &min))
-                cfg_err("%s: one time needs 'once' before the days, or give an end time for a window\n", path);
+                ini_err("%s: one time needs 'once' before the days, or give an end time for a window\n", path);
             else if (!out->once && !parse_window(when, &out->start_min, &out->end_min))
-                cfg_err("%s: '%s' is not a valid time window (expected HH:MM-HH:MM, 24-hour)\n", path, when);
+                ini_err("%s: '%s' is not a valid time window (expected HH:MM-HH:MM, 24-hour)\n", path, when);
             else if (!out->once && out->start_min == out->end_min)
-                cfg_err("%s: window '%s' starts and ends at the same time\n", path, when);
+                ini_err("%s: window '%s' starts and ends at the same time\n", path, when);
             tok = when ? strtok_r(NULL, " \t", &save) : NULL;
         } else if (out->once) {
-            cfg_err("%s: 'once' needs DAYS HH:MM\n", path);
+            ini_err("%s: 'once' needs DAYS HH:MM\n", path);
         }
         if (tok && tok[0] == '{') {
             if (out->once)
-                cfg_err("%s: a one-shot can't have a producer field\n", path);
+                ini_err("%s: a one-shot can't have a producer field\n", path);
             parse_producer_var(tok, path, cfg, out->field);
             tok = strtok_r(NULL, " \t", &save);
         }
@@ -1971,30 +1758,30 @@ static void read_schedule(const entries_t *es, config_t *cfg)
                 read_announce(tok + 9, path, out->announce);
             } else if (strchr(tok, '=')) {
                 /* The whole line is out of date: one error is enough. */
-                cfg_err("%s: '%s' goes in [macros]; name the macro here (see UPGRADE.md)\n", path, tok);
+                ini_err("%s: '%s' goes in [macros]; name the macro here (see UPGRADE.md)\n", path, tok);
                 break;
             } else if (out->macro >= 0) {
-                cfg_err("%s: '%s': only one macro to a line\n", path, tok);
+                ini_err("%s: '%s': only one macro to a line\n", path, tok);
             } else if ((out->macro = find_macro_name(cfg, tok)) < 0) {
                 const char *hint = NULL;
                 for (int m = 0; m < cfg->nmacros; m++)
-                    if (closer(tok, cfg->macros[m].name, hint))
+                    if (ini_closer(tok, cfg->macros[m].name, hint))
                         hint = cfg->macros[m].name;
                 if (hint)
-                    cfg_err("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
+                    ini_err("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
                 else
-                    cfg_err("%s: no macro named '%s'\n", path, tok);
+                    ini_err("%s: no macro named '%s'\n", path, tok);
             }
         }
-        if (s_errors == before && out->macro < 0 && !out->announce[0])
-            cfg_err("%s: does nothing (add a macro or announce=)\n", path);
-        else if (s_errors == before && !out->timed && !out->field[0])
-            cfg_err("%s: expected DAYS HH:MM-HH:MM, {producer.field} or once DAYS HH:MM\n", path);
+        if (ini_errors == before && out->macro < 0 && !out->announce[0])
+            ini_err("%s: does nothing (add a macro or announce=)\n", path);
+        else if (ini_errors == before && !out->timed && !out->field[0])
+            ini_err("%s: expected DAYS HH:MM-HH:MM, {producer.field} or once DAYS HH:MM\n", path);
 
         cfg->nschedule++;
         free(copy);
     }
-    s_line = 0;
+    ini_line = 0;
 }
 
 /* ── validation ─────────────────────────────────────────────────────────── */
@@ -2020,12 +1807,12 @@ static void check_message_ref(const config_t *cfg, const char *path, const char 
 
     const char *hint = NULL;
     for (int i = 0; i < cfg->nmessages; i++)
-        if (closer(name, cfg->messages[i].name, hint))
+        if (ini_closer(name, cfg->messages[i].name, hint))
             hint = cfg->messages[i].name;
     if (hint)
-        cfg_err("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
+        ini_err("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
     else
-        cfg_err("%s: no message named '%s'\n", path, name);
+        ini_err("%s: no message named '%s'\n", path, name);
 }
 
 /* The names an [events] setting holds. Every [events] setting is a message name, so
@@ -2226,18 +2013,18 @@ static void check_consistency(const config_t *cfg)
         const char *code = CODE(i);
         /* # and D are the cancel and enter keys, so a code could never be typed. */
         if (code[strspn(code, "0123456789*ABC")])
-            cfg_err(WHERE_FMT "dtmf.%s: '%s' can only use 0-9, *, A, B and C\n", WHERE_ARGS, CODES[i].key, code);
+            ini_err(WHERE_FMT "dtmf.%s: '%s' can only use 0-9, *, A, B and C\n", WHERE_ARGS, CODES[i].key, code);
         /* Only the pad test and the read prefix may be one key: a one-key code takes
          * that key away from every other code. */
         if (CODES[i].type != COMMAND_PAD_TEST && CODES[i].type != COMMAND_READ && strlen(code) == 1)
-            cfg_err(WHERE_FMT "dtmf.%s: '%s' must be at least 2 keys\n", WHERE_ARGS, CODES[i].key, code);
+            ini_err(WHERE_FMT "dtmf.%s: '%s' must be at least 2 keys\n", WHERE_ARGS, CODES[i].key, code);
         /* A leading * is the unmute key, so no code may start with it. */
         if (code[0] == '*' && !CODES[i].op_code)
-            cfg_err(WHERE_FMT "dtmf.%s: '%s' cannot start with *, which is the unmute key\n", WHERE_ARGS,
+            ini_err(WHERE_FMT "dtmf.%s: '%s' cannot start with *, which is the unmute key\n", WHERE_ARGS,
                     CODES[i].key, code);
         for (size_t j = 0; j < i; j++)
             if (code[0] && strcmp(code, CODE(j)) == 0)
-                cfg_err(WHERE_FMT "dtmf.%s: '%s' is already used by dtmf.%s\n", WHERE_ARGS,
+                ini_err(WHERE_FMT "dtmf.%s: '%s' is already used by dtmf.%s\n", WHERE_ARGS,
                         CODES[i].key, code, CODES[j].key);
     }
     for (size_t i = 0; i < NCODES; i++) {
@@ -2249,7 +2036,7 @@ static void check_consistency(const config_t *cfg)
         if (CODES[i].kind != CODE_WHOLE) {
             for (size_t j = 0; j < NCODES; j++)
                 if (j != i && strcmp(CODE(j), own) != 0 && strncmp(CODE(j), own, strlen(own)) == 0)
-                    cfg_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.%s '%s', which takes %s after it\n",
+                    ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.%s '%s', which takes %s after it\n",
                             WHERE_ARGS, CODES[j].key, CODE(j), CODES[i].key, own,
                             CODES[i].kind == CODE_CAPTURE ? "every key"
                             : CODES[i].nkeys == 1 ? "the key" : "the two keys");
@@ -2259,19 +2046,19 @@ static void check_consistency(const config_t *cfg)
      * those to come, so no user code may start with it. */
     const char *prefix = cfg->dtmf.control_op_prefix;
     if (prefix[0] == '*')
-        cfg_err(WHERE_FMT "dtmf.control_op_prefix: '%s' cannot start with *, which is the unmute key\n",
+        ini_err(WHERE_FMT "dtmf.control_op_prefix: '%s' cannot start with *, which is the unmute key\n",
                 WHERE_ARGS, prefix);
     for (size_t i = 0; prefix[0] && i < NCODES; i++)
         if (!CODES[i].op_code && strncmp(CODE(i), prefix, strlen(prefix)) == 0)
-            cfg_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.control_op_prefix '%s'\n",
+            ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.control_op_prefix '%s'\n",
                     WHERE_ARGS, CODES[i].key, CODE(i), prefix);
 #undef CODE
     if (cfg->dtmf.mute_hang_ms >= cfg->dtmf.interdigit_ms)
-        cfg_err(WHERE_FMT "dtmf.mute_hang_ms (%d) must be less than dtmf.interdigit_ms (%d)\n", WHERE_ARGS,
+        ini_err(WHERE_FMT "dtmf.mute_hang_ms (%d) must be less than dtmf.interdigit_ms (%d)\n", WHERE_ARGS,
                 cfg->dtmf.mute_hang_ms, cfg->dtmf.interdigit_ms);
 
     if (ev->n_anxious_ids && cfg->timers.id_anxious >= cfg->timers.id_interval)
-        cfg_err(WHERE_FMT "timers.id_anxious (%g) must be less than timers.id_interval (%g)\n", WHERE_ARGS,
+        ini_err(WHERE_FMT "timers.id_anxious (%g) must be less than timers.id_interval (%g)\n", WHERE_ARGS,
                 cfg->timers.id_anxious, cfg->timers.id_interval);
 }
 
@@ -2367,19 +2154,19 @@ static void check_address(const char *path, const char *value)
 {
     struct in_addr a;
     if (value[0] && inet_pton(AF_INET, value, &a) != 1)
-        cfg_err("%s: '%s' must be an IPv4 address, such as 127.0.0.1\n", path, value);
+        ini_err("%s: '%s' must be an IPv4 address, such as 127.0.0.1\n", path, value);
 }
 
 typedef struct {
-    const entries_t *es;
+    const ini_t *es;
     const config_t  *cfg;
 } ref_check_t;
 
 static bool check_ref(void *arg, const char *section, const char *key, const char *name)
 {
     const ref_check_t *r = arg;
-    const entry_t *e = entry_find(r->es, section, key);
-    s_line = e ? e->line : 0;
+    const ini_entry_t *e = ini_find(r->es, section, key);
+    ini_line = e ? e->line : 0;
     char path[96];
     make_path(path, sizeof(path), section, key);
     check_message_ref(r->cfg, path, name);
@@ -2399,44 +2186,44 @@ static void validate_rbnano(config_rbnano_t *c)
     bool use_cos = c->rx_access != RX_ACCESS_CTCSS, use_tone = c->rx_access != RX_ACCESS_COS;
 
     if (c->rx_audio < 0)
-        cfg_err("rb-nano.rx_audio is required: flat or processed\n");
+        ini_err("rb-nano.rx_audio is required: flat or processed\n");
     if (!use_cos && c->rx_carrier >= 0)
         LOGW("config: rb-nano.rx_carrier is set, but rx_access = ctcss does not use it\n");
     if (!use_tone && c->rx_tone >= 0)
         LOGW("config: rb-nano.rx_tone is set, but rx_access = cos does not use it\n");
     if (use_tone && c->rx_tone < 0)
-        cfg_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
+        ini_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
                 ACCESS[c->rx_access]);
     c->rx_carrier = !use_cos ? -1 : c->rx_carrier < 0 ? RX_CARRIER_COS : c->rx_carrier;
     if (!use_tone)
         c->rx_tone = -1;
 
     if (c->rx_audio == AUDIO_PROCESSED && c->rx_carrier == RX_CARRIER_NOISE)
-        cfg_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
+        ini_err("rb-nano.rx_carrier = noise needs rx_audio = flat: processed audio has no noise\n");
     if (c->rx_carrier == RX_CARRIER_NOISE && c->rx_noise_ref == 0)
-        cfg_err("rb-nano.rx_noise_ref is required with rx_carrier = noise: measure it with usrp-rc --rx-level\n");
+        ini_err("rb-nano.rx_noise_ref is required with rx_carrier = noise: measure it with usrp-rc --rx-level\n");
     if (c->rx_audio == AUDIO_PROCESSED && c->rx_tone == RX_TONE_DECODE)
-        cfg_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
+        ini_err("rb-nano.rx_tone = decode needs rx_audio = flat: processed audio has no tone\n");
     if (c->rx_tone == RX_TONE_DECODE && !ctcss_tone(c->rx_tone_hz))
-        cfg_err("rb-nano.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
+        ini_err("rb-nano.rx_tone_hz: %.1f is not a CTCSS tone\n", c->rx_tone_hz);
 
     if (c->tx_tone != TX_TONE_NONE && !ctcss_tone(c->tx_tone_hz))
-        cfg_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
+        ini_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
     if (c->tx_audio < 0)
-        cfg_err("rb-nano.tx_audio is required: flat or processed\n");
+        ini_err("rb-nano.tx_audio is required: flat or processed\n");
     if (c->tx_tone == TX_TONE_MAIN && c->tx_audio == AUDIO_PROCESSED)
-        cfg_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
+        ini_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
-        cfg_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
+        ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
     if (c->tx_chicken_ms % 20 != 0)
-        cfg_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
+        ini_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
     double max_db = config_tx_limit_max_db(c);
     c->tx_limit_off = c->tx_limit == 0.0;
     c->tx_limit_db = isnan(c->tx_limit) || c->tx_limit_off ? max_db : c->tx_limit;
     if (!c->tx_limit_off && c->tx_limit_db > max_db + 0.005)
-        cfg_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
+        ini_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
                 "clipper its 2 dB%s; 0 = off\n", c->tx_limit_db, max_db,
                 c->tx_tone == TX_TONE_MAIN ? " and the CTCSS tone its share" : "");
     if (c->tx_limit_off)
@@ -2450,44 +2237,52 @@ double config_tx_limit_max_db(const config_rbnano_t *c)
     return -2.0 + 20.0 * log10(1.0 - share);
 }
 
-static void validate(const entries_t *es, const config_t *cfg)
+static void validate(const ini_t *es, const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
     if (cfg->link.jitter_prefill_ms % 20 != 0)
-        cfg_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
+        ini_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
     if (cfg->link.enabled) {
         if (cfg->link.remote_host[0] == '\0')
-            cfg_err("link.remote_host is required (or set link.enabled = false)\n");
+            ini_err("link.remote_host is required (or set link.enabled = false)\n");
         check_address("link.remote_host", cfg->link.remote_host);
         check_address("link.bind_address", cfg->link.bind_address);
         if (cfg->link.codec == LINK_CODEC_OPUS && cfg->link.opus_frame_ms != 20
             && cfg->link.opus_frame_ms != 40 && cfg->link.opus_frame_ms != 60)
-            cfg_err("link.opus_frame_ms must be 20, 40, or 60\n");
+            ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
         /* A USRP Opus packet carries at most USRP_OPUS_MAX_BYTES of audio. */
         long frame_bytes = (long)cfg->link.opus_bitrate * cfg->link.opus_frame_ms / 8000;
         if (cfg->link.codec == LINK_CODEC_OPUS && frame_bytes > (long)USRP_OPUS_MAX_BYTES)
-            cfg_err("link.opus_bitrate %d at %d ms frames is %ld bytes a frame, over the %u-byte "
+            ini_err("link.opus_bitrate %d at %d ms frames is %ld bytes a frame, over the %u-byte "
                     "limit; lower one of them\n", cfg->link.opus_bitrate, cfg->link.opus_frame_ms,
                     frame_bytes, USRP_OPUS_MAX_BYTES);
+        if (cfg->link.name[0] && !usrp_valid_name(cfg->link.name))
+            ini_err("link.name: '%s' must be letters, digits, '-', '_' or '/'\n", cfg->link.name);
+        if (cfg->link.name[0] && !cfg->link.passphrase[0])
+            ini_err("link.passphrase is required with link.name\n");
+        if (cfg->link.passphrase[0] && !cfg->link.name[0])
+            ini_err("link.passphrase needs link.name\n");
+        if (strpbrk(cfg->link.passphrase, " \t"))
+            ini_err("link.passphrase: can't contain spaces\n");
     }
 
     message_refs(cfg, check_ref, &(ref_check_t){es, cfg});
     if (!ev->impolite_id[0])
-        cfg_err("events.impolite_id is required: it's the ID of last resort if mandatory_ids is empty\n");
+        ini_err("events.impolite_id is required: it's the ID of last resort if mandatory_ids is empty\n");
 
     /* One level only: a referenced message refers to nothing, so nothing can loop. */
     for (int i = 0; i < cfg->nmessages; i++) {
         const config_message_t *m = &cfg->messages[i];
-        s_line = m->line;
+        ini_line = m->line;
         for (int j = 0; j < m->nelements; j++) {
             const config_elem_t *el = &m->elements[j];
             for (int w = 0; el->type == ELEM_VOICE && w < el->n_voice_words; w++) {
                 const config_message_t *t = config_find_message(cfg, el->voice_words[w].clip);
                 if (el->voice_words[w].var == VOICE_VAR_MESSAGE && t && message_refers(t, false))
-                    cfg_err("messages.%s: {msg:%s} refers to a message that refers to another; only one level\n",
+                    ini_err("messages.%s: {msg:%s} refers to a message that refers to another; only one level\n",
                             m->name, t->name);
             }
         }
@@ -2496,22 +2291,22 @@ static void validate(const entries_t *es, const config_t *cfg)
     for (int i = 0; i < cfg->external.nproducers; i++) {
         const config_producer_t *p = &cfg->external.producers[i];
         const config_message_t *fm = p->fallback[0] ? config_find_message(cfg, p->fallback) : NULL;
-        const entry_t *e = entry_find(es, EXTERNAL_SECTION, p->name);
-        s_line = e ? e->line : 0;
+        const ini_entry_t *e = ini_find(es, EXTERNAL_SECTION, p->name);
+        ini_line = e ? e->line : 0;
         if (fm && message_refers(fm, true))
-            cfg_err("external.%s: the fallback '%s' can't contain {msg:} or {producer.field}\n",
+            ini_err("external.%s: the fallback '%s' can't contain {msg:} or {producer.field}\n",
                     p->name, p->fallback);
     }
-    s_line = 0;
+    ini_line = 0;
 
-    int before = s_errors;
+    int before = ini_errors;
     check_consistency(cfg);
     warn_settings(cfg, NULL);
 
     /* Each macro on its own, over the file's settings. One that clashes only with
      * another isn't caught, but each on its own must work. Skipped if the file itself
      * is inconsistent, or every macro repeats it. */
-    if (s_errors == before && cfg->nmacros > 0) {
+    if (ini_errors == before && cfg->nmacros > 0) {
         config_t *open = malloc(sizeof(*open));
         if (open) {
             char where[64];
@@ -2564,12 +2359,12 @@ static void validate(const entries_t *es, const config_t *cfg)
 int config_load(config_t *cfg, const char *path)
 {
     config_defaults(cfg);
-    s_errors = 0;
-    s_line = 0;
-    s_file = NULL;
+    ini_errors = 0;
+    ini_line = 0;
+    ini_file = NULL;
 
-    entries_t es = {0};
-    if (read_entries(path, &es) != 0) {
+    ini_t es = {0};
+    if (ini_read(path, SECTIONS, &es) != 0) {
         LOGE("config: cannot open %s: %s\n", path, strerror(errno));
         return -1;
     }
@@ -2588,8 +2383,8 @@ int config_load(config_t *cfg, const char *path)
     if (cfg->radio.interface == RADIO_RBNANO)
         validate_rbnano(&cfg->rbnano);
     validate(&es, cfg);
-    entries_free(&es);
-    return s_errors ? -1 : 0;
+    ini_free(&es);
+    return ini_errors ? -1 : 0;
 }
 
 static bool names_message(void *arg, const char *section, const char *key, const char *name)

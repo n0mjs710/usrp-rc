@@ -45,6 +45,12 @@
  * loses at most this much of it. */
 #define STATS_SAVE_INTERVAL_MS (15u * 60u * 1000u)
 
+/* With link.name set: a registration PING this often, well inside the shortest common
+ * UDP NAT timeout of about 30 s, and the reflector counts as not responding after
+ * this long with no reply. */
+#define REGISTER_MS        15000
+#define REGISTER_SILENT_MS 45000
+
 static volatile sig_atomic_t g_stop = 0;
 
 static void sig_handler(int sig)
@@ -90,6 +96,9 @@ typedef struct {
     bool     link_keyed;      /* we have the link keyed: see update_link_tx() */
     int      link_mode;       /* link_mode_t: off, rx (link audio repeated only) or tx */
     uint64_t link_off_deadline;   /* link.auto_off_min; 0 = not running */
+    uint64_t register_deadline;   /* the next registration PING; 0 = no link.name */
+    uint64_t register_reply_ms;   /* the reflector's last reply, or the start */
+    enum { REG_WAITING, REG_REGISTERED, REG_REJECTED, REG_SILENT } reg;
 
     int16_t *regen;           /* DTMF regen on its way to the link; NULL = none */
     size_t   regen_len;
@@ -747,6 +756,42 @@ static void radio_rx_key(void *arg, bool keyed, uint64_t now)
         local_unkey_edge(a, now);
 }
 
+/* ── reflector registration ─────────────────────────────────────────────── */
+
+/* Registers with the reflector and keeps the NAT mapping open. Link audio holds the
+ * mapping open by itself, and an older reflector takes a PING from the talker for an
+ * unkey, so none is sent while the link is keyed. */
+static void link_register(app_t *a, uint64_t now)
+{
+    a->register_deadline = now + REGISTER_MS;
+    if (!a->link_keyed) {
+        uint8_t buf[USRP_PING_MAX];
+        size_t n = usrp_build_ping(buf, a->cfg.link.name, a->cfg.link.passphrase);
+        send(a->link_sock, buf, n, 0);
+    }
+    if (a->reg != REG_SILENT && now - a->register_reply_ms >= REGISTER_SILENT_MS) {
+        a->reg = REG_SILENT;
+        LOGW("link: reflector NOT RESPONDING to registration as %s\n", a->cfg.link.name);
+    }
+}
+
+/* The reflector's reply: one log line for each change. */
+static void link_register_reply(app_t *a, const char *word, uint64_t now)
+{
+    int reg = strcmp(word, "REGISTERED") == 0 ? REG_REGISTERED
+            : strcmp(word, "REJECTED") == 0   ? REG_REJECTED : -1;
+    if (!a->register_deadline || reg < 0)
+        return;
+    a->register_reply_ms = now;
+    if (reg == (int)a->reg)
+        return;
+    a->reg = reg;
+    if (reg == REG_REGISTERED)
+        LOGI("link: REGISTERED as %s\n", a->cfg.link.name);
+    else
+        LOGE("link: REJECTED as %s: check link.name and link.passphrase\n", a->cfg.link.name);
+}
+
 /* ── link RX handling ──────────────────────────────────────────────────── */
 
 static void handle_link(app_t *a)
@@ -760,6 +805,11 @@ static void handle_link(app_t *a)
             if (errno != EAGAIN && errno != EWOULDBLOCK)
                 log_recv_error("link", &a->link_recv_err_logged_ms, monotonic_ms());
             return;
+        }
+        const char *word;
+        if (usrp_ping_strings(buf, (size_t)n, &word, 1) == 1) {
+            link_register_reply(a, word, monotonic_ms());
+            continue;
         }
         if (usrp_parse(buf, (size_t)n, &pkt) != 0)
             continue;
@@ -928,6 +978,7 @@ static const struct {
     {offsetof(app_t, regen_deadline),          regen_tick},
     {offsetof(app_t, link_watchdog_deadline),  link_watchdog},
     {offsetof(app_t, link_off_deadline),       link_auto_off},
+    {offsetof(app_t, register_deadline),       link_register},
 };
 #define NTIMERS (sizeof(TIMERS) / sizeof(TIMERS[0]))
 
@@ -1125,15 +1176,18 @@ int main(int argc, char *argv[])
             return 1;
         struct epoll_event ev = {.events = EPOLLIN, .data.fd = a->link_sock};
         epoll_ctl(a->epfd, EPOLL_CTL_ADD, a->link_sock, &ev);
+        if (a->cfg.link.name[0])
+            a->register_deadline = a->register_reply_ms = monotonic_ms();
     }
 
     char radio_desc[160];
     a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
     if (a->cfg.link.enabled)
-        printf("usrp-rc: %s   link %s:%u <-> %s:%u (%s)\n", radio_desc,
+        printf("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
                a->cfg.link.bind_address,   a->cfg.link.local_port,
                a->cfg.link.remote_host,    a->cfg.link.remote_port,
-               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm");
+               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm",
+               a->cfg.link.name[0] ? ", registers as " : "", a->cfg.link.name);
     else
         printf("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
 

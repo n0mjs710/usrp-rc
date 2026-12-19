@@ -89,3 +89,41 @@ size_t usrp_build_opus_voice(uint8_t *buf, uint32_t seq, uint32_t keyup,
     return pkt_len;
 }
 
+size_t usrp_build_ping(uint8_t *buf, const char *a, const char *b)
+{
+    memset(buf, 0, USRP_HEADER_LEN);
+    memcpy(buf, USRP_MAGIC, 4);
+    wr32(buf + 20, (uint32_t)USRP_TYPE_PING);
+    size_t n = USRP_HEADER_LEN;
+    const char *s[2] = { a, b };
+    for (int i = 0; i < 2 && s[i]; i++) {
+        size_t len = strnlen(s[i], USRP_PASS_MAX);
+        memcpy(buf + n, s[i], len);
+        buf[n + len] = '\0';
+        n += len + 1;
+    }
+    return n;
+}
+
+int usrp_ping_strings(const uint8_t *buf, size_t len, const char **out, int max)
+{
+    if (len < USRP_HEADER_LEN || memcmp(buf, USRP_MAGIC, 4) != 0
+        || rd32(buf + 20) != (uint32_t)USRP_TYPE_PING)
+        return -1;
+    int n = 0;
+    for (size_t p = USRP_HEADER_LEN; p < len && n < max; ) {
+        const uint8_t *end = memchr(buf + p, '\0', len - p);
+        if (!end)
+            break;
+        out[n++] = (const char *)buf + p;
+        p = (size_t)(end - buf) + 1;
+    }
+    return n;
+}
+
+bool usrp_valid_name(const char *s)
+{
+    size_t n = strlen(s);
+    return n > 0 && n <= USRP_NAME_MAX
+        && strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_/") == n;
+}

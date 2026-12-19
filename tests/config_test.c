@@ -163,6 +163,12 @@ static const test_case_t CASES[] = {
     {"anxious not before deadline", BASE "[messages]\nm = cw: ID\n[events]\nanxious_ids = m\n[timers]\nid_interval = 60\nid_anxious = 60\n",
                                     "timers.id_anxious (60) must be less than"},
     {"missing remote_host", "[link]\nenabled = true\n", "link.remote_host is required"},
+    {"registration",        "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence\npassphrase = sunflower\n", NULL},
+    {"name, no passphrase", "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence\n", "link.passphrase is required with link.name"},
+    {"passphrase, no name", "[link]\nremote_host = 127.0.0.1\npassphrase = sunflower\n", "link.passphrase needs link.name"},
+    {"name with a space",   "[link]\nremote_host = 127.0.0.1\nname = k0usy lawrence\npassphrase = x\n", "link.name: 'k0usy lawrence' must be"},
+    {"name too long",       "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence-kansas\npassphrase = x\n", "link.name: is too long (max 16"},
+    {"passphrase spaces",   "[link]\nremote_host = 127.0.0.1\nname = a\npassphrase = sun flower\n", "link.passphrase: can't contain spaces"},
     {"bad opus frame",      "[link]\nremote_host = x\ncodec = opus\nopus_frame_ms = 30\n", "link.opus_frame_ms must be"},
 
     {"dtmf settings",       BASE "[dtmf]\nenabled = true\nmin_tone_ms = 50\npad_test_prefix = 85\n", NULL},

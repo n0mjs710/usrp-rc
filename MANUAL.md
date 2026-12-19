@@ -1672,6 +1672,35 @@ repeated again.
   when both stop, and the courtesy tone is for the source that was active last.
 - Each source has its own time-out timer ([8.3](#83-time-out)).
 
+### 10.3 Reflector registration
+
+With `name` set, the link registers with `usrp-reflector` (`reflector/README.md`). The
+reflector then does not need the address or port of the repeater, and the repeater can
+be behind NAT with no port forwarding.
+
+```ini
+[link]
+remote_host = 203.0.113.10     # the reflector
+remote_port = 34001
+name        = k0usy-lawrence
+passphrase  = sunflower        # the passphrase of a group on the reflector
+```
+
+- Each repeater on the reflector has its own `name`: 1 to 16 letters, digits, `-`, `_`
+  or `/`. Repeaters with the same call sign need different names.
+- The link sends a registration every 15 s, but not while it sends audio. Audio and
+  registrations keep the NAT mapping open.
+- The log shows each change:
+
+  | Log | Meaning |
+  | --- | --- |
+  | `link: REGISTERED as name` | The reflector accepted the registration |
+  | `link: REJECTED as name` | Wrong passphrase, or the name is not available. The link continues to try. |
+  | `link: reflector NOT RESPONDING` | No reply for 45 s |
+
+- With `name` empty, the link sends no registration. Use this for ASL and all other USRP
+  peers.
+
 ---
 
 ## 11. DTMF control
@@ -2113,6 +2142,8 @@ default gives audio that operates but is incorrect.
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
 | `remote_port` | `34001` | | Port of the peer |
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
+| `name` | Empty | 1-16 characters | Registers with `usrp-reflector` under this name. Empty is no registration. See [10.3](#103-reflector-registration). |
+| `passphrase` | Empty | 1-32 characters, no spaces | The passphrase of the reflector group. Necessary with `name`. |
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |

@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "usrp_protocol.h"
+
 #define CFG_MAX_ELEMENTS     32
 #define CFG_MAX_ID_ROTATION  8
 #define CFG_MAX_VOICE_WORDS  32
@@ -166,6 +168,8 @@ typedef struct {
     int          jitter_prefill_ms;   /* link audio held at each link key-up before it plays */
     double       send_gain;      /* local audio to the link; 1.0 = untouched */
     double       receive_gain;   /* audio from the link; 1.0 = untouched */
+    char         name[USRP_NAME_MAX + 1];        /* registers with a reflector; empty = static */
+    char         passphrase[USRP_PASS_MAX + 1];  /* the reflector group's passphrase */
 } config_link_t;
 
 typedef struct {

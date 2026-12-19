@@ -47,6 +47,8 @@ callsign = W1XYZ                     # required
 remote_host        = 127.0.0.1       # required when enabled
 #remote_port       = 34001
 #local_port        = 34002
+#name              =                 # registers with usrp-reflector; empty = static
+#passphrase        =                 # the reflector group's passphrase
 #bind_address      = 0.0.0.0
 #codec             = pcm             # pcm or opus: what is sent; both are received
 #opus_bitrate      = 8000            # 4000 to 64000

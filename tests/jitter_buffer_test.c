@@ -195,6 +195,31 @@ static void test_usrp_parse(void)
     CHECK(usrp_parse(buf, USRP_PKT_LEN, &pkt) != 0, "a TEXT packet is ignored: it can't key or unkey the link");
 }
 
+static void test_usrp_ping(void)
+{
+    printf("\nregistration PING\n");
+    uint8_t buf[USRP_PING_MAX];
+    usrp_packet_t pkt;
+    const char *s[3];
+
+    size_t n = usrp_build_ping(buf, "k0usy-lawrence", "sunflower");
+    CHECK(n == USRP_HEADER_LEN + 15 + 10, "name and passphrase follow the header, each with its NUL");
+    CHECK(usrp_ping_strings(buf, n, s, 3) == 2 && strcmp(s[0], "k0usy-lawrence") == 0
+          && strcmp(s[1], "sunflower") == 0, "both strings come back");
+    CHECK(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
+    n = usrp_build_ping(buf, "REGISTERED", NULL);
+    CHECK(usrp_ping_strings(buf, n, s, 3) == 1 && strcmp(s[0], "REGISTERED") == 0, "a one-word reply");
+    CHECK(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) == 0, "a bare PING has no strings");
+    CHECK(usrp_ping_strings(buf, n - 1, s, 3) == 0, "a string with no NUL in the packet is not read");
+    usrp_build_key(buf, 0, 1);
+    CHECK(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) < 0, "a voice packet is not a PING");
+
+    CHECK(usrp_valid_name("k0usy-lawrence") && usrp_valid_name("W1ABC/R") && usrp_valid_name("a_b"),
+          "names: letters, digits, '-', '_' and '/'");
+    CHECK(!usrp_valid_name("") && !usrp_valid_name("bad name") && !usrp_valid_name("seventeen-chars-x"),
+          "not empty, no spaces, at most 16 characters");
+}
+
 int main(void)
 {
     test_priming_then_flows();
@@ -204,6 +229,7 @@ int main(void)
     test_flush_rearms_priming();
     test_no_sequence_gating();
     test_usrp_parse();
+    test_usrp_ping();
 
     printf("\n==== %s ====\n", failures == 0 ? "all checks passed" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;

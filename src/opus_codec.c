@@ -87,3 +87,17 @@ int opus_codec_frame_samples(const opus_codec_t *c)
 {
     return c->frame_samples;
 }
+
+int opus_codec_conceal(opus_codec_t *c, int16_t *out_pcm, int samples)
+{
+    int n = opus_decode(c->dec, NULL, 0, out_pcm, samples, 0);
+    if (n < 0)
+        LOGE("opus: conceal: %s\n", opus_strerror(n));
+    return n;
+}
+
+void opus_codec_reset(opus_codec_t *c)
+{
+    opus_encoder_ctl(c->enc, OPUS_RESET_STATE);
+    opus_decoder_ctl(c->dec, OPUS_RESET_STATE);
+}

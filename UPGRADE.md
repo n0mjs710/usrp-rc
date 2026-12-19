@@ -13,6 +13,16 @@ These changes apply when you update from 2.0.
 1. In `[events]`, `anxious_id` is now `anxious_ids`, a list that rotates like
    `initial_ids`. `--check` shows each old name, also in `[macros]`. Change the name. One
    message is a list of one.
+2. If you use `usrp-reflector` from rusrp: it is now part of usrp-rc, in `reflector/`
+   (`reflector/README.md`). Its configuration is now `/etc/usrp-rc/usrp-reflector.conf`.
+   The reflector has one port, `[reflector] port`, and each `[repeaters]` line changes:
+
+   | Before | Now |
+   | --- | --- |
+   | `name = listen_port address:port [codec]` | `name = address:port [codec]` |
+
+   The reflector does not start with an old line, and shows how to write it. Stop and
+   disable the rusrp `usrp-reflector` service before you install the new one.
 
 ### New functions
 
@@ -21,6 +31,8 @@ These changes apply when you update from 2.0.
 | Kerchunk ID: an ID in place of the initial ID after a local kerchunk | `events.kerchunk_ids` | 6.2 |
 | Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
+| Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.3 |
+| `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
 
 ## 2.0 (December 2026)
 

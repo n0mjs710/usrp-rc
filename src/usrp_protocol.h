@@ -51,6 +51,24 @@ void usrp_build_voice(uint8_t *buf, uint32_t seq, uint32_t keyup,
 /* Build a 352-byte key/unkey frame with silence audio. */
 void usrp_build_key(uint8_t *buf, uint32_t seq, uint32_t keyup);
 
+/* The registration PING: a PING header, then NUL-terminated strings. A repeater
+ * sends its name and passphrase; the reflector replies with one word, REGISTERED or
+ * REJECTED. A PING with no strings is a plain keepalive. */
+#define USRP_NAME_MAX       16u   /* link.name, without its NUL */
+#define USRP_PASS_MAX       32u   /* link.passphrase, without its NUL */
+#define USRP_PING_MAX       (USRP_HEADER_LEN + 2u * (USRP_PASS_MAX + 1u))
+
+/* A name is 1 to USRP_NAME_MAX letters, digits, '-', '_' or '/'. */
+bool usrp_valid_name(const char *s);
+
+/* Builds a PING carrying a, then b if not NULL. Returns its length; buf must hold
+ * USRP_PING_MAX. */
+size_t usrp_build_ping(uint8_t *buf, const char *a, const char *b);
+
+/* The strings of a PING, as pointers into buf: up to max of them, each ending with a
+ * NUL inside the packet. Returns how many, or -1 if it isn't a PING. */
+int usrp_ping_strings(const uint8_t *buf, size_t len, const char **out, int max);
+
 /* Build an Opus voice packet.  Total length = USRP_HEADER_LEN + opus_len.
  * Returns the packet length written into buf; buf must be >= that size. */
 size_t usrp_build_opus_voice(uint8_t *buf, uint32_t seq, uint32_t keyup,
