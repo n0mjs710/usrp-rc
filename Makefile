@@ -169,6 +169,10 @@ install: $(TARGET) $(CRX)
 	@rm -f $(DESTDIR)$(DATADIR)/vocab_8k/*.wav
 	install -m644 vocab_8k/*.wav $(DESTDIR)$(DATADIR)/vocab_8k/
 	install -Dm644 user_8k/README.md          $(DESTDIR)$(DATADIR)/user_8k/README.md
+	@# The example site clips go in only if absent: a site clip of that name is the site's.
+	@for f in user_8k/chime_high.wav user_8k/chime_low.wav; do \
+		[ -e $(DESTDIR)$(DATADIR)/$$f ] || install -m644 $$f $(DESTDIR)$(DATADIR)/$$f; \
+	done
 	@# Members of this group may use the control terminal, usrp-crx. The MMDVM suite
 	@# runs as user mmdvm, the usual operator account on such a host, so it joins.
 	@if [ -z "$(DESTDIR)" ] && ! getent group usrp-rc >/dev/null; then \
