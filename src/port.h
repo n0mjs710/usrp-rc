@@ -66,6 +66,11 @@ bool port_take_echo(port_t *p);
  * With no link configured, it stays off. */
 void port_set_link_mode(port_t *p, int mode);   /* link_mode_t */
 
+/* The repeater the reflector names as the link talker. Kept until the next courtesy
+ * tone plays, which it picks through [link_ct]. Empty = none named. */
+void        port_set_link_source(port_t *p, const char *name);
+const char *port_link_source(const port_t *p);
+
 /* Timer aggregation for the epoll loop's timeout computation and firing. */
 uint64_t port_next_deadline_ms(const port_t *p);   /* absolute ms; 0 = none armed */
 void     port_check_timers(port_t *p, uint64_t now);

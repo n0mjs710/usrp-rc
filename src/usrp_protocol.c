@@ -121,6 +121,38 @@ int usrp_ping_strings(const uint8_t *buf, size_t len, const char **out, int max)
     return n;
 }
 
+#define SOURCE_TAG "SRC "
+
+size_t usrp_build_source(uint8_t *buf, const char *name)
+{
+    memset(buf, 0, USRP_HEADER_LEN);
+    memcpy(buf, USRP_MAGIC, 4);
+    wr32(buf + 20, (uint32_t)USRP_TYPE_TEXT);
+    size_t len = strnlen(name, USRP_NAME_MAX);
+    memcpy(buf + USRP_HEADER_LEN, SOURCE_TAG, 4);
+    memcpy(buf + USRP_HEADER_LEN + 4, name, len);
+    buf[USRP_HEADER_LEN + 4 + len] = '\0';
+    return USRP_HEADER_LEN + 4 + len + 1;
+}
+
+bool usrp_source(const uint8_t *buf, size_t len, char *name)
+{
+    if (len < USRP_HEADER_LEN + 4 || len > USRP_SOURCE_MAX || memcmp(buf, USRP_MAGIC, 4) != 0
+        || rd32(buf + 20) != (uint32_t)USRP_TYPE_TEXT
+        || memcmp(buf + USRP_HEADER_LEN, SOURCE_TAG, 4) != 0)
+        return false;
+    size_t n = len - USRP_HEADER_LEN - 4;
+    const uint8_t *s = buf + USRP_HEADER_LEN + 4;
+    const uint8_t *end = memchr(s, '\0', n);
+    if (end)
+        n = (size_t)(end - s);
+    if (n > USRP_NAME_MAX)
+        return false;
+    memcpy(name, s, n);
+    name[n] = '\0';
+    return usrp_valid_name(name);
+}
+
 bool usrp_valid_name(const char *s)
 {
     size_t n = strlen(s);

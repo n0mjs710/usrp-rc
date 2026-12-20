@@ -53,6 +53,9 @@ the operator-facing view.
 - **link side** — USRP (`src/usrp_protocol.{c,h}`), PCM or Opus. With
   `link.name` set, the link also sends a registration PING every 15 s (not
   while keyed) and logs the reflector's reply; see `reflector/README.md` §5.
+  The reflector names the talker in a TEXT packet (`SRC name`) with each key and
+  unkey. `usrp_source()` reads it; the port keeps the name until the next courtesy
+  tone, which `[link_ct]` picks by it.
 
 ## usrp-reflector
 

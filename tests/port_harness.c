@@ -1790,6 +1790,76 @@ static bool scenario_kerchunk_answered(config_t *base, vocab_cache_t *vocab)
     return ok;
 }
 
+/* One link transmission, then the controller audio after it, in ms. */
+static int link_over_tone(port_t *p, const char *source)
+{
+    if (source)
+        port_set_link_source(p, source);
+    port_on_link_keyup(p, true, g_now);
+    wait_ms(p, 1000);
+    port_on_link_keyup(p, false, g_now);
+    return audible_ms_until_idle(p);
+}
+
+static bool scenario_link_ct_by_name(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[29] [link_ct] picks the link courtesy tone by the name the reflector sends\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.timers.id_interval = 3600.0;
+    cfg.events.n_initial_ids = 0;
+    snprintf(cfg.events.ct_link_message, CFG_NAME_STR, "ct_tone");   /* short */
+    cfg.nlink_cts = 1;
+    snprintf(cfg.link_cts[0].name, sizeof(cfg.link_cts[0].name), "lawrence");
+    snprintf(cfg.link_cts[0].message, CFG_NAME_STR, "id_cw");        /* long */
+    cfg.link.ct_by_name = true;
+
+    port_t *p = fresh_port(&cfg, vocab);
+    int named = link_over_tone(p, "lawrence");
+    int after = link_over_tone(p, NULL);
+    int other = link_over_tone(p, "topeka");
+    int wrong_case = link_over_tone(p, "Lawrence");
+    port_destroy(p);
+    CHECK(named > 400, "a name with a line plays its message (%d ms)", named);
+    CHECK(after > 0 && after < 200, "the name is used once: the next, unnamed, plays ct_link_message (%d ms)", after);
+    CHECK(other > 0 && other < 200, "a name with no line plays ct_link_message (%d ms)", other);
+    CHECK(wrong_case > 0 && wrong_case < 200, "names match exactly, case too (%d ms)", wrong_case);
+
+    cfg.events.ct_link_message[0] = '\0';
+    p = fresh_port(&cfg, vocab);
+    named = link_over_tone(p, "lawrence");
+    other = link_over_tone(p, "topeka");
+    port_destroy(p);
+    CHECK(named > 400, "an empty ct_link_message doesn't override [link_ct] (%d ms)", named);
+    CHECK(other == 0, "... and a name with no line plays nothing (%d ms)", other);
+
+    snprintf(cfg.events.ct_link_message, CFG_NAME_STR, "ct_tone");
+    cfg.link.ct_by_name = false;
+    p = fresh_port(&cfg, vocab);
+    named = link_over_tone(p, "lawrence");
+    port_destroy(p);
+    CHECK(named > 0 && named < 200, "link.ct_by_name = false: ct_link_message plays (%d ms)", named);
+
+    cfg.link.ct_by_name = true;
+    p = fresh_port(&cfg, vocab);
+    port_set_link_source(p, "lawrence");
+    port_on_link_keyup(p, true, g_now);
+    wait_ms(p, 1000);
+    key_local(p, true);
+    wait_ms(p, 500);
+    port_on_link_keyup(p, false, g_now);
+    wait_ms(p, 500);
+    key_local(p, false);
+    audible_ms_until_idle(p);
+    int then_unnamed = link_over_tone(p, NULL);
+    port_destroy(p);
+    CHECK(then_unnamed > 0 && then_unnamed < 200,
+          "a local courtesy tone uses up the name too (%d ms)", then_unnamed);
+
+    printf(ok ? "[29] PASS\n" : "[29] FAIL\n");
+    return ok;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1837,6 +1907,7 @@ int main(void)
         scenario_timeout_warning,
         scenario_test_tone,
         scenario_kerchunk_answered,
+        scenario_link_ct_by_name,
     };
     int n = (int)(sizeof(scenarios) / sizeof(scenarios[0]));
 

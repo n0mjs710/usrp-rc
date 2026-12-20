@@ -1127,6 +1127,27 @@ A courtesy tone can be any message, voice included. For one tone for all traffic
 same message in all three. An empty setting plays no tone; it does not borrow one of the
 others.
 
+#### Courtesy tone by link source
+
+`[link_ct]` sets the courtesy tone by link source. Each line names a repeater on the
+reflector and the message that plays as its courtesy tone: `name = message`.
+
+```ini
+[link_ct]
+k0usy-lawrence = bumble_bee
+k0usy-topeka   = yellow_jacket
+```
+
+- The reflector names the repeater that keys the link
+  ([10.3](#103-reflector-registration)). When that transmission ends, the message for
+  that name plays.
+- If no name arrives, or the name has no line, `ct_link_message` plays.
+- An empty `ct_link_message` does not override the tones set in `[link_ct]`.
+- Names match exactly. Upper and lower case are different.
+- With `link.ct_by_name = false`, `ct_link_message` plays for all link traffic. A macro
+  can change `ct_by_name`, for example for a net.
+- The section is optional.
+
 ### 8.3 Time-out
 
 Local and link traffic have separate time-out timers. 0 disables a timer.
@@ -1336,6 +1357,7 @@ name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value 
 A macro can change each setting in these sections:
 
 - `[timers]`
+- `[link]`: only `ct_by_name`
 - `[audio]`, but not `ste_delay_ms` or `lead_trim_ms`
 - `[dtmf]`, but not `enabled`, `min_tone_ms`, `cover_message` or the `regen_` settings
 - `[events]`, but not `startup_message`
@@ -1700,6 +1722,9 @@ passphrase  = sunflower        # the passphrase of a group on the reflector
 
 - With `name` empty, the link sends no registration. Use this for ASL and all other USRP
   peers.
+- The reflector names the repeater that keys the link. `[link_ct]` can use the name to
+  select the courtesy tone ([8.2](#courtesy-tone-by-link-source)), and the log line
+  `link: RX ended from name` shows it.
 
 ---
 
@@ -2151,10 +2176,20 @@ default gives audio that operates but is incorrect.
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
 | `name` | Empty | 1-16 characters | Registers with `usrp-reflector` under this name. Empty is no registration. See [10.3](#103-reflector-registration). |
 | `passphrase` | Empty | 1-32 characters, no spaces | The passphrase of the reflector group. Necessary with `name`. |
+| `ct_by_name` | `true` | `true`, `false` | `[link_ct]` selects the courtesy tone for link traffic. A macro can change it. See [8.2](#courtesy-tone-by-link-source). |
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |
 | `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#opus-frame-size). |
+
+#### `[link_ct]`
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| *name* | None | One line for each repeater on the reflector: `name = message`. A maximum of 64 lines. |
+
+A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
+[8.2](#courtesy-tone-by-link-source).
 
 ### 13.7 `[timers]`
 

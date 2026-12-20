@@ -69,6 +69,17 @@ size_t usrp_build_ping(uint8_t *buf, const char *a, const char *b);
  * NUL inside the packet. Returns how many, or -1 if it isn't a PING. */
 int usrp_ping_strings(const uint8_t *buf, size_t len, const char **out, int max);
 
+/* The source TEXT packet: a TEXT header, then "SRC <name>" and a NUL. The reflector
+ * sends it with the key and the unkey it relays, naming the repeater that keyed. */
+#define USRP_SOURCE_MAX     (USRP_HEADER_LEN + 4u + USRP_NAME_MAX + 1u)
+
+/* Builds it into buf, which must hold USRP_SOURCE_MAX. Returns its length. */
+size_t usrp_build_source(uint8_t *buf, const char *name);
+
+/* The name in a source TEXT packet, copied into name (USRP_NAME_MAX + 1 bytes).
+ * Returns false if it isn't one, or the name isn't valid. */
+bool usrp_source(const uint8_t *buf, size_t len, char *name);
+
 /* Build an Opus voice packet.  Total length = USRP_HEADER_LEN + opus_len.
  * Returns the packet length written into buf; buf must be >= that size. */
 size_t usrp_build_opus_voice(uint8_t *buf, uint32_t seq, uint32_t keyup,

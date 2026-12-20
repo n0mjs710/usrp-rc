@@ -310,6 +310,17 @@ static void send_codec(int from, unsigned to, const uint8_t *buf, size_t n)
             send_to(i, buf, n);
 }
 
+/* Names the talker to every registered repeater, with its key and its unkey. A
+ * static repeater may not expect TEXT, so it gets none. */
+static void send_source(int from)
+{
+    uint8_t buf[USRP_SOURCE_MAX];
+    size_t n = usrp_build_source(buf, rpt[from].name);
+    for (int i = 0; i < n_rpt; i++)
+        if (rpt[i].used && i != from && rpt[i].group >= 0)
+            send_to(i, buf, n);
+}
+
 static bool has_target(int from, codec_t codec)
 {
     for (int i = 0; i < n_rpt; i++)
@@ -449,6 +460,7 @@ static void send_unkey(int from, uint32_t seq)
     usrp_build_key(pcm, seq, 0);
     usrp_build_opus_voice(opus, seq, 0, none, 0);
     unsigned to_opus = TO(CODEC_OPUS) | (stream_opus ? TO(CODEC_MULTI) : 0);
+    send_source(from);
     send_codec(from, ~to_opus, pcm, sizeof(pcm));
     send_codec(from, to_opus, opus, sizeof(opus));
 }
@@ -685,6 +697,7 @@ static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in
         floor_pkts = 0;
         codec_reset();
         LOGI("KEY %s %s\n", r->name, pkt.type == USRP_TYPE_OPUS ? "opus" : "pcm");
+        send_source(i);
     }
     if (holder != i) {
         if (keyed && holder >= 0)

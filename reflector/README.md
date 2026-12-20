@@ -19,6 +19,8 @@ installed with it.
   register.
 - **Codecs.** Each repeater gets `pcm`, `opus` or `multi` (what the talker sends). Audio is
   converted at most once for each transmission.
+- **Source name.** The reflector tells each registered repeater the name of the repeater
+  that holds the floor ([5. Protocol](#5-protocol)).
 
 ## 2. Build and install
 
@@ -133,3 +135,10 @@ Registration uses the USRP PING packet (type 3): the 32-byte USRP header with al
 The reflector takes PING, TEXT, DTMF and all other packets that are not audio before the
 floor. They are never relayed, and a PING from the talker does not end its transmission.
 A PING with no strings is a keepalive: it keeps a binding, but does not make one.
+
+The reflector names the talker in a USRP TEXT packet (type 2): the 32-byte USRP header
+with all fields 0 except `type`, then `SRC name` and a NUL. The name is the name of the
+talker in the reflector: its `link.name`, or its line in `[repeaters]`. The reflector sends
+this packet immediately before the first audio packet of each transmission, and
+immediately before each unkey. This includes the unkey that the reflector sends when the
+floor times out. Only registered repeaters get the packet. A static repeater does not.

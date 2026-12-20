@@ -170,7 +170,17 @@ typedef struct {
     double       receive_gain;   /* audio from the link; 1.0 = untouched */
     char         name[USRP_NAME_MAX + 1];        /* registers with a reflector; empty = static */
     char         passphrase[USRP_PASS_MAX + 1];  /* the reflector group's passphrase */
+    bool         ct_by_name;     /* [link_ct] picks the link courtesy tone; macros change it */
 } config_link_t;
+
+/* [link_ct]: the courtesy tone for a link transmission, by the name of the repeater the
+ * reflector says keyed it. */
+#define CFG_MAX_LINK_CTS 64
+
+typedef struct {
+    char name[USRP_NAME_MAX + 1];
+    char message[CFG_NAME_STR];
+} config_link_ct_t;
 
 typedef struct {
     double   controller_gain;   /* final multiplier on all rendered controller audio */
@@ -434,6 +444,8 @@ typedef struct {
     config_crx_t     crx;
     config_log_t     log;
     config_external_t external;
+    config_link_ct_t  link_cts[CFG_MAX_LINK_CTS];
+    int               nlink_cts;
 
     config_message_t *messages;   /* everything defined, until config_prune_messages() */
     int               nmessages;
@@ -477,6 +489,10 @@ void config_apply_override(config_t *cfg, const config_override_t *o);
 
 /* Look up a message by name; returns NULL if not found or name is empty. */
 const config_message_t *config_find_message(const config_t *cfg, const char *name);
+
+/* The [link_ct] message for a link transmission from this repeater, or NULL: none, or
+ * link.ct_by_name is off. */
+const char *config_link_ct(const config_t *cfg, const char *name);
 
 /* The producer a {producer.field} word names, by the part before the dot; NULL if none. */
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var);

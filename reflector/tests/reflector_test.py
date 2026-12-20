@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-VOICE, PING = 0, 3
+VOICE, TEXT, PING = 0, 2, 3
 FAILS = 0
 
 
@@ -73,6 +73,19 @@ class Rpt:
         return None
 
 
+def kinds(pkts):
+    """Each packet in order: "SRC name" for a source TEXT packet, else the keyup field
+    of an audio packet."""
+    out = []
+    for p in pkts:
+        t = struct.unpack(">I", p[20:24])[0]
+        if t == TEXT:
+            out.append(p[32:].split(b"\0")[0].decode())
+        elif t == VOICE:
+            out.append(struct.unpack(">I", p[12:16])[0])
+    return out
+
+
 def keyups(pkts):
     """The keyup field of each audio packet, in order."""
     return [struct.unpack(">I", p[12:16])[0] for p in pkts
@@ -125,6 +138,9 @@ asl1 = 127.0.0.1:{static.getsockname()[1]}
         except socket.timeout:
             pass
         check(keyups(got_b) == [1, 1, 0], "a registered repeater gets the audio (%s)" % keyups(got_b))
+        check(kinds(got_b) == ["SRC k0usy-a", 1, 1, "SRC k0usy-a", 0],
+              "the talker is named before its first audio and its unkey (%s)" % kinds(got_b))
+        check(kinds(got_s) == [1, 1, 0], "the static repeater gets no TEXT (%s)" % kinds(got_s))
         check(keyups(got_c) == [1, 1, 0], "a repeater in another group gets it too")
         check(keyups(got_s) == [1, 1, 0], "the static repeater gets it too")
         check(a.recv_all() == [], "the talker gets nothing back")
@@ -142,9 +158,24 @@ asl1 = 127.0.0.1:{static.getsockname()[1]}
 
         static.sendto(voice(0, 1), refl)
         static.sendto(voice(1, 0), refl)
-        check(keyups(a.recv_all()) == [1, 0], "the static repeater's audio reaches a registered one")
+        got = kinds(a.recv_all())
+        check(got == ["SRC asl1", 1, "SRC asl1", 0],
+              "the static repeater's audio reaches a registered one, named by its line (%s)" % got)
         b.recv_all()
         c.recv_all()
+
+        a.send(voice(0, 1))
+        time.sleep(1.3)
+        got = kinds(b.recv_all())
+        check(got == ["SRC k0usy-a", 1, "SRC k0usy-a", 0],
+              "a floor time-out names the talker before its unkey (%s)" % got)
+        c.recv_all()
+        static.settimeout(0.3)
+        try:
+            while True:
+                static.recv(2048)
+        except socket.timeout:
+            pass
 
         print("\n[3] the NAT changes the address")
         a2 = Rpt(refl)

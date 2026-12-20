@@ -104,6 +104,9 @@ struct port {
 
     int          link_mode;   /* link_mode_t */
 
+    /* The repeater the reflector says keyed the link, until a courtesy tone plays. */
+    char         link_source[USRP_NAME_MAX + 1];
+
     int          tails_since_message;
     uint64_t     tail_last_ms;
     int          tail_rot;
@@ -452,12 +455,15 @@ static void do_timeout_recovery(port_t *p)
 
 /* ── courtesy tone ─────────────────────────────────────────────────────── */
 
-/* Each case has its own setting, and an empty one plays no tone. */
+/* Each case has its own setting, and an empty one plays no tone. A [link_ct] line for
+ * the link source comes before ct_link_message, empty or not. */
 static const char *courtesy_tone(const port_t *p)
 {
     const config_events_t *ev = p->ev;
-    if (p->last_source == SRC_LINK)
-        return ev->ct_link_message;
+    if (p->last_source == SRC_LINK) {
+        const char *by_name = config_link_ct(p->cfg, p->link_source);
+        return by_name ? by_name : ev->ct_link_message;
+    }
     return p->link_mode == LINK_MODE_TX ? ev->ct_link_on_message
          : p->link_mode == LINK_MODE_RX ? ev->ct_link_rx_message
          :                                ev->ct_link_off_message;
@@ -468,6 +474,7 @@ static void play_courtesy_tone(port_t *p, uint64_t now)
 {
     p->local_tot_used_s = 0.0;
     queue_message(p, courtesy_tone(p), -1.0);
+    p->link_source[0] = '\0';
     if (ctrl_buf_playing(p))
         p->ctrl.on_drain = ct_after_drain;
     else
@@ -1122,6 +1129,16 @@ bool port_repeater_down(const port_t *p)
 void port_set_link_mode(port_t *p, int mode)
 {
     p->link_mode = mode;
+}
+
+void port_set_link_source(port_t *p, const char *name)
+{
+    snprintf(p->link_source, sizeof(p->link_source), "%s", name);
+}
+
+const char *port_link_source(const port_t *p)
+{
+    return p->link_source;
 }
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */

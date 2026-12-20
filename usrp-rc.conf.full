@@ -59,6 +59,11 @@ remote_host        = 127.0.0.1       # required when enabled
 #send_gain         = 1.0
 #receive_gain      = 1.0
 #jitter_prefill_ms = 40              # advanced: 0 to 300 in 20 ms steps
+#ct_by_name        = true            # [link_ct] picks the link courtesy tone
+
+# Link courtesy tone by the reflector's name for the talker (MANUAL.md 8.2)
+#[link_ct]
+#k0usy-topeka = yellow_jacket
 
 # What plays for each event (MANUAL.md 8). Empty = nothing.
 [events]

@@ -339,11 +339,15 @@ static void link_rx_end(app_t *a, uint64_t now, const char *why)
     uint64_t overflow = jitter_buffer_overflow_count(a->jb);
     uint64_t silence  = jitter_buffer_silence_count(a->jb);
     const char *codec = a->link_rx_opus ? "opus" : "pcm";
+    const char *source = port_link_source(a->port);
+    char from[USRP_NAME_MAX + 8] = "";
+    if (source[0])
+        snprintf(from, sizeof(from), " from %s", source);
     if (why)
-        LOGW("link: RX ended, %s  codec=%s overflow=%llu silence=%llu\n", why, codec,
+        LOGW("link: RX ended%s, %s  codec=%s overflow=%llu silence=%llu\n", from, why, codec,
              (unsigned long long)overflow, (unsigned long long)silence);
     else
-        LOGI("link: RX ended  codec=%s overflow=%llu silence=%llu\n", codec,
+        LOGI("link: RX ended%s  codec=%s overflow=%llu silence=%llu\n", from, codec,
              (unsigned long long)overflow, (unsigned long long)silence);
     jitter_buffer_flush(a->jb);
     port_on_link_keyup(a->port, false, now);
@@ -814,11 +818,17 @@ static void handle_link(app_t *a)
             link_register_reply(a, word, monotonic_ms());
             continue;
         }
-        if (usrp_parse(buf, (size_t)n, &pkt) != 0)
+        char source[USRP_NAME_MAX + 1];
+        bool named = usrp_source(buf, (size_t)n, source);
+        if (!named && usrp_parse(buf, (size_t)n, &pkt) != 0)
             continue;
 
         if (a->link_mode == LINK_MODE_OFF)
             continue;   /* keep draining the socket, but don't act on any of it */
+        if (named) {
+            port_set_link_source(a->port, source);
+            continue;
+        }
 
         uint64_t now = monotonic_ms();
         if (!pkt.keyup) {

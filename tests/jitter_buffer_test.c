@@ -195,6 +195,29 @@ static void test_usrp_parse(void)
     CHECK(usrp_parse(buf, USRP_PKT_LEN, &pkt) != 0, "a TEXT packet is ignored: it can't key or unkey the link");
 }
 
+static void test_usrp_source(void)
+{
+    printf("\nsource TEXT\n");
+    uint8_t buf[USRP_SOURCE_MAX + 8];
+    usrp_packet_t pkt;
+    char name[USRP_NAME_MAX + 1];
+
+    size_t n = usrp_build_source(buf, "lawrence");
+    CHECK(n == USRP_HEADER_LEN + 4 + 8 + 1 && memcmp(buf + USRP_HEADER_LEN, "SRC lawrence", 13) == 0,
+          "\"SRC name\" and a NUL follow the header");
+    CHECK(usrp_source(buf, n, name) && strcmp(name, "lawrence") == 0, "the name comes back");
+    CHECK(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
+    CHECK(usrp_source(buf, n - 1, name) && strcmp(name, "lawrence") == 0, "a NUL is not required");
+    n = usrp_build_source(buf, "abcdefghijklmnop");
+    CHECK(usrp_source(buf, n, name) && strcmp(name, "abcdefghijklmnop") == 0, "a 16-character name");
+    memcpy(buf + USRP_HEADER_LEN, "SRC bad name", 13);
+    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a name that isn't valid is refused");
+    memcpy(buf + USRP_HEADER_LEN, "CALL lawrence", 14);
+    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 14, name), "other TEXT is not a source");
+    usrp_build_ping(buf, "SRC lawrence", NULL);
+    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a PING is not a source");
+}
+
 static void test_usrp_ping(void)
 {
     printf("\nregistration PING\n");
@@ -229,6 +252,7 @@ int main(void)
     test_flush_rearms_priming();
     test_no_sequence_gating();
     test_usrp_parse();
+    test_usrp_source();
     test_usrp_ping();
 
     printf("\n==== %s ====\n", failures == 0 ? "all checks passed" : "FAILURES PRESENT");

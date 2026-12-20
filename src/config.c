@@ -56,6 +56,7 @@ void config_defaults(config_t *cfg)
     cfg->link.send_gain     = 1.0;
     cfg->link.jitter_prefill_ms = 40;
     cfg->link.receive_gain  = 1.0;
+    cfg->link.ct_by_name    = true;
 
     cfg->audio.controller_gain      = 1.0;
     cfg->audio.morse_wpm            = 20;
@@ -238,6 +239,7 @@ static const field_t FIELDS[] = {
     DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
     STR("link",  "name",          link.name),
     STR("link",  "passphrase",    link.passphrase),
+    BOOL("link", "ct_by_name",    link.ct_by_name),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */
@@ -328,11 +330,12 @@ static const field_t FIELDS[] = {
 #define MACROS_SECTION "macros"
 #define SCHEDULE_SECTION "schedule"
 #define EXTERNAL_SECTION "external"
+#define LINK_CT_SECTION "link_ct"
 
 static const char *const SECTIONS[] = {
     "log", "radio", "mmdvm", "rb-nano", "link", "audio", "timers", "dtmf", "stats", "state", "crx", "events", MESSAGES_SECTION,
     MACROS_SECTION, SCHEDULE_SECTION,
-    EXTERNAL_SECTION, NULL,
+    EXTERNAL_SECTION, LINK_CT_SECTION, NULL,
 };
 
 static const char *const ELEM_TYPES[] = {"cw", "voice", "tone", "dtmf", NULL};
@@ -571,7 +574,8 @@ static void read_settings(const ini_t *es, config_t *cfg)
     for (int i = 0; i < es->n; i++) {
         const ini_entry_t *e = &es->v[i];
         if (strcmp(e->section, MESSAGES_SECTION) == 0 || strcmp(e->section, MACROS_SECTION) == 0
-            || strcmp(e->section, SCHEDULE_SECTION) == 0 || strcmp(e->section, EXTERNAL_SECTION) == 0)
+            || strcmp(e->section, SCHEDULE_SECTION) == 0 || strcmp(e->section, EXTERNAL_SECTION) == 0
+            || strcmp(e->section, LINK_CT_SECTION) == 0)
             continue;
         ini_line = e->line;
         if (read_slot(e, cfg))
@@ -601,6 +605,50 @@ static bool is_ident(const char *s, size_t len)
         if (!isalnum((unsigned char)s[i]) && s[i] != '_')
             return false;
     return true;
+}
+
+/* [link_ct]: name = message, one line per repeater on the reflector. */
+static void read_link_ct(const ini_t *es, config_t *cfg)
+{
+    for (int i = 0; i < es->n; i++) {
+        const ini_entry_t *e = &es->v[i];
+        if (strcmp(e->section, LINK_CT_SECTION) != 0)
+            continue;
+        ini_line = e->line;
+        char path[64];
+        snprintf(path, sizeof(path), "link_ct.%s", e->key);
+        if (!usrp_valid_name(e->key)) {
+            ini_err("%s: a repeater name is 1 to %u letters, digits, '-', '_' or '/'\n",
+                    path, USRP_NAME_MAX);
+            continue;
+        }
+        if (!e->value[0] || strpbrk(e->value, " \t,")) {
+            ini_err("%s: needs one message name\n", path);
+            continue;
+        }
+        if (strlen(e->value) >= CFG_NAME_STR) {
+            ini_err("%s: '%s' is too long (max %d characters)\n", path, e->value, CFG_NAME_STR - 1);
+            continue;
+        }
+        if (cfg->nlink_cts == CFG_MAX_LINK_CTS) {
+            ini_err("%s: more than %d repeaters\n", path, CFG_MAX_LINK_CTS);
+            continue;
+        }
+        config_link_ct_t *c = &cfg->link_cts[cfg->nlink_cts++];
+        strcpy(c->name, e->key);
+        strcpy(c->message, e->value);
+    }
+    ini_line = 0;
+}
+
+const char *config_link_ct(const config_t *cfg, const char *name)
+{
+    if (!cfg->link.ct_by_name || !name || !name[0])
+        return NULL;
+    for (int i = 0; i < cfg->nlink_cts; i++)
+        if (strcmp(cfg->link_cts[i].name, name) == 0)
+            return cfg->link_cts[i].message;
+    return NULL;
 }
 
 /* [external]: dir, and one line per producer, "lifetime_seconds [fallback_message]".
@@ -1334,6 +1382,8 @@ static const char *not_in_macro(const field_t *f)
     };
     if (strcmp(f->section, "events") == 0 && strcmp(f->key, "startup_message") == 0)
         return "it only plays at startup";
+    if (strcmp(f->section, "link") == 0 && strcmp(f->key, "ct_by_name") == 0)
+        return NULL;
     for (int i = 0; STARTUP_SECTIONS[i]; i++)
         if (strcmp(f->section, STARTUP_SECTIONS[i]) == 0)
             return "it only takes effect at startup";
@@ -1824,7 +1874,7 @@ static int event_names(const config_t *cfg, const field_t *f, const char (**name
 }
 
 /* Every place a setting names a message, one name at a time: the [events] settings,
- * read_NN, producer fallbacks, macros, the schedule and {msg:} references. validate()
+ * read_NN, producer fallbacks, [link_ct], macros, the schedule and {msg:} references. validate()
  * checks each one and message_in_use() keeps each one, so a new kind goes only here.
  * A true return from fn stops the walk. */
 typedef bool (*message_ref_fn)(void *arg, const char *section, const char *key, const char *name);
@@ -1853,6 +1903,9 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
         if (p->fallback[0] && fn(arg, EXTERNAL_SECTION, p->name, p->fallback))
             return true;
     }
+    for (int i = 0; i < cfg->nlink_cts; i++)
+        if (fn(arg, LINK_CT_SECTION, cfg->link_cts[i].name, cfg->link_cts[i].message))
+            return true;
     for (int i = 0; i < cfg->nschedule; i++) {
         const config_schedule_t *w = &cfg->schedule[i];
         if (w->announce[0] && fn(arg, SCHEDULE_SECTION, w->name, w->announce))
@@ -2372,6 +2425,7 @@ int config_load(config_t *cfg, const char *path)
 
     read_settings(&es, cfg);
     read_external(&es, cfg);
+    read_link_ct(&es, cfg);
     check_callsign(&es, cfg);
     log_set_level(cfg->log.level);
 
