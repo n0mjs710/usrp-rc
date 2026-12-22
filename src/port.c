@@ -66,11 +66,7 @@ struct port {
      * for commands. */
     bool          down;
 
-    int  id_rot_initial;
-    int  id_rot_mandatory;
-    int  id_rot_anxious;
-    int  id_rot_kerchunk;
-    int  kerchunk_rot;
+    int  rot[CONFIG_NLISTS];   /* where each [events] list is in its rotation */
     bool id_owed;
 
     /* timers — absolute monotonic ms deadlines; 0 = not armed */
@@ -109,7 +105,6 @@ struct port {
 
     int          tails_since_message;
     uint64_t     tail_last_ms;
-    int          tail_rot;
 
     /* command reply waiting for the tail; malloc'd, NULL = none */
     int16_t     *reply;
@@ -311,12 +306,34 @@ static void update_ptt(port_t *p)
         p->set_ptt_cb(p->set_ptt_arg, want, why);
 }
 
-/* The next index of a rotating list of n, advancing the rotation. */
-static int rotate(int *rot, int n)
+/* The next entry of a list in its rotation, or -1 if the list is empty. */
+static int list_next(port_t *p, config_list_t l)
 {
-    int idx = *rot % n;
-    *rot = (idx + 1) % n;
-    return idx;
+    int n = config_list_n(&p->cfg->events, l);
+    if (n == 0)
+        return -1;
+    int i = p->rot[l] % n;
+    p->rot[l] = (i + 1) % n;
+    return i;
+}
+
+/* The next name of a list, or NULL if the list is empty. */
+static const char *next_name(port_t *p, config_list_t l)
+{
+    int i = list_next(p, l);
+    return i < 0 ? NULL : config_list_name(&p->cfg->events, l, i);
+}
+
+/* The next ID of a list, logged, or NULL if the list is empty. */
+static const char *id_next(port_t *p, config_list_t l)
+{
+    int i = list_next(p, l);
+    if (i < 0)
+        return NULL;
+    const char *name = config_list_name(&p->cfg->events, l, i);
+    LOGI("id: %s  '%s'  (%d/%d)\n", CONFIG_LISTS[l].label, name, i + 1,
+         config_list_n(&p->cfg->events, l));
+    return name;
 }
 
 /* False if there was nothing to play. */
@@ -518,10 +535,8 @@ static void message_then_ct(port_t *p, uint64_t now)
  * (which is required) stands in, because the station still has to identify. */
 static const char *mandatory_id_next(port_t *p)
 {
-    int n = p->cfg->events.n_mandatory_ids;
-    if (n == 0)
-        return p->cfg->events.impolite_id;
-    return p->cfg->events.mandatory_ids[rotate(&p->id_rot_mandatory, n)];
+    const char *name = next_name(p, LIST_MANDATORY_IDS);
+    return name ? name : p->cfg->events.impolite_id;
 }
 
 /* Keyed already, the ID joins whatever is playing. Otherwise it is a transmission of
@@ -534,22 +549,11 @@ static void do_mandatory_id(port_t *p, uint64_t now)
     queue_id(p, name, now);
 }
 
-/* The next initial ID, or NULL if none are set. */
-static const char *initial_id_next(port_t *p)
-{
-    int n = p->cfg->events.n_initial_ids;
-    if (n == 0)
-        return NULL;
-    int idx = rotate(&p->id_rot_initial, n);
-    LOGI("id: initial  '%s'  (%d/%d)\n", p->cfg->events.initial_ids[idx], idx + 1, n);
-    return p->cfg->events.initial_ids[idx];
-}
-
 /* At the end of the first transmission when no ID timer runs. Without an initial ID,
  * the station hasn't identified, so the timer starts with the ID still owed. */
 static void do_initial_id(port_t *p, uint64_t now)
 {
-    const char *name = initial_id_next(p);
+    const char *name = id_next(p, LIST_INITIAL_IDS);
     if (!name) {
         schedule_id(p, now);
         schedule_ct_delay(p, now);
@@ -568,20 +572,9 @@ static bool anxious_id_due(const port_t *p, uint64_t now)
         && now + (uint64_t)(lead * 1000.0) >= p->id_deadline;
 }
 
-/* The next anxious ID, or NULL if none are set. */
-static const char *anxious_id_next(port_t *p)
-{
-    int n = p->cfg->events.n_anxious_ids;
-    if (n == 0)
-        return NULL;
-    const char *name = p->cfg->events.anxious_ids[rotate(&p->id_rot_anxious, n)];
-    LOGI("id: anxious  '%s'\n", name);
-    return name;
-}
-
 static void do_anxious_id(port_t *p, uint64_t now)
 {
-    queue_id(p, anxious_id_next(p), now);
+    queue_id(p, id_next(p, LIST_ANXIOUS_IDS), now);
     p->ctrl.on_drain = message_then_ct;
 }
 
@@ -593,16 +586,6 @@ static bool kerchunk_answered(const port_t *p, port_source_t source)
         && (p->cfg->events.n_kerchunk_ids || p->cfg->events.n_kerchunk_messages);
 }
 
-static const char *kerchunk_id_next(port_t *p)
-{
-    int n = p->cfg->events.n_kerchunk_ids;
-    if (n == 0)
-        return NULL;
-    const char *name = p->cfg->events.kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
-    LOGI("id: kerchunk  '%s'\n", name);
-    return name;
-}
-
 /* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
  * kerchunk message plays, and the timer starts with the ID still pending if it wasn't
  * running. With neither, the tail is that of any transmission. */
@@ -610,12 +593,12 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
     const config_events_t *ev = &p->cfg->events;
     if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
-        queue_id(p, kerchunk_id_next(p), now);
+        queue_id(p, id_next(p, LIST_KERCHUNK_IDS), now);
     } else if (!ev->n_kerchunk_messages) {
         schedule_ct_delay(p, now);
         return;
     } else {
-        const char *name = ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
+        const char *name = next_name(p, LIST_KERCHUNK_MESSAGES);
         LOGI("kerchunk: '%s'\n", name);
         if (p->id_deadline == 0)
             schedule_id(p, now);
@@ -630,7 +613,7 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
  * the timer starts with the ID owed. */
 static void startup_id(port_t *p, uint64_t now)
 {
-    const char *name = initial_id_next(p);
+    const char *name = id_next(p, LIST_INITIAL_IDS);
     if (name)
         queue_id(p, name, now);
     else
@@ -709,8 +692,7 @@ static void tail_finish(port_t *p, uint64_t now)
  * there was nothing to play. */
 static bool tail_play(port_t *p, uint64_t now)
 {
-    const config_events_t *ev = &p->cfg->events;
-    const char *name = ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)];
+    const char *name = next_name(p, LIST_TAIL_MESSAGES);
     p->tails_since_message = 0;
     p->tail_last_ms = now;
     if (!queue_message(p, name, -1.0)) {
@@ -1010,17 +992,17 @@ void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
     queue_reply(p, first, n, ID_NONE, true, now);
 }
 
-void port_force_id(port_t *p, char type, uint64_t now)
+void port_force_id(port_t *p, config_list_t id, uint64_t now)
 {
-    const config_events_t *ev = &p->cfg->events;
-    const char *name = NULL;
+    const char *name;
     double level = -1.0;
-    switch (type) {
-    case '0': name = initial_id_next(p); break;
-    case '1': name = ev->impolite_id; level = p->cfg->audio.impolite_morse_level; break;
-    case '2': name = anxious_id_next(p); break;
-    case '3': name = mandatory_id_next(p); break;
-    case '4': name = kerchunk_id_next(p); break;
+    if (id == LIST_IMPOLITE) {
+        name = p->cfg->events.impolite_id;
+        level = p->cfg->audio.impolite_morse_level;
+    } else if (id == LIST_MANDATORY_IDS) {
+        name = mandatory_id_next(p);
+    } else {
+        name = id_next(p, id);
     }
     if (!name || !name[0])
         return;
@@ -1031,13 +1013,10 @@ void port_force_id(port_t *p, char type, uint64_t now)
 
 /* The next message of a list, on command. It takes its turn in the rotation; the tail
  * count and interval are not changed. command.c only accepts a list that is set. */
-const char *port_next_message(port_t *p, char list)
+const char *port_next_message(port_t *p, config_list_t list)
 {
-    const config_events_t *ev = &p->cfg->events;
-    const char *name = list == '0'
-        ? ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)]
-        : ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
-    LOGI("%s: FORCED  '%s'\n", list == '0' ? "tail" : "kerchunk", name);
+    const char *name = next_name(p, list);
+    LOGI("%s: FORCED  '%s'\n", CONFIG_LISTS[list].label, name);
     return name;
 }
 

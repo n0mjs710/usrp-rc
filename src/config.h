@@ -333,6 +333,33 @@ typedef struct {
     char timeout_warning_message[CFG_NAME_STR];   /* again and again, mixed, near a time-out */
 } config_events_t;
 
+/* The rotating lists in [events]. Control op 33 N plays the impolite ID as LIST_IMPOLITE;
+ * LIST_NONE is a key that names no list. */
+typedef enum {
+    LIST_NONE = -2,
+    LIST_IMPOLITE = -1,
+    LIST_INITIAL_IDS,
+    LIST_MANDATORY_IDS,
+    LIST_ANXIOUS_IDS,
+    LIST_KERCHUNK_IDS,
+    LIST_TAIL_MESSAGES,
+    LIST_KERCHUNK_MESSAGES,
+    CONFIG_NLISTS
+} config_list_t;
+
+typedef struct {
+    const char *key;     /* in [events] */
+    const char *label;   /* in the log: "initial", "tail" */
+    size_t      names;   /* offsets in config_events_t */
+    size_t      count;
+    bool        id;      /* a list of IDs */
+} config_list_info_t;
+
+extern const config_list_info_t CONFIG_LISTS[CONFIG_NLISTS];
+
+int         config_list_n(const config_events_t *ev, config_list_t l);
+const char *config_list_name(const config_events_t *ev, config_list_t l, int i);
+
 typedef struct {
     char level[16];   /* "error", "warn", "info", or "debug" */
 } config_log_t;

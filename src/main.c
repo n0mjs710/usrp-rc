@@ -533,10 +533,10 @@ static void run_command(app_t *a, const command_t *c)
         break;
     }
     case COMMAND_FORCE_ID:
-        port_force_id(a->port, c->digits[0], monotonic_ms());
+        port_force_id(a->port, command_list(c->type, c->digits[0]), monotonic_ms());
         break;
     case COMMAND_NEXT_MESSAGE:
-        reply_with_message(a, port_next_message(a->port, c->digits[0]));
+        reply_with_message(a, port_next_message(a->port, command_list(c->type, c->digits[0])));
         break;
     case COMMAND_MACRO: {
         /* command.c only accepts a macro's id, and 0 only where there's something to revert. */

@@ -51,11 +51,12 @@ void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now);
  * plays. A keyup stops it, and the ID waits for it to end. */
 void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now);
 
-/* Play an ID now, as a reply: '0' initial, '1' impolite (at impolite_morse_level),
- * '2' anxious, '3' mandatory. A rotating list gives its next entry. The ID counts
+/* Play an ID now, as a reply: the next of an ID list, or LIST_IMPOLITE (at
+ * impolite_morse_level). With no mandatory ID, impolite_id stands in. The ID counts
  * as sent once it starts, as an automatic one does. */
-void port_force_id(port_t *p, char type, uint64_t now);
-const char *port_next_message(port_t *p, char list);
+void port_force_id(port_t *p, config_list_t id, uint64_t now);
+/* The next message of LIST_TAIL_MESSAGES or LIST_KERCHUNK_MESSAGES, in its rotation. */
+const char *port_next_message(port_t *p, config_list_t list);
 
 /* Echo test. Arming waits for the next local keyup, which port_take_echo() claims for
  * recording. If the tail ends first, echo_cancel_message plays. Going down clears it. */

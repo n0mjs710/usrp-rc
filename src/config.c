@@ -1947,25 +1947,18 @@ static int count_names(const char *value)
 static void check_macro_lists(const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
-    static const struct { const char *key; size_t offset; size_t count_offset; } LISTS[] = {
-        {"initial_ids",   offsetof(config_t, events.initial_ids),   offsetof(config_t, events.n_initial_ids)},
-        {"mandatory_ids", offsetof(config_t, events.mandatory_ids), offsetof(config_t, events.n_mandatory_ids)},
-        {"tail_messages", offsetof(config_t, events.tail_messages), offsetof(config_t, events.n_tail_messages)},
-        {"anxious_ids",   offsetof(config_t, events.anxious_ids),   offsetof(config_t, events.n_anxious_ids)},
-        {"kerchunk_ids",  offsetof(config_t, events.kerchunk_ids),  offsetof(config_t, events.n_kerchunk_ids)},
-        {"kerchunk_messages", offsetof(config_t, events.kerchunk_messages), offsetof(config_t, events.n_kerchunk_messages)},
-    };
-    for (size_t l = 0; l < sizeof(LISTS) / sizeof(LISTS[0]); l++) {
-        int most = *(const int *)((const char *)cfg + LISTS[l].count_offset);
+    for (int l = 0; l < CONFIG_NLISTS; l++) {
+        int most = config_list_n(ev, l);
         for (int i = 0; i < cfg->nmacros; i++)
             for (int j = 0; j < cfg->macros[i].nsets; j++) {
                 const config_override_t *o = &cfg->macros[i].sets[j];
-                if (o->offset == LISTS[l].offset && o->op == OVERRIDE_ADD)
+                if (o->offset == offsetof(config_t, events) + CONFIG_LISTS[l].names
+                    && o->op == OVERRIDE_ADD)
                     most += count_names(o->value);
             }
         if (most > CFG_MAX_ID_ROTATION)
             LOGW("config: macros: += could put more than %d names in %s; any past that are left out\n",
-                 CFG_MAX_ID_ROTATION, LISTS[l].key);
+                 CFG_MAX_ID_ROTATION, CONFIG_LISTS[l].key);
     }
 
     for (int i = 0; i < cfg->nmacros; i++)
@@ -1991,6 +1984,28 @@ static void check_macro_lists(const config_t *cfg)
                 LOGW("config: macros.%s: mandatory_ids-= would remove every ID; the last one stays\n",
                      cfg->macros[i].name);
         }
+}
+
+#define LIST(k, label, id) \
+    {#k, label, offsetof(config_events_t, k), offsetof(config_events_t, n_##k), id}
+const config_list_info_t CONFIG_LISTS[CONFIG_NLISTS] = {
+    LIST(initial_ids,       "initial",   true),
+    LIST(mandatory_ids,     "mandatory", true),
+    LIST(anxious_ids,       "anxious",   true),
+    LIST(kerchunk_ids,      "kerchunk",  true),
+    LIST(tail_messages,     "tail",      false),
+    LIST(kerchunk_messages, "kerchunk",  false),
+};
+#undef LIST
+
+int config_list_n(const config_events_t *ev, config_list_t l)
+{
+    return *(const int *)((const char *)ev + CONFIG_LISTS[l].count);
+}
+
+const char *config_list_name(const config_events_t *ev, config_list_t l, int i)
+{
+    return ((const char (*)[CFG_NAME_STR])((const char *)ev + CONFIG_LISTS[l].names))[i];
 }
 
 /* Where the settings being checked come from: NULL for the file as written, or a
@@ -2119,19 +2134,10 @@ static bool message_uses(const config_t *cfg, const char *name, int type)
 /* Does any ID other than the impolite one use this kind of part? */
 static bool id_uses(const config_t *cfg, int type)
 {
-    const config_events_t *ev = &cfg->events;
-    for (int i = 0; i < ev->n_initial_ids; i++)
-        if (message_uses(cfg, ev->initial_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_mandatory_ids; i++)
-        if (message_uses(cfg, ev->mandatory_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_anxious_ids; i++)
-        if (message_uses(cfg, ev->anxious_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_kerchunk_ids; i++)
-        if (message_uses(cfg, ev->kerchunk_ids[i], type))
-            return true;
+    for (int l = 0; l < CONFIG_NLISTS; l++)
+        for (int i = 0; CONFIG_LISTS[l].id && i < config_list_n(&cfg->events, l); i++)
+            if (message_uses(cfg, config_list_name(&cfg->events, l, i), type))
+                return true;
     return false;
 }
 

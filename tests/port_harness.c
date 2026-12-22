@@ -1615,7 +1615,7 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
     RUN_CAPTURED(&cfg, {
         prime(p);                                    /* initial ID 1/2 */
         key_local(p, true); wait_ms(p, 150);         /* this keyup owes an ID */
-        port_force_id(p, '0', g_now);
+        port_force_id(p, LIST_INITIAL_IDS, g_now);
         key_local(p, false);
         wait_until_idle(p, 8000);
         wait_ms(p, 6000);                            /* past id_interval */
@@ -1629,7 +1629,7 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
     cap_start();
     port_set_repeater_down(p, true, NULL, 0, g_now);
     wait_until_idle(p, 8000);
-    port_force_id(p, '3', g_now);
+    port_force_id(p, LIST_MANDATORY_IDS, g_now);
     CHECK(port_ptt(p), "down, a forced ID still keys up: down stops repeating, not the controller");
     wait_until_idle(p, 8000);
     log = cap_stop();

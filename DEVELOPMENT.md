@@ -155,9 +155,9 @@ The stateful pieces, and where their state lives:
 | Controller audio | `ctrl` buffer, its one continuation `on_drain`, the ID in it, `last_audio` for the gaps | The pacing tick |
 | ID under repeat audio | `mix_*` | Each frame sent |
 | PTT | Derived: `update_ptt()` | Every port event |
-| ID owed | `id_owed`, `id_deadline`, a rotation for each ID list | PTT rising, repeated keyups, IDs starting |
+| ID owed | `id_owed`, `id_deadline`; `rot[]`, each `[events]` list's place in its rotation (`CONFIG_LISTS`) | PTT rising, repeated keyups, IDs starting |
 | Time-outs | Per source: the flag, the deadline; local `tot_used`/`start` | Keyups, the courtesy tone |
-| Tail messages | `tails_since_message`, `tail_last_ms`, `tail_rot` | Each hang's end |
+| Tail messages | `tails_since_message`, `tail_last_ms`, `rot[LIST_TAIL_MESSAGES]` | Each hang's end |
 | Reply | `reply`, one deep | Commands and `announce=`; played at `ct_delay`, or at once when idle |
 | Echo test | Port `echo_armed`, then `main.c` `echo_recording` | Command, next local keyup, unkey or hang's end |
 | Repeater down | `down`, and the state file | Repeater command |

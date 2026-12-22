@@ -93,10 +93,25 @@ static bool matches(const command_session_t *s, size_t i, bool whole)
     return false;
 }
 
+config_list_t command_list(command_type_t type, char key)
+{
+    static const config_list_t FORCE_ID[] = {
+        LIST_INITIAL_IDS, LIST_IMPOLITE, LIST_ANXIOUS_IDS, LIST_MANDATORY_IDS, LIST_KERCHUNK_IDS,
+    };
+    static const config_list_t NEXT_MESSAGE[] = {LIST_TAIL_MESSAGES, LIST_KERCHUNK_MESSAGES};
+#define N(a) ((int)(sizeof(a) / sizeof(a[0])))
+    int k = key - '0';
+    if (type == COMMAND_FORCE_ID && k >= 0 && k < N(FORCE_ID))
+        return FORCE_ID[k];
+    if (type == COMMAND_NEXT_MESSAGE && k >= 0 && k < N(NEXT_MESSAGE))
+        return NEXT_MESSAGE[k];
+#undef N
+    return LIST_NONE;
+}
+
 /* Why the keys after a code + keys can't run, or NULL if they can. */
 static const char *bad_keys(const command_session_t *s, command_type_t type, const char *arg)
 {
-    const config_events_t *ev = &s->cfg->events;
     if (type == COMMAND_READ)
         return s->cfg->dtmf.read_messages[atoi(arg)][0] ? NULL : "no message";
     if (type == COMMAND_MACRO) {
@@ -111,23 +126,18 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
         int hz = (arg[0] - '0') * 1000 + (arg[1] - '0') * 100 + (arg[2] - '0') * 10 + (arg[3] - '0');
         return hz >= 30 && hz <= 3000 ? NULL : "frequency not 0030 to 3000 Hz:";
     }
-    if (type == COMMAND_NEXT_MESSAGE) {
-        switch (*arg) {
-        case '0': return ev->n_tail_messages ? NULL : "no tail messages";
-        case '1': return ev->n_kerchunk_messages ? NULL : "no kerchunk messages";
-        default:  return "no message list";
-        }
-    }
-    if (type != COMMAND_FORCE_ID)
+    if (type != COMMAND_FORCE_ID && type != COMMAND_NEXT_MESSAGE)
         return NULL;
-    switch (*arg) {
-    case '0': return ev->n_initial_ids ? NULL : "no initial ID";
-    case '1': return NULL;   /* impolite_id is required */
-    case '2': return ev->n_anxious_ids ? NULL : "no anxious ID";
-    case '3': return NULL;   /* with no mandatory ID, impolite_id stands in */
-    case '4': return ev->n_kerchunk_ids ? NULL : "no kerchunk ID";
-    default:  return "no ID type";
-    }
+    bool id = type == COMMAND_FORCE_ID;
+    config_list_t l = command_list(type, *arg);
+    if (l == LIST_NONE)
+        return id ? "no ID type" : "no message list";
+    /* impolite_id is required, and with no mandatory ID it stands in. */
+    if (l == LIST_IMPOLITE || l == LIST_MANDATORY_IDS || config_list_n(&s->cfg->events, l))
+        return NULL;
+    static char why[32];
+    snprintf(why, sizeof(why), "no %s %s", CONFIG_LISTS[l].label, id ? "ID" : "messages");
+    return why;
 }
 
 static bool evaluate(command_session_t *s, command_t *out)

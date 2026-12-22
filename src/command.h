@@ -64,6 +64,10 @@ void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n)
 /* Replace a frame with what plays during the mute on the repeater. */
 void command_session_fill_mute(command_session_t *s, int16_t frame[160]);
 
+/* What control op 33 N (force ID) or 34 N (next message) plays: an ID or message list,
+ * LIST_IMPOLITE, or LIST_NONE when N names nothing. */
+config_list_t command_list(command_type_t type, char key);
+
 /* The voice clip name that speaks a digit: ZERO..NINE, A, B, C, D, STAR, POUND.
  * NULL if it isn't a sequence digit. */
 const char *command_digit_clip(char digit);
