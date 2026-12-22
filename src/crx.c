@@ -19,9 +19,7 @@
  * session. A third connection closes the oldest, so a session lost on a bad link
  * can't lock anyone out. */
 #define CRX_CLIENTS 2
-#define CRX_RECENT  25    /* log lines a new connection gets, to see what just happened */
 #define CRX_LINE    200   /* a log line as sent, cut to fit */
-#define CRX_ENTRY   128   /* the longest entry taken */
 #define CRX_GROUP   "usrp-rc"
 
 typedef struct {
@@ -30,7 +28,7 @@ typedef struct {
     unsigned order;       /* connection order: the lowest is the oldest */
     char     who[40];
     char     label[48];   /* "crx (who)", as its log lines start */
-    char     in[CRX_ENTRY];
+    char     in[CRX_ENTRY + 1];
     size_t   inlen;
     bool     overlong;
     command_session_t *cmd;
@@ -183,7 +181,7 @@ static void on_accept(crx_t *x)
 /* One entry, as one transmission: each key in turn, then the unkey. */
 static void entry(crx_t *x, client_t *c, const char *line)
 {
-    char keys[CRX_ENTRY];
+    char keys[CRX_ENTRY + 1];
     size_t n = 0;
     for (const char *p = line; *p; p++) {
         char k = *p;
@@ -239,7 +237,7 @@ static void on_client(crx_t *x, client_t *c)
             }
             c->in[c->inlen] = '\0';
             if (c->overlong) {
-                LOGI("%s: entry over %d keys, DISCARDED\n", c->label, CRX_ENTRY - 1);
+                LOGI("%s: entry over %d keys, DISCARDED\n", c->label, CRX_ENTRY);
                 send_text(c, "@done fail\n");
             } else {
                 entry(x, c, c->in);

@@ -1,5 +1,6 @@
 #include "config.h"
 #include "clips.h"
+#include "crx.h"
 #include "audio.h"
 #include "ini.h"
 #include "fm_dsp.h"
@@ -183,7 +184,7 @@ static const field_t FIELDS[] = {
 
     STR("stats", "file", stats.file, "/var/local/usrp-rc/stats"),
     STR("state", "file", state.file, "/var/local/usrp-rc/state"),
-    STR("crx",   "socket", crx.socket, "/run/usrp-rc/crx.sock"),
+    STR("crx",   "socket", crx.socket, CRX_SOCKET),
     /* read_external() reads it, with the producers, and checks the path */
     STR("external", "dir", external.dir, "/run/usrp-rc/ext"),
 
