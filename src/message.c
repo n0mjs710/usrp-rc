@@ -193,10 +193,10 @@ static int check_length(const config_t *cfg, vocab_cache_t *vocab, const config_
                         const char *where)
 {
     rendered_audio_t r = render(cfg, vocab, m->name, -1.0, RENDER_CHECK);
-    int bad = r.n > (size_t)MESSAGE_MAX_SECONDS * 8000;
+    int bad = r.n > (size_t)MESSAGE_MAX_SECONDS * AUDIO_RATE;
     if (bad)
         LOGE("config: line %d: messages.%s: %zu s long%s%s, the limit is %d s\n",
-             m->line, m->name, (r.n + 7999) / 8000, where ? " during " : "", where ? where : "",
+             m->line, m->name, (r.n + AUDIO_RATE - 1) / AUDIO_RATE, where ? " during " : "", where ? where : "",
              MESSAGE_MAX_SECONDS);
     free(r.samples);
     return bad;
@@ -281,7 +281,7 @@ rendered_audio_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
     sbuf_t buf = {0};
     for (int i = 0; i < nclips; i++)
         append_clip(cfg, vocab, clips[i], &buf);
-    sbuf_scale(&buf, cfg->audio.controller_gain);
+    pcm_scale(buf.data, buf.len, cfg->audio.controller_gain);
 
     rendered_audio_t result = {.samples = buf.data, .n = buf.len};
     return result;
@@ -465,7 +465,7 @@ static void render_external(const config_t *cfg, vocab_cache_t *vocab, const cha
         for (int i = 0; i < x.n; i++) {
             if (x.w[i].gap_ms >= -1) {
                 int ms = x.w[i].gap_ms >= 0 ? x.w[i].gap_ms : cfg->audio.voice_gap_ms;
-                sbuf_append_silence(buf, (size_t)((double)ms / 1000.0 * TONE_SAMPLE_RATE));
+                sbuf_append_silence(buf, (size_t)AUDIO_MS(ms));
             } else {
                 append_clip(cfg, vocab, x.w[i].clip, buf);
             }
@@ -511,7 +511,7 @@ static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_
                 const config_voice_word_t *word = &e->voice_words[w];
                 if (word->is_gap) {
                     int ms = word->gap_ms >= 0 ? word->gap_ms : cfg->audio.voice_gap_ms;
-                    sbuf_append_silence(buf, (size_t)((double)ms / 1000.0 * TONE_SAMPLE_RATE));
+                    sbuf_append_silence(buf, (size_t)AUDIO_MS(ms));
                     continue;
                 }
                 if (word->var == VOICE_VAR_EXTERNAL) {
@@ -589,7 +589,7 @@ static rendered_audio_t render(const config_t *cfg, vocab_cache_t *vocab, const 
                         ? morse_level_override : cfg->audio.morse_level;
     sbuf_t buf = {0};
     render_into(cfg, vocab, m, morse_level, mode, &buf);
-    sbuf_scale(&buf, cfg->audio.controller_gain);
+    pcm_scale(buf.data, buf.len, cfg->audio.controller_gain);
 
     result.samples = buf.data;
     result.n       = buf.len;

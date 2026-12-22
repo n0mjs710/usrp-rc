@@ -34,7 +34,7 @@ static double rx_response(const fm_rx_config_t *c, double hz, double amp)
 {
     fm_rx_t r;
     fm_rx_init(&r, c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double ph = 0, sum = 0;
     int n = 0;
@@ -45,7 +45,7 @@ static double rx_response(const fm_rx_config_t *c, double hz, double amp)
         }
         fm_rx_process(&r, in, out, &st);
         if (b >= 25)
-            for (int j = 0; j < FM_FRAME; j++, n++)
+            for (int j = 0; j < AUDIO_FRAME; j++, n++)
                 sum += (double)out[j] * out[j];
     }
     double rms_in = amp * 32767.0 / sqrt(2.0);
@@ -56,11 +56,11 @@ static double tx_response(const fm_tx_config_t *c, double hz, double amp, double
 {
     fm_tx_t t;
     fm_tx_init(&t, c);
-    int16_t in[FM_FRAME], out[2 * FM_BLOCK];
+    int16_t in[AUDIO_FRAME], out[2 * FM_BLOCK];
     double ph = 0, sum = 0, pk = 0;
     int n = 0;
     for (int b = 0; b < 100; b++) {
-        for (int j = 0; j < FM_FRAME; j++) {
+        for (int j = 0; j < AUDIO_FRAME; j++) {
             in[j] = (int16_t)lrint(amp * 32767.0 * sin(ph));
             ph += 2 * M_PI * hz / 8000.0;
         }
@@ -245,7 +245,7 @@ static double noise_ref_db(void)
                         .close_db = 99, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double ph = 0, sum = 0;
     for (int b = 0; b < 50; b++) {
@@ -265,7 +265,7 @@ static sq_result_t run_squelch(fm_rx_config_t *c, double quieting, bool flutter)
 {
     fm_rx_t r;
     fm_rx_init(&r, c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double ph = 0;
     sq_result_t res = {-1, -1, false};
@@ -281,7 +281,7 @@ static sq_result_t run_squelch(fm_rx_config_t *c, double quieting, bool flutter)
         if (!st.carrier && was) {
             if (ms < 1200)
                 res.chopped = true;
-            int k = FM_FRAME;
+            int k = AUDIO_FRAME;
             while (k > 0 && out[k - 1] == 0)
                 k--;
             res.close_ms = ms + k / 8;   /* the first muted 1 ms step */
@@ -321,7 +321,7 @@ static void test_noise_squelch(void)
     /* rx_access = or: with keep_open, a closed squelch leaves the audio on. */
     fm_rx_t kr;
     fm_rx_init(&kr, &c);
-    int16_t kin[FM_BLOCK], kout[FM_FRAME];
+    int16_t kin[FM_BLOCK], kout[AUDIO_FRAME];
     fm_rx_status_t kst;
     double kph = 0;
     bool muted = true, heard = false;
@@ -329,7 +329,7 @@ static void test_noise_squelch(void)
         disc_block(kin, 0, false, &kph);
         kr.keep_open = b >= 5;
         fm_rx_process(&kr, kin, kout, &kst);
-        for (int j = 0; j < FM_FRAME; j++) {
+        for (int j = 0; j < AUDIO_FRAME; j++) {
             if (b < 5 && kout[j] != 0)
                 muted = false;
             if (b >= 5 && kout[j] != 0)
@@ -352,7 +352,7 @@ static int run_decode(double decode_hz, double tone_hz, double tone_amp, double 
     fm_rx_config_t c = {.discriminator = true, .tone_hz = decode_hz, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double ph = 0, tph = 0;
     int found = -1;
@@ -378,7 +378,7 @@ static int run_burst(double hz, double deg, int tail_ms)
     fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_tail_ms = tail_ms, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double ph = 0, tph = 0;
     for (int b = 0; b < 60; b++) {
@@ -404,7 +404,7 @@ static bool burst_relocks(double hz, double deg, int tail_ms)
     fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .tone_tail_ms = tail_ms, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double tph = 0;
     bool lost = false;
@@ -431,7 +431,7 @@ static int keyups_decoded(double hz, double tone_hz, int n)
     fm_rx_config_t c = {.discriminator = true, .tone_hz = hz, .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     int hits = 0;
     for (int k = 0; k < n; k++) {
@@ -460,7 +460,7 @@ static int tone_gap(int tail_ms, int gap_ms)
                         .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double tph = 0;
     int off = 0;
@@ -485,7 +485,7 @@ static int tone_lost_after(int tail_ms)
                         .gain = 1.0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t in[FM_BLOCK], out[FM_FRAME];
+    int16_t in[FM_BLOCK], out[AUDIO_FRAME];
     fm_rx_status_t st;
     double tph = 0;
     for (int b = 0; b < 100; b++) {
@@ -567,7 +567,7 @@ static void test_cpu(void)
     fm_tx_t t;
     fm_rx_init(&r, &rc);
     fm_tx_init(&t, &tc);
-    int16_t in[FM_BLOCK] = {0}, out8[FM_FRAME], out[2 * FM_BLOCK];
+    int16_t in[FM_BLOCK] = {0}, out8[AUDIO_FRAME], out[2 * FM_BLOCK];
     fm_rx_status_t st;
     double ph = 0;
     struct timespec a, b;

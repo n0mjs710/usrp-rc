@@ -5,8 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SAMPLE_RATE 8000.0
-
 /* 205 samples (25.6 ms) is the classic DTMF block: 39 Hz bins, with the closest
  * tones (697/770 Hz) landing near a null of each other's response. Sliding it
  * every 10 ms gives min_tone_ms useful resolution without shortening the window
@@ -208,11 +206,11 @@ static int step(dtmf_decoder_t *d, char key, dtmf_event_t *out)
     return n;
 }
 
-int dtmf_decoder_push(dtmf_decoder_t *d, const int16_t frame[160],
+int dtmf_decoder_push(dtmf_decoder_t *d, const int16_t frame[AUDIO_FRAME],
                       dtmf_event_t out[DTMF_MAX_EVENTS])
 {
     int n = 0;
-    for (int i = 0; i < 160; i++) {
+    for (int i = 0; i < AUDIO_FRAME; i++) {
         d->samples[d->head] = (float)frame[i] / 32768.0f;
         d->head = (d->head + 1) % WINDOW_SAMPLES;
         if (d->filled < WINDOW_SAMPLES)
@@ -253,8 +251,8 @@ int dtmf_decoder_create(dtmf_decoder_t **out, int min_tone_ms)
     static const double SCALE[3] = {1.0, 1.0 - SIDE_BIN, 1.0 + SIDE_BIN};
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 3; j++) {
-            d->low_coef[i][j]  = (float)(2.0 * cos(2.0 * M_PI * LOW_HZ[i] * SCALE[j] / SAMPLE_RATE));
-            d->high_coef[i][j] = (float)(2.0 * cos(2.0 * M_PI * HIGH_HZ[i] * SCALE[j] / SAMPLE_RATE));
+            d->low_coef[i][j]  = (float)(2.0 * cos(2.0 * M_PI * LOW_HZ[i] * SCALE[j] / AUDIO_RATE));
+            d->high_coef[i][j] = (float)(2.0 * cos(2.0 * M_PI * HIGH_HZ[i] * SCALE[j] / AUDIO_RATE));
         }
     }
 

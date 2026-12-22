@@ -137,7 +137,7 @@ struct port {
 
 static void pad(port_t *p, int ms)
 {
-    sbuf_append_silence(&p->ctrl.buf, (size_t)ms * 8u);
+    sbuf_append_silence(&p->ctrl.buf, (size_t)AUDIO_MS(ms));
 }
 
 /* Every item of controller audio comes through here. keyup_delay_ms goes ahead of one
@@ -163,7 +163,7 @@ static bool mix_playing(const port_t *p)
     return p->mix_pos < p->mix_len;
 }
 
-#define TEST_CHUNK 8000   /* one second */
+#define TEST_CHUNK AUDIO_RATE   /* one second */
 #define TEST_RAMP  40     /* 5 ms on and off, as tone_render() */
 
 static void test_fill(port_t *p, int16_t *out, size_t n)
@@ -198,7 +198,7 @@ static void ctrl_buf_clear(port_t *p)
     p->ctrl.id       = ID_NONE;
 }
 
-static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
+static void ctrl_buf_pull_frame(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now)
 {
     ctrl_buf_t *c = &p->ctrl;
     size_t filled = 0;
@@ -210,9 +210,9 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
      * that ends mid-buffer gets silence-padded and the first samples of
      * whatever chains on next are silently lost, producing an audible
      * dropout at every message handoff. */
-    while (filled < 160) {
+    while (filled < AUDIO_FRAME) {
         size_t avail = c->buf.len - c->pos;
-        size_t n     = avail < (160 - filled) ? avail : (160 - filled);
+        size_t n     = avail < (AUDIO_FRAME - filled) ? avail : (AUDIO_FRAME - filled);
         if (n > 0) {
             memcpy(out + filled, c->buf.data + c->pos, n * sizeof(int16_t));
             c->pos += n;
@@ -253,8 +253,8 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
             break;   /* nothing new queued */
     }
 
-    if (filled < 160)
-        memset(out + filled, 0, (160 - filled) * sizeof(int16_t));
+    if (filled < AUDIO_FRAME)
+        memset(out + filled, 0, (AUDIO_FRAME - filled) * sizeof(int16_t));
 }
 
 /* ── misc helpers ───────────────────────────────────────────────────────── */
@@ -976,7 +976,7 @@ void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now)
 
 void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
 {
-    double w = 2.0 * M_PI * hz / 8000.0;
+    double w = 2.0 * M_PI * hz / AUDIO_RATE;
     p->test.on    = false;
     p->test.amp   = amp;
     p->test.rc    = cos(w);
@@ -1169,7 +1169,7 @@ bool port_id_pending(const port_t *p, uint64_t *due)
     return p->id_owed;
 }
 
-void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now)
+void port_ctrl_pull(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now)
 {
     ctrl_buf_pull_frame(p, out, now);
     update_ptt(p);
@@ -1177,12 +1177,8 @@ void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now)
 
 static void mix_into(int16_t *payload, const int16_t *src, size_t n)
 {
-    for (size_t i = 0; i < n; i++) {
-        int32_t s = (int32_t)payload[i] + (int32_t)src[i];
-        if (s > 32767)  s = 32767;
-        if (s < -32768) s = -32768;
-        payload[i] = (int16_t)s;
-    }
+    for (size_t i = 0; i < n; i++)
+        payload[i] = clamp16((long)payload[i] + src[i]);
 }
 
 /* The source near its time-out, if one is: repeated, its timer running, and no more than
@@ -1224,10 +1220,10 @@ static void warning_apply(port_t *p, int16_t *payload, uint64_t now)
         p->warn_len = r.samples ? r.n : 0;
         p->warn_pos = 0;
     }
-    for (size_t done = 0; done < 160 && p->warn_len; ) {
+    for (size_t done = 0; done < AUDIO_FRAME && p->warn_len; ) {
         size_t n = p->warn_len - p->warn_pos;
-        if (n > 160 - done)
-            n = 160 - done;
+        if (n > AUDIO_FRAME - done)
+            n = AUDIO_FRAME - done;
         mix_into(payload + done, p->warn_buf + p->warn_pos, n);
         done += n;
         p->warn_pos += n;
@@ -1243,8 +1239,8 @@ void port_mix_apply(port_t *p, int16_t *payload, uint64_t now)
         return;
     }
     size_t n = p->mix_len - p->mix_pos;
-    if (n > 160)
-        n = 160;
+    if (n > AUDIO_FRAME)
+        n = AUDIO_FRAME;
     mix_into(payload, p->mix_buf + p->mix_pos, n);
     p->mix_pos += n;
     if (p->mix_pos >= p->mix_len) {

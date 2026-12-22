@@ -1,14 +1,13 @@
 #include "vocab.h"
 #include "log.h"
 #include "util.h"
+#include "audio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <dirent.h>
-
-#define VOCAB_EXPECTED_RATE 8000
 
 typedef struct {
     char     name[64];
@@ -70,9 +69,9 @@ static int load_wav(const char *path, int16_t **out, size_t *out_n)
                 fseek(fp, (long)csize + (long)(csize & 1), SEEK_CUR);
                 continue;
             }
-            if (csize / 2 > (uint32_t)MESSAGE_MAX_SECONDS * VOCAB_EXPECTED_RATE) {
+            if (csize / 2 > (uint32_t)MESSAGE_MAX_SECONDS * AUDIO_RATE) {
                 LOGE("vocab: %s: %u s long, the limit is %d s\n",
-                     path, csize / 2 / VOCAB_EXPECTED_RATE, MESSAGE_MAX_SECONDS);
+                     path, csize / 2 / AUDIO_RATE, MESSAGE_MAX_SECONDS);
                 fclose(fp);
                 free(samples);
                 return -1;
@@ -99,9 +98,9 @@ static int load_wav(const char *path, int16_t **out, size_t *out_n)
         free(samples);
         return -1;
     }
-    if (rate != VOCAB_EXPECTED_RATE) {
+    if (rate != AUDIO_RATE) {
         LOGW("vocab: %s: sample rate %u Hz != %d Hz — load anyway (unresampled)\n",
-                path, rate, VOCAB_EXPECTED_RATE);
+                path, rate, AUDIO_RATE);
     }
 
     *out    = samples;

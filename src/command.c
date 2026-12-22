@@ -7,9 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FRAME_MS      20
-#define FRAME_SAMPLES 160
-
 struct command_session {
     const config_t *cfg;
     dtmf_decoder_t *decoder;   /* NULL for a session that gets keys, not audio */
@@ -248,9 +245,9 @@ static void on_digit(command_session_t *s, char digit, bool *terminated)
     }
 }
 
-bool command_session_frame(command_session_t *s, const int16_t frame[160], command_t *out)
+bool command_session_frame(command_session_t *s, const int16_t frame[AUDIO_FRAME], command_t *out)
 {
-    s->now_ms += FRAME_MS;
+    s->now_ms += AUDIO_FRAME_MS;
 
     dtmf_event_t events[DTMF_MAX_EVENTS];
     int n = dtmf_decoder_push(s->decoder, frame, events);
@@ -358,9 +355,9 @@ bool command_session_entry(const command_session_t *s)
     return s->entry;
 }
 
-void command_session_fill_mute(command_session_t *s, int16_t frame[160])
+void command_session_fill_mute(command_session_t *s, int16_t frame[AUDIO_FRAME])
 {
-    for (int i = 0; i < FRAME_SAMPLES; i++) {
+    for (int i = 0; i < AUDIO_FRAME; i++) {
         if (!s->cover_len) {
             frame[i] = 0;
             continue;

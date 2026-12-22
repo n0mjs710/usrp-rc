@@ -47,7 +47,7 @@ int morse_has_code(char ch)
 
 static void sbuf_append_silence_s(sbuf_t *b, double seconds)
 {
-    sbuf_append_silence(b, (size_t)(seconds * MORSE_SAMPLE_RATE));
+    sbuf_append_silence(b, (size_t)(seconds * AUDIO_RATE));
 }
 
 int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,

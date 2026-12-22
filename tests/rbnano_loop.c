@@ -55,7 +55,7 @@ int main(void)
     fm_tx_init(&tx, &tc);
     fm_rx_init(&rx, &rc);
 
-    int16_t in[FM_BLOCK], out[2 * FM_BLOCK], frame[FM_FRAME], voice[FM_FRAME];
+    int16_t in[FM_BLOCK], out[2 * FM_BLOCK], frame[AUDIO_FRAME], voice[AUDIO_FRAME];
     double ph = 0, prev = 0;
     long t = 0;
     int fill = 0, block = 0, detected = -1;
@@ -79,7 +79,7 @@ int main(void)
         if (st.tone && detected < 0)
             detected = block * 20;
         if (block >= 50 && block < REVERSE_AT)
-            for (int j = 0; j < FM_FRAME; j++, vn++)
+            for (int j = 0; j < AUDIO_FRAME; j++, vn++)
                 vsum += (double)frame[j] * frame[j];
 
         double amp, phase = tone_phase(in, FM_BLOCK, 100.0, t, &amp);
@@ -90,7 +90,7 @@ int main(void)
         prev = phase;
         t += FM_BLOCK;
 
-        for (int j = 0; j < FM_FRAME; j++, ph += 2 * M_PI * 1000.0 / 8000.0)
+        for (int j = 0; j < AUDIO_FRAME; j++, ph += 2 * M_PI * 1000.0 / 8000.0)
             voice[j] = (int16_t)lrint(0.3 * 32767.0 * sin(ph));
         fm_tx_process(&tx, voice, block >= REVERSE_AT ? FM_TONE_REVERSE : FM_TONE_ON, out);
         pcm_write(&play, out, FM_BLOCK);

@@ -2,10 +2,11 @@
 
 #include <stdint.h>
 
+#include "audio.h"
 #include "usrp_protocol.h"   /* USRP_OPUS_MAX_BYTES: the encoder makes nothing the link can't carry */
 
 /* Largest frame decoded: 60 ms at 8 kHz, whatever this side sends. */
-#define OPUS_MAX_DECODE_SAMPLES 480
+#define OPUS_MAX_DECODE_SAMPLES AUDIO_MS(60)
 
 typedef struct opus_codec opus_codec_t;
 
@@ -39,10 +40,10 @@ int opus_codec_encode_key(opus_codec_t *c, uint8_t *out_opus);
 int opus_codec_decode(opus_codec_t *c, const uint8_t *in_opus, int in_len,
                       int16_t *out_pcm);
 
-/* PCM samples per frame: frame_ms * 8 at 8 kHz. */
+/* PCM samples per Opus frame. */
 int opus_codec_frame_samples(const opus_codec_t *c);
 
-/* Fill out_pcm with `samples` of loss concealment (a multiple of 160, up to
+/* Fill out_pcm with `samples` of loss concealment (a multiple of AUDIO_FRAME, up to
  * frame_samples()). Returns samples written, or negative on error. */
 int opus_codec_conceal(opus_codec_t *c, int16_t *out_pcm, int samples);
 

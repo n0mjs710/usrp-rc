@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio.h"
 #include "config.h"
 #include "vocab.h"
 #include <stdint.h>
@@ -108,7 +109,7 @@ bool port_local_timed_out(const port_t *p);
 /* Pulls the next 160-sample controller-audio frame (CT/hang-silence/ID/
  * timeout messages) for the mmdvm TX pacing timer, while PTT is on. Always
  * fills 160 samples, silence-padded on underrun. */
-void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now);
+void port_ctrl_pull(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now);
 
 /* Additively mixes any in-flight impolite-ID audio into an outgoing 160-
  * sample mmdvm TX frame (repeat, link-forward, or controller-pull path —

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -33,7 +35,7 @@ void dtmf_decoder_destroy(dtmf_decoder_t *d);
 void dtmf_decoder_reset(dtmf_decoder_t *d);
 
 /* Feed one 160-sample frame. Returns the number of events written to out. */
-int dtmf_decoder_push(dtmf_decoder_t *d, const int16_t frame[160],
+int dtmf_decoder_push(dtmf_decoder_t *d, const int16_t frame[AUDIO_FRAME],
                       dtmf_event_t out[DTMF_MAX_EVENTS]);
 
 /* How long the current valid tone has been held; 0 if none is active. */

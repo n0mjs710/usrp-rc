@@ -44,7 +44,7 @@ static void shipped(const short *s, long n, double hz)
                         .open_db = 5, .close_db = 2, .strong_db = 8, .weak_tail_ms = 0};
     fm_rx_t r;
     fm_rx_init(&r, &c);
-    int16_t out[FM_FRAME];
+    int16_t out[AUDIO_FRAME];
     fm_rx_status_t st;
     bool was = false, carrier = false;
     long on_blocks = 0, blocks = n / FM_BLOCK;

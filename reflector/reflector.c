@@ -336,10 +336,12 @@ static bool has_target(int from, codec_t codec)
  * numbers count 20 ms frames, as usrp-rc does for Opus. */
 
 #define FRAME       USRP_AUDIO_FRAMES
+/* The codec works in usrp-rc's frames, the packets carry USRP frames: the same size. */
+_Static_assert(USRP_AUDIO_FRAMES == AUDIO_FRAME, "a USRP voice packet is one audio frame");
 #define MAX_GAP     6                    /* frames of loss filled in; more resyncs */
 
 static opus_codec_t *g_opus;
-static int16_t  enc_pcm[480];
+static int16_t  enc_pcm[OPUS_MAX_DECODE_SAMPLES];
 static int      enc_n;                   /* samples accumulated */
 static uint32_t enc_seq;                 /* seq of the first accumulated frame */
 static uint32_t pcm_next;                /* next PCM seq expected */
@@ -423,7 +425,7 @@ static void send_pcm_frames(int from, const int16_t *pcm, int samples, uint32_t 
 /* Opus in, PCM out. A lost packet is covered by Opus loss concealment. */
 static void dec_push(int from, const usrp_packet_t *p)
 {
-    int16_t pcm[480];
+    int16_t pcm[OPUS_MAX_DECODE_SAMPLES];
     if (opus_synced) {
         int32_t gap = (int32_t)(p->seq - opus_next);
         if (gap < 0) {

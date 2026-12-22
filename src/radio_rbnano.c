@@ -82,7 +82,7 @@ struct radio {
     int     capfill;
     bool    keyed;
 
-    int16_t txframe[FM_FRAME];
+    int16_t txframe[AUDIO_FRAME];
     bool    have_tx;          /* a frame was sent for this block */
     bool    ptt;              /* the controller wants the transmitter on */
     bool    ptt_line;         /* the PTT line is on */
@@ -221,7 +221,7 @@ fail:
     return -1;
 }
 
-static void rbnano_send(radio_t *r, const int16_t frame[160])
+static void rbnano_send(radio_t *r, const int16_t frame[AUDIO_FRAME])
 {
     memcpy(r->txframe, frame, sizeof(r->txframe));
     r->have_tx = true;
@@ -263,7 +263,7 @@ static void process_block(radio_t *r, uint64_t now)
     /* Back from a stall with the transmitter still wanted. */
     if (r->ptt)
         set_line(r, true);
-    int16_t frame[FM_FRAME];
+    int16_t frame[AUDIO_FRAME];
     fm_rx_status_t st;
     /* With rx_access = or, a tone keeps the audio on with the noise squelch closed: the
      * tone as it stands before this block. */
@@ -509,7 +509,7 @@ int radio_rbnano_rx_level(void)
     printf("rb-nano receive level, one line each second. %sCtrl-C to stop.\n",
            keys ? "+ and - step rx_boost_db. " : "");
 
-    int16_t buf[FM_BLOCK], frame[FM_FRAME];
+    int16_t buf[FM_BLOCK], frame[AUDIO_FRAME];
     int fill = 0, blocks = 0, peak = 0;
     int settle = LEVEL_BLOCKS;   /* the first second is not shown: the codec's start
                                   * transient and the noise envelope settling */
@@ -635,7 +635,7 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
            c.tx_limit_off ? " (none: tx_limit = 0)" : "");
     gpio_set(ptt, true);
 
-    int16_t frame[FM_FRAME], out[2 * FM_BLOCK];
+    int16_t frame[AUDIO_FRAME], out[2 * FM_BLOCK];
     long n = 0, m = 0;
     bool show = true;
     int rc_out = 0;
@@ -709,8 +709,8 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
             continue;
         const int16_t *in = NULL;
         if (mode == MODE_LOUD) {
-            for (int i = 0; i < FM_FRAME; i++, n++)
-                frame[i] = (int16_t)lrint(32000.0 * sin(2.0 * M_PI * 1000.0 * (double)n / 8000.0));
+            for (int i = 0; i < AUDIO_FRAME; i++, n++)
+                frame[i] = (int16_t)lrint(32000.0 * sin(2.0 * M_PI * 1000.0 * (double)n / AUDIO_RATE));
             in = frame;
         }
         fm_tx_process(&tx, in, FM_TONE_ON, out);
@@ -719,7 +719,7 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
             double amp = 32767.0 * (c.tx_tone == TX_TONE_MAIN ? 1.0 - c.tx_tone_level : 1.0);
             for (int i = 0; i < FM_BLOCK; i++, m++) {
                 double v = out[2 * i] + amp * sin(2.0 * M_PI * 1000.0 * (double)m / FM_RATE);
-                out[2 * i] = (int16_t)lrint(fmax(-32767.0, fmin(32767.0, v)));
+                out[2 * i] = sat16(v);
             }
         }
         if (pcm_write(&play, out, FM_BLOCK) < 0) {

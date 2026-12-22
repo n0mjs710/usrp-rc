@@ -1,4 +1,5 @@
 #include "config.h"
+#include "audio.h"
 #include "ini.h"
 #include "fm_dsp.h"
 #include "log.h"
@@ -2268,7 +2269,7 @@ static void validate_rbnano(config_rbnano_t *c)
         ini_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
-    if (c->tx_chicken_ms % 20 != 0)
+    if (c->tx_chicken_ms % AUDIO_FRAME_MS != 0)
         ini_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
@@ -2296,9 +2297,9 @@ static void validate(const ini_t *es, const config_t *cfg)
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
-    if (cfg->link.jitter_prefill_ms % 20 != 0)
+    if (cfg->link.jitter_prefill_ms % AUDIO_FRAME_MS != 0)
         ini_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
-    if (cfg->link.opus_frame_ms % 20 != 0)
+    if (cfg->link.opus_frame_ms % AUDIO_FRAME_MS != 0)
         ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
     if (cfg->link.enabled) {
         if (cfg->link.remote_host[0] == '\0')

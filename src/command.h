@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio.h"
 #include "config.h"
 
 #include <stdint.h>
@@ -38,7 +39,7 @@ void command_session_destroy(command_session_t *s);
 
 /* Feed one 160-sample frame of received audio, before any delay or muting.
  * Returns true if the terminator digit (D) completed a valid command. */
-bool command_session_frame(command_session_t *s, const int16_t frame[160], command_t *out);
+bool command_session_frame(command_session_t *s, const int16_t frame[AUDIO_FRAME], command_t *out);
 
 /* The transmission ended: evaluate what was entered and start clean for the next
  * one. Returns true if a valid command was entered. */
@@ -62,7 +63,7 @@ bool command_session_entry(const command_session_t *s);
 void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n);
 
 /* Replace a frame with what plays during the mute on the repeater. */
-void command_session_fill_mute(command_session_t *s, int16_t frame[160]);
+void command_session_fill_mute(command_session_t *s, int16_t frame[AUDIO_FRAME]);
 
 /* What control op 33 N (force ID) or 34 N (next message) plays: an ID or message list,
  * LIST_IMPOLITE, or LIST_NONE when N names nothing. */

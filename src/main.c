@@ -1,3 +1,4 @@
+#include "audio.h"
 #include "config.h"
 #include "usrp_protocol.h"
 #include "radio.h"
@@ -56,7 +57,7 @@ static void sig_handler(int sig)
     g_stop = 1;
 }
 
-#define ECHO_SAMPLES (10 * 8000)
+#define ECHO_SAMPLES (10 * AUDIO_RATE)
 
 typedef struct {
     config_t        cfg;
@@ -112,7 +113,7 @@ typedef struct {
     uint64_t radio_deadline;  /* the radio's next_deadline(), for the timer table */
     uint64_t ptt_start_ms;    /* set on each PTT-on edge; used to log PTT-off duration */
 
-    int16_t opus_accum[480];
+    int16_t opus_accum[OPUS_MAX_DECODE_SAMPLES];
     int     opus_accum_n;
 
     uint64_t link_recv_err_logged_ms;
@@ -120,7 +121,7 @@ typedef struct {
 
 /* ── outbound frame builders ───────────────────────────────────────────── */
 
-static void send_radio_voice(app_t *a, const int16_t frame[160])
+static void send_radio_voice(app_t *a, const int16_t frame[AUDIO_FRAME])
 {
     a->radio_ops->send(a->radio, frame);
 }
@@ -132,7 +133,7 @@ static void flush_opus_uplink(app_t *a)
     int opus_len = opus_codec_encode(a->opus, a->opus_accum, opus_buf);
     if (opus_len > 0) {
         int frame_samples = opus_codec_frame_samples(a->opus);
-        int sub_frames    = frame_samples / 160;
+        int sub_frames    = frame_samples / AUDIO_FRAME;
         uint32_t seq = a->link_tx_seq;
         a->link_tx_seq += (uint32_t)sub_frames;
         size_t pkt_len = usrp_build_opus_voice(pkt, seq, 1, opus_buf, (size_t)opus_len);
@@ -143,18 +144,10 @@ static void flush_opus_uplink(app_t *a)
 
 static void link_traffic(app_t *a);
 
-/* A gain of 1.0 leaves the audio untouched and costs nothing. */
-static void scale_frame(int16_t *f, size_t n, double gain)
-{
-    if (gain == 1.0)
-        return;
-    for (size_t i = 0; i < n; i++) {
-        long v = lround(f[i] * gain);
-        f[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-    }
-}
+/* A link packet's audio is one of our frames. */
+_Static_assert(USRP_AUDIO_FRAMES == AUDIO_FRAME, "a USRP voice packet is one audio frame");
 
-static void send_link_voice(app_t *a, const int16_t frame[160])
+static void send_link_voice(app_t *a, const int16_t frame[AUDIO_FRAME])
 {
     if (a->link_sock < 0)
         return;
@@ -166,8 +159,8 @@ static void send_link_voice(app_t *a, const int16_t frame[160])
         return;
     }
     int frame_samples = opus_codec_frame_samples(a->opus);
-    memcpy(a->opus_accum + a->opus_accum_n, frame, 160 * sizeof(int16_t));
-    a->opus_accum_n += 160;
+    memcpy(a->opus_accum + a->opus_accum_n, frame, AUDIO_FRAME * sizeof(int16_t));
+    a->opus_accum_n += AUDIO_FRAME;
     if (a->opus_accum_n >= frame_samples)
         flush_opus_uplink(a);
 }
@@ -222,7 +215,7 @@ static void radio_tx_tick(void *arg, uint64_t now)
     if (port_mmdvm_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
-    int16_t frame[160];
+    int16_t frame[AUDIO_FRAME];
     if (port_link_gate_open(a->port))
         jitter_buffer_pull(a->jb, frame);
     else
@@ -314,13 +307,13 @@ static void regen_start(app_t *a, int16_t *samples, size_t n, uint64_t now)
 static void regen_tick(app_t *a, uint64_t now)
 {
     (void)now;
-    int16_t frame[160] = {0};
+    int16_t frame[AUDIO_FRAME] = {0};
     size_t left = a->regen_len - a->regen_pos;
-    size_t take = left < 160 ? left : 160;
+    size_t take = left < AUDIO_FRAME ? left : AUDIO_FRAME;
     memcpy(frame, a->regen + a->regen_pos, take * sizeof(int16_t));
     a->regen_pos += take;
     send_link_voice(a, frame);
-    a->regen_deadline += 20;
+    a->regen_deadline += AUDIO_FRAME_MS;
     if (a->regen_pos >= a->regen_len)
         regen_stop(a, "sent");
 }
@@ -525,10 +518,8 @@ static void run_command(app_t *a, const command_t *c)
         }
         int16_t *t = tone_render_dtmf(c->digits, 0, d->regen_tone_ms, d->regen_gap_ms,
                                       0, d->regen_level, &n);
-        if (t) {
-            sbuf_t b = {.data = t, .len = n, .cap = n};
-            sbuf_scale(&b, a->cfg.audio.controller_gain);
-        }
+        if (t)
+            pcm_scale(t, n, a->cfg.audio.controller_gain);
         port_queue_reply(a->port, t, n, monotonic_ms());
         break;
     }
@@ -679,14 +670,14 @@ static void local_unkey_edge(app_t *a, uint64_t now)
     if (have)
         run_command(a, &c);
     if (echo) {
-        LOGI("echo: playing back %.1f s\n", (double)echo_len / 8000.0);
+        LOGI("echo: playing back %.1f s\n", (double)echo_len / AUDIO_RATE);
         port_queue_reply(a->port, echo, echo_len, now);
     }
 }
 
-/* One 160-sample frame of received RF audio, fanned out to the local repeat path and
+/* One frame of received RF audio, fanned out to the local repeat path and
  * the link. */
-static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
+static void radio_rx_frame(void *arg, const int16_t frame_in[AUDIO_FRAME], uint64_t now)
 {
     app_t *a = arg;
     /* Ahead of the delay line, so with STE on the mute beats the tone out. */
@@ -714,13 +705,13 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
      * buffer has filled, silence (not silence-by-omission) until then,
      * so both flows key up immediately but with a gapless, delayed
      * audio stream instead of a dropout. */
-    int16_t ste_out[160];
+    int16_t ste_out[AUDIO_FRAME];
     if (!ste_push(a->ste, frame_in, ste_out))
         memset(ste_out, 0, sizeof(ste_out));
 
     /* During a DTMF mute the repeater carries dtmf.cover_message and the link silence:
      * a cover tone from here must not pass for one at the far end. */
-    int16_t cover[160], silence[160] = {0};
+    int16_t cover[AUDIO_FRAME], silence[AUDIO_FRAME] = {0};
     const int16_t *local = ste_out, *link = ste_out;
     if (muted) {
         command_session_fill_mute(a->cmd, cover);
@@ -730,22 +721,22 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
 
     /* What was repeated, so the playback can't carry DTMF either. */
     if (a->echo_recording && a->echo_len < ECHO_SAMPLES) {
-        size_t n = ECHO_SAMPLES - a->echo_len < 160 ? ECHO_SAMPLES - a->echo_len : 160;
+        size_t n = ECHO_SAMPLES - a->echo_len < AUDIO_FRAME ? ECHO_SAMPLES - a->echo_len : AUDIO_FRAME;
         memcpy(a->echo + a->echo_len, local, n * sizeof(int16_t));
         a->echo_len += n;
     }
 
     /* Flow 1: local repeat, radio RX -> radio TX (+ impolite-ID mix). */
-    int16_t frame[160];
+    int16_t frame[AUDIO_FRAME];
     memcpy(frame, local, sizeof(frame));
     port_mix_apply(a->port, frame, now);
     send_radio_voice(a, frame);
 
     /* Flow 2: radio RX -> link TX. */
     if (a->link_keyed && a->local_to_link) {
-        int16_t up[160];
+        int16_t up[AUDIO_FRAME];
         memcpy(up, link, sizeof(up));
-        scale_frame(up, 160, a->cfg.link.send_gain);
+        pcm_scale(up, AUDIO_FRAME, a->cfg.link.send_gain);
         send_link_voice(a, up);
     }
 }
@@ -847,7 +838,7 @@ static void handle_link(app_t *a)
             jitter_buffer_flush(a->jb);
 
         if (pkt.has_audio) {
-            scale_frame(pkt.audio, 160, a->cfg.link.receive_gain);
+            pcm_scale(pkt.audio, USRP_AUDIO_FRAMES, a->cfg.link.receive_gain);
             if (keep)
                 jitter_buffer_push(a->jb, pkt.audio);
         } else if (pkt.type == USRP_TYPE_OPUS && pkt.opus_len > 0) {
@@ -855,9 +846,9 @@ static void handle_link(app_t *a)
             int16_t pcm[OPUS_MAX_DECODE_SAMPLES];
             int dn = opus_codec_decode(a->opus, pkt.opus, (int)pkt.opus_len, pcm);
             if (dn > 0)
-                scale_frame(pcm, (size_t)dn, a->cfg.link.receive_gain);
-            for (int i = 0; keep && i < dn / 160; i++)
-                jitter_buffer_push(a->jb, pcm + i * 160);
+                pcm_scale(pcm, (size_t)dn, a->cfg.link.receive_gain);
+            for (int i = 0; keep && i < dn / AUDIO_FRAME; i++)
+                jitter_buffer_push(a->jb, pcm + i * AUDIO_FRAME);
         }
     }
 }

@@ -109,13 +109,6 @@ static double first_order_gain(double b0, double b1, double a1, double hz)
     return sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
-static int16_t sat16(double x)
-{
-    if (x > 32767.0)  return 32767;
-    if (x < -32768.0) return -32768;
-    return (int16_t)lrint(x);
-}
-
 /* ── receive ─────────────────────────────────────────────────────────────── */
 
 const double fm_ctcss_hz[FM_CTCSS_N] = {
@@ -280,7 +273,7 @@ static void tone_block(fm_rx_t *r)
         r->tone = r->tone_frac >= TONE_OPEN && r->gate_pass >= TONE_PASSES;
 }
 
-void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],
+void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[AUDIO_FRAME],
                    fm_rx_status_t *st)
 {
     const double na = 1.0 - exp(-1.0 / (FM_RATE * NOISE_TAU));
@@ -333,7 +326,7 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
     if (squelch) {
         /* Mute each 1 ms step with the squelch closed: the open part of the block goes
          * on, so a fast close cuts the noise inside the frame. */
-        for (int j = 0; j < FM_FRAME && !r->keep_open; j++)
+        for (int j = 0; j < AUDIO_FRAME && !r->keep_open; j++)
             if (!open[j / 8])
                 out[j] = 0;
         st->carrier = r->sq != FM_SQ_CLOSED;
