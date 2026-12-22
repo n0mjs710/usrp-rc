@@ -6,8 +6,11 @@ End-user setup and configuration are in [README.md](README.md).
 ## Design
 
 `usrp-rc` is an epoll daemon with one main loop. `src/port.c` is the repeater state
-machine. `src/main.c` feeds it: the link socket, the timers, the commands and the
-schedule. The radio is behind `src/radio.h`, two interfaces with one set of
+machine. `src/main.c` feeds it: the timers, the commands, the schedule, and what goes
+to the link and when. The link is behind `src/link.h`: the socket, the USRP packets
+(PCM or Opus), keying, receive, the jitter buffer and registration, reporting to main.c
+through callbacks as the radio does, and tested on its own (`tests/link_test.c`). The
+radio is behind `src/radio.h`, two interfaces with one set of
 operations: `radio_mmdvm.c` (MMDVM-Host's FM Network protocol over UDP) and
 `radio_rbnano.c` (the rb-nano board: the H3 codec through `pcm.c` and `mixer.c`, GPIO
 through `gpio.c`, the audio processing in `fm_dsp.c`). The board's pins, and the setup
@@ -165,7 +168,7 @@ The stateful pieces, and where their state lives:
 | Repeater down | `down`, and the state file | Repeater command |
 | Link mode | `link_mode`: off, rx or tx (the port's copy picks the courtesy tone) | Link commands, macros, auto-off |
 | Link uplink | Derived: `update_link_tx()`; `local_to_link` per transmission | Keyups, regen, link and down commands |
-| Receive, both sides | Radio: `rx_keyed`, and in the interface its key state and watchdog. Link: `prev_link_keyup`, its watchdog, the jitter buffer | Packets or capture blocks, watchdog timers |
+| Receive, both sides | Radio: `rx_keyed`, and in the interface its key state and watchdog. Link: in link.c, its receive state, watchdog and jitter buffer | Packets or capture blocks, watchdog timers |
 | Regen | `regen` buffer, position, deadline | Its own 20 ms row in `TIMERS` |
 | DTMF | Decoder debounce; entry digits, capture, mute | Received frames |
 | STE | Delay line, lead trim | Received frames |

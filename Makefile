@@ -36,6 +36,7 @@ SRCS = src/main.c \
        src/usrp_protocol.c \
        src/fm_protocol.c \
        src/opus_codec.c \
+       src/link.c \
        src/jitter_buffer.c \
        src/tone.c \
        src/morse.c \
@@ -130,6 +131,13 @@ CONFIG_TEST_OBJS = $(filter-out $(BUILDDIR)/src/port.o,$(HARNESS_OBJS))
 $(CONFIG_TEST): $(BUILDDIR)/tests/config_test.o $(CONFIG_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
+LINK_TEST = $(BUILDDIR)/tests/link_test
+LINK_TEST_OBJS = $(BUILDDIR)/src/link.o $(BUILDDIR)/src/jitter_buffer.o $(BUILDDIR)/src/net.o \
+                 $(BUILDDIR)/src/opus_codec.o $(CONFIG_TEST_OBJS)
+
+$(LINK_TEST): $(BUILDDIR)/tests/link_test.o $(LINK_TEST_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 SETTINGS_LIST = $(BUILDDIR)/tests/settings_list
 
 $(SETTINGS_LIST): $(BUILDDIR)/tests/settings_list.o $(CONFIG_TEST_OBJS)
@@ -163,11 +171,12 @@ bench: $(BENCH) $(RBNANO_LOOP)
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) \
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
        $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(USRP_TEST)
+	./$(LINK_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
