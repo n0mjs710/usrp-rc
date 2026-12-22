@@ -144,6 +144,46 @@ static int setup_codec(int card, const config_rbnano_t *c)
     return mixer_apply(card, S, (int)(sizeof(S) / sizeof(S[0])));
 }
 
+/* The codec found and set up as at start: its card, and the device in `device`, or -1. */
+static int open_codec(const config_rbnano_t *c, char device[16])
+{
+    int card = mixer_find_card(CARD_NAME);
+    if (card < 0 || setup_codec(card, c) < 0)
+        return -1;
+    snprintf(device, 16, "hw:%d,0", card);
+    return card;
+}
+
+/* The two streams, as the interface and the level tools all run them. */
+static int open_capture(pcm_t *p, const char *device)
+{
+    return pcm_open(p, device, true, FM_RATE, 1, FM_BLOCK, CAP_PERIODS, 0);
+}
+
+static int open_playback(pcm_t *p, const char *device)
+{
+    return pcm_open(p, device, false, FM_RATE, 2, FM_BLOCK, PLAY_PERIODS, PREFILL_BLOCKS * FM_BLOCK);
+}
+
+#define IN_USE "rb-nano: the codec is in use: stop the service first (sudo systemctl stop usrp-rc)\n"
+
+/* The clipper's level as a fraction of full scale; 0 = no clipper. */
+static double tx_limit(const config_rbnano_t *c)
+{
+    return c->tx_limit_off ? 0.0 : pow(10.0, c->tx_limit_db / 20.0);
+}
+
+static fm_tx_config_t tx_config(const config_rbnano_t *c)
+{
+    return (fm_tx_config_t){
+        .preemphasis = c->tx_audio == AUDIO_FLAT,
+        .limit = tx_limit(c),
+        .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
+        .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
+        .reverse_deg = c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_DEG : REVERSE_DEG,
+    };
+}
+
 static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const radio_events_t *ev)
 {
     radio_t *r = calloc(1, sizeof(*r));
@@ -166,13 +206,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         .tone_tail_ms = c->rx_tone_tail_ms,
         .gain = c->rx_gain,
     };
-    fm_tx_config_t tc = {
-        .preemphasis = c->tx_audio == AUDIO_FLAT,
-        .limit = c->tx_limit_off ? 0.0 : pow(10.0, c->tx_limit_db / 20.0),
-        .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
-        .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
-        .reverse_deg = c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_DEG : REVERSE_DEG,
-    };
+    fm_tx_config_t tc = tx_config(c);
     fm_rx_init(&r->rx, &rc);
     fm_tx_init(&r->tx, &tc);
     r->burst_blocks = c->tx_ste == TX_STE_CHICKEN     ? c->tx_chicken_ms / 20
@@ -190,15 +224,9 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
         && (r->ctcss_fd = gpio_open(PIN_CTCSS, false, true, DEBOUNCE_MS, "ctcss")) < 0)
         goto fail;
 
-    int card = mixer_find_card(CARD_NAME);
     char device[16];
-    snprintf(device, sizeof(device), "hw:%d,0", card);
-    if (card < 0 || setup_codec(card, c) < 0)
-        goto fail;
-    if (pcm_open(&r->cap, device, true, FM_RATE, 1, FM_BLOCK, CAP_PERIODS, 0) < 0)
-        goto fail;
-    if (pcm_open(&r->play, device, false, FM_RATE, 2, FM_BLOCK, PLAY_PERIODS,
-                 PREFILL_BLOCKS * FM_BLOCK) < 0)
+    if (open_codec(c, device) < 0 || open_capture(&r->cap, device) < 0
+        || open_playback(&r->play, device) < 0)
         goto fail;
 
     poll_capture(r, true);
@@ -494,13 +522,12 @@ int radio_rbnano_rx_level(void)
                          .open_db = 1000, .close_db = 1000, .strong_db = 1000, .gain = 1.0};
     fm_rx_t rx;
     pcm_t cap = {.fd = -1};
-    int card = mixer_find_card(CARD_NAME);
     char device[16];
-    snprintf(device, sizeof(device), "hw:%d,0", card);
-    if (card < 0 || setup_codec(card, &c) < 0)
+    int card = open_codec(&c, device);
+    if (card < 0)
         return -1;
-    if (pcm_open(&cap, device, true, FM_RATE, 1, FM_BLOCK, CAP_PERIODS, 0) < 0) {
-        LOGE("rb-nano: the codec is in use: stop the service first (sudo systemctl stop usrp-rc)\n");
+    if (open_capture(&cap, device) < 0) {
+        LOGE(IN_USE);
         return -1;
     }
     fm_rx_init(&rx, &rc);
@@ -599,15 +626,13 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
     static const char *const MODE_NAME[] = {"CTCSS only", "clean 1 kHz", "loud 1 kHz"};
     config_rbnano_t c = *cfg;
     bool tone = c.tx_tone != TX_TONE_NONE;
-    int card = mixer_find_card(CARD_NAME);
     char device[16];
-    snprintf(device, sizeof(device), "hw:%d,0", card);
-    if (card < 0 || setup_codec(card, &c) < 0)
+    int card = open_codec(&c, device);
+    if (card < 0)
         return -1;
     pcm_t play = {.fd = -1};
-    if (pcm_open(&play, device, false, FM_RATE, 2, FM_BLOCK, PLAY_PERIODS,
-                 PREFILL_BLOCKS * FM_BLOCK) < 0) {
-        LOGE("rb-nano: the codec is in use: stop the service first (sudo systemctl stop usrp-rc)\n");
+    if (open_playback(&play, device) < 0) {
+        LOGE(IN_USE);
         return -1;
     }
     int ptt = gpio_open(PIN_PTT, true, false, 0, "ptt");
@@ -615,12 +640,7 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
         pcm_close(&play);
         return -1;
     }
-    fm_tx_config_t tc = {
-        .preemphasis = c.tx_audio == AUDIO_FLAT,
-        .limit = c.tx_limit_off ? 0.0 : pow(10.0, c.tx_limit_db / 20.0),
-        .tone_hz = tone ? c.tx_tone_hz : 0, .tone_level = c.tx_tone_level,
-        .tone_aux = c.tx_tone == TX_TONE_AUX,
-    };
+    fm_tx_config_t tc = tx_config(&c);
     fm_tx_t tx;
     fm_tx_init(&tx, &tc);
 
@@ -686,7 +706,7 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
                     /* The tone's share moves the highest tx_limit. */
                     max_db = config_tx_limit_max_db(&c);
                     c.tx_limit_db = fmax(-30.0, fmin(max_db, c.tx_limit_db));
-                    tx.c.limit = c.tx_limit_off ? 0.0 : pow(10.0, c.tx_limit_db / 20.0);
+                    tx.c.limit = tx_limit(&c);
                     break;
                 }
                 case '<': case ',': case '>': case '.': {
