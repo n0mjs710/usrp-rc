@@ -33,7 +33,7 @@
 #include <math.h>
 #include <time.h>
 
-#define DEFAULT_CONFIG "/etc/usrp-rc/usrp-rc.conf"
+#define DEFAULT_CONFIG SYSCONFDIR "/usrp-rc/usrp-rc.conf"
 #define MAX_EVENTS 8
 
 /* No-packet timeout on the link before we treat it as unkeyed even without an
@@ -1071,7 +1071,7 @@ int main(int argc, char *argv[])
 
     const char *vocab_dirs[] = {
         "user_8k", "vocab_8k",
-        "/usr/local/share/usrp-rc/user_8k", "/usr/local/share/usrp-rc/vocab_8k",
+        DATADIR "/user_8k", DATADIR "/vocab_8k",
     };
     if (vocab_cache_create(&a->vocab, vocab_dirs, 4) != 0) {
         LOGE("usrp-rc: failed to init vocab cache\n");

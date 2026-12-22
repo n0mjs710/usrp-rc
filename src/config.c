@@ -182,8 +182,8 @@ static const field_t FIELDS[] = {
     INT("dtmf",  "regen_lead_ms", dtmf.regen_lead_ms, 0, 2000, "200"),
     DBL("dtmf",  "regen_level",   dtmf.regen_level, 0, 1, "0.5"),
 
-    STR("stats", "file", stats.file, "/var/local/usrp-rc/stats"),
-    STR("state", "file", state.file, "/var/local/usrp-rc/state"),
+    STR("stats", "file", stats.file, STATEDIR "/stats"),
+    STR("state", "file", state.file, STATEDIR "/state"),
     STR("crx",   "socket", crx.socket, CRX_SOCKET),
     /* read_external() reads it, with the producers, and checks the path */
     STR("external", "dir", external.dir, "/run/usrp-rc/ext"),
@@ -235,7 +235,7 @@ static const char *const ELEM_TYPES[] = {"cw", "voice", "tone", "dtmf", NULL};
 /* Searched in order, like the vocab directories: a working-directory copy
  * for running from a source tree, then the installed one. */
 static const char *const TONE_CATALOGS[] = {
-    "tones.conf", "/usr/local/share/usrp-rc/tones.conf",
+    "tones.conf", DATADIR "/tones.conf",
 };
 
 static void make_path(char *buf, size_t bufsz, const char *section, const char *key)

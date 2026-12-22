@@ -12,6 +12,11 @@ STATEDIR   ?= /var/local/usrp-rc
 CC      ?= gcc
 CFLAGS  += -std=c11 -O2 -Wall -Wextra -D_GNU_SOURCE -fPIE \
             $(shell pkg-config --cflags opus)
+# The one source of the install paths: the program, the unit file and the defaults take
+# them from here. After a change, make clean: make doesn't see a change of flags.
+CFLAGS  += -DDATADIR='"$(DATADIR)"' -DSYSCONFDIR='"$(SYSCONFDIR)"' -DSTATEDIR='"$(STATEDIR)"'
+SUBST    = sed -e '/^\# The template/d' -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@SYSCONFDIR@|$(SYSCONFDIR)|g' \
+               -e 's|@STATEDIR@|$(STATEDIR)|g'
 LDFLAGS += -pie -pthread
 LDLIBS  += $(shell pkg-config --libs opus) -lm
 
@@ -179,7 +184,8 @@ install: $(TARGET) $(CRX)
 	install -Dm644 usrp-rc.conf.sample         $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.sample
 	install -Dm644 usrp-rc.conf.full           $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.full
 	install -Dm644 tones.conf                  $(DESTDIR)$(DATADIR)/tones.conf
-	install -Dm644 systemd/usrp-rc.service     $(DESTDIR)$(UNITDIR)/usrp-rc.service
+	@mkdir -p $(DESTDIR)$(UNITDIR)
+	$(SUBST) systemd/usrp-rc.service.in > $(DESTDIR)$(UNITDIR)/usrp-rc.service
 	install -dm755 $(DESTDIR)$(STATEDIR)
 	@# The stock set is replaced as a whole; site clips belong in user_8k/.
 	@mkdir -p $(DESTDIR)$(DATADIR)/vocab_8k

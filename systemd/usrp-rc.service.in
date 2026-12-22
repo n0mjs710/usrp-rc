@@ -1,3 +1,4 @@
+# The template for usrp-rc.service: make install fills in the directories.
 [Unit]
 Description=usrp-rc - Repeater Controller
 Documentation=https://github.com/n0mjs710/usrp-rc
@@ -8,10 +9,10 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/usrp-rc /etc/usrp-rc/usrp-rc.conf
+ExecStart=@BINDIR@/usrp-rc @SYSCONFDIR@/usrp-rc/usrp-rc.conf
 # After any exit, a crash too: a PTT line the process held is set off (rb-nano). The
 # kernel leaves a line as it was when a process dies holding it.
-ExecStopPost=-/usr/local/bin/usrp-rc --ptt-off /etc/usrp-rc/usrp-rc.conf
+ExecStopPost=-@BINDIR@/usrp-rc --ptt-off @SYSCONFDIR@/usrp-rc/usrp-rc.conf
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=10
@@ -23,7 +24,7 @@ ProtectSystem=strict
 ProtectHome=yes
 # Usage statistics survive restarts here. The dash keeps the repeater on the air if
 # the directory is ever missing; the figures just won't save.
-ReadWritePaths=-/var/local/usrp-rc
+ReadWritePaths=-@STATEDIR@
 # The control terminal's socket, /run/usrp-rc/crx.sock. Kept at a stop: producers put
 # their files under the same directory.
 RuntimeDirectory=usrp-rc

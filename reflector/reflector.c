@@ -38,7 +38,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#define DEFAULT_CONFIG  "/etc/usrp-rc/usrp-reflector.conf"
+#define DEFAULT_CONFIG  SYSCONFDIR "/usrp-rc/usrp-reflector.conf"
 #define MAX_REPEATERS   64
 #define MAX_GROUPS      16
 #define MAX_PKT         (USRP_PKT_LEN + 64)

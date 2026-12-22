@@ -1,3 +1,4 @@
+# The template for usrp-reflector.service: make install fills in the directories.
 [Unit]
 Description=usrp-reflector - USRP conference bridge for usrp-rc repeaters
 Documentation=https://github.com/n0mjs710/usrp-rc
@@ -5,7 +6,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/usrp-reflector -c /etc/usrp-rc/usrp-reflector.conf
+ExecStart=@BINDIR@/usrp-reflector -c @SYSCONFDIR@/usrp-rc/usrp-reflector.conf
 Restart=on-failure
 RestartSec=5
 

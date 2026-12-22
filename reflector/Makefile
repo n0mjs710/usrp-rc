@@ -9,6 +9,9 @@ UNITDIR    ?= $(PREFIX)/lib/systemd/system
 CC      ?= gcc
 CFLAGS  += -std=c11 -O2 -Wall -Wextra -D_GNU_SOURCE -fPIE \
             $(shell pkg-config --cflags opus)
+# The one source of the install paths, as in the top-level Makefile.
+CFLAGS  += -DSYSCONFDIR='"$(SYSCONFDIR)"'
+SUBST    = sed -e '/^\# The template/d' -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@SYSCONFDIR@|$(SYSCONFDIR)|g'
 LDFLAGS += -pie
 LDLIBS  += $(shell pkg-config --libs opus) -lm
 
@@ -49,7 +52,8 @@ clean:
 install: $(TARGET)
 	install -Dm755 $(TARGET)                    $(DESTDIR)$(BINDIR)/usrp-reflector
 	install -Dm644 usrp-reflector.conf.sample   $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-reflector.conf.sample
-	install -Dm644 usrp-reflector.service       $(DESTDIR)$(UNITDIR)/usrp-reflector.service
+	@mkdir -p $(DESTDIR)$(UNITDIR)
+	$(SUBST) usrp-reflector.service.in > $(DESTDIR)$(UNITDIR)/usrp-reflector.service
 	@if [ -z "$(DESTDIR)" ]; then \
 		if [ ! -f $(SYSCONFDIR)/usrp-rc/usrp-reflector.conf ]; then \
 			cp $(SYSCONFDIR)/usrp-rc/usrp-reflector.conf.sample $(SYSCONFDIR)/usrp-rc/usrp-reflector.conf; \
