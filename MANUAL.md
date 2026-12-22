@@ -66,7 +66,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | --- | --- |
 | COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Key-up | The start of a transmission into the repeater |
-| Kerchunk | A key-up shorter than `timers.kerchunk` |
+| Kerchunk | A key-up shorter than `timers.kerchunk`, with the transmitter off |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
 | Hang | The time that the transmitter stays on after the courtesy tone |
 | Tail | The period from the end of a transmission to the end of the hang |
@@ -830,6 +830,11 @@ command reply that is due still plays before the transmitter stops. You can't he
 
 ### 6.2 Kerchunk
 
+A kerchunk is a transmission shorter than `timers.kerchunk` that starts with the
+transmitter off. A short transmission that starts with the transmitter on (in the tail, or
+a weak signal that drops out for a moment) is not a kerchunk: it gets the courtesy tone
+and the tail.
+
 A local kerchunk follows one of these rules. The first rule that applies is used:
 
 | Condition | Result |
@@ -844,7 +849,7 @@ transmission: an anxious ID or a tail message plays if it is due. The kerchunk d
 count in the usage statistics.
 
 A link kerchunk and a kerchunk that stops a test tone always have no courtesy tone and no
-tail.
+tail. A keyup that stops a test tone can be a kerchunk, although the transmitter is on.
 
 If a message every kerchunk is too frequent, messages that are only a pause may be added
 to the `kerchunk_messages` list:
@@ -1127,6 +1132,27 @@ A courtesy tone can be any message, voice included. For one tone for all traffic
 same message in all three. An empty setting plays no tone; it does not borrow one of the
 others.
 
+#### Courtesy tone by link source
+
+`[link_ct]` sets the courtesy tone by link source. Each line names a repeater on the
+reflector and the message that plays as its courtesy tone: `name = message`.
+
+```ini
+[link_ct]
+k0usy-lawrence = bumble_bee
+k0usy-topeka   = yellow_jacket
+```
+
+- The reflector names the repeater that keys the link
+  ([10.3](#103-reflector-registration)). When that transmission ends, the message for
+  that name plays.
+- If no name arrives, or the name has no line, `ct_link_message` plays.
+- An empty `ct_link_message` does not override the tones set in `[link_ct]`.
+- Names match exactly. Upper and lower case are different.
+- With `link.ct_by_name = false`, `ct_link_message` plays for all link traffic. A macro
+  can change `ct_by_name`, for example for a net.
+- The section is optional.
+
 ### 8.3 Time-out
 
 Local and link traffic have separate time-out timers. 0 disables a timer.
@@ -1336,6 +1362,7 @@ name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value 
 A macro can change each setting in these sections:
 
 - `[timers]`
+- `[link]`: only `ct_by_name`
 - `[audio]`, but not `ste_delay_ms` or `lead_trim_ms`
 - `[dtmf]`, but not `enabled`, `min_tone_ms`, `cover_message` or the `regen_` settings
 - `[events]`, but not `startup_message`
@@ -1672,6 +1699,38 @@ repeated again.
   when both stop, and the courtesy tone is for the source that was active last.
 - Each source has its own time-out timer ([8.3](#83-time-out)).
 
+### 10.3 Reflector registration
+
+With `name` set, the link registers with `usrp-reflector` (`reflector/README.md`). The
+reflector then does not need the address or port of the repeater, and the repeater can
+be behind NAT with no port forwarding.
+
+```ini
+[link]
+remote_host = 203.0.113.10     # the reflector
+remote_port = 34001
+name        = k0usy-lawrence
+passphrase  = sunflower        # the passphrase of a group on the reflector
+```
+
+- Each repeater on the reflector has its own `name`: 1 to 16 letters, digits, `-`, `_`
+  or `/`. Repeaters with the same call sign need different names.
+- The link sends a registration every 15 s, but not while it sends audio. Audio and
+  registrations keep the NAT mapping open.
+- The log shows each change:
+
+  | Log | Meaning |
+  | --- | --- |
+  | `link: REGISTERED as name` | The reflector accepted the registration |
+  | `link: REJECTED as name` | Wrong passphrase, or the name is not available. The link continues to try. |
+  | `link: reflector NOT RESPONDING` | No reply for 45 s |
+
+- With `name` empty, the link sends no registration. Use this for ASL and all other USRP
+  peers.
+- The reflector names the repeater that keys the link. `[link_ct]` can use the name to
+  select the courtesy tone ([8.2](#courtesy-tone-by-link-source)), and the log line
+  `link: RX ended from name` shows it.
+
 ---
 
 ## 11. DTMF control
@@ -1768,6 +1827,7 @@ dtmf: '38': ACCEPTED command = usage
 | | A link command on a repeater with no link. The reply is "No link service". | `'70': ERROR command = link status, no link service` |
 | | A read number with no message. No reply plays. | `'417': ERROR no message 17` |
 | | A forced ID of a type that is not set. No ID plays. | `'123330': ERROR no initial ID 0` |
+| | A message list that is not set. No message plays. | `'123340': ERROR no tail messages 0` |
 | | An id that no macro has. Nothing executes. | `'12319991': ERROR no macro for 991` |
 | | A macro that needs `1` or `0`. Nothing executes. | `'1231907': ERROR not execute 1 or revert 0: 07` |
 | | A macro with nothing to revert. Nothing executes. | `'12319081': ERROR nothing to revert, takes no 1 or 0: 081` |
@@ -1799,6 +1859,9 @@ controllers, so the commands work on a new installation with no setup.
 | `123` `33` `1` | Send the impolite ID | The ID |
 | `123` `33` `2` | Send the anxious ID | The ID |
 | `123` `33` `3` | Send the mandatory ID | The ID |
+| `123` `33` `4` | Send the kerchunk ID | The ID |
+| `123` `34` `0` | Play the next tail message | The message |
+| `123` `34` `1` | Play the next kerchunk message | The message |
 | `123` `19` NN `1` | Execute the macro with `id=NN` | Its `announce=`, if set |
 | `123` `19` NN `0` | Revert the macro with `id=NN` | None |
 | `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
@@ -1810,6 +1873,9 @@ code, a function `usrp-rc` does not have. For macros, see
 
 - After the prefix, a code can reuse the digits of a user code.
 - The `8x` codes are for test and diagnostics.
+- An ID or message from a list (`33`, `34`) is the next one in the rotation. The next event
+  plays the one after it. A tail message by command does not change `tail_every` or
+  `tail_min_interval`.
 - Control operator commands work when the repeater is down and during a local time-out.
   Down stops the repeated audio, not the controller: replies and IDs still key the
   transmitter.
@@ -2113,10 +2179,22 @@ default gives audio that operates but is incorrect.
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
 | `remote_port` | `34001` | | Port of the peer |
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
+| `name` | Empty | 1-16 characters | Registers with `usrp-reflector` under this name. Empty is no registration. See [10.3](#103-reflector-registration). |
+| `passphrase` | Empty | 1-32 characters, no spaces | The passphrase of the reflector group. Necessary with `name`. |
+| `ct_by_name` | `true` | `true`, `false` | `[link_ct]` selects the courtesy tone for link traffic. A macro can change it. See [8.2](#courtesy-tone-by-link-source). |
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |
 | `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#opus-frame-size). |
+
+#### `[link_ct]`
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| *name* | None | One line for each repeater on the reflector: `name = message`. A maximum of 64 lines. |
+
+A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
+[8.2](#courtesy-tone-by-link-source).
 
 ### 13.7 `[timers]`
 

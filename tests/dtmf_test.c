@@ -382,7 +382,30 @@ static void test_commands(void)
         s_cfg.events.n_initial_ids = 0;
         s_cfg.events.n_anxious_ids = 0;
         press_all(&r, "123334");
-        check("+ 4 is no ID type", !command_session_end_of_tx(r.s, &c));
+        check("no kerchunk ID set: + 4 does nothing", !command_session_end_of_tx(r.s, &c));
+        s_cfg.events.n_kerchunk_ids = 1;
+        press_all(&r, "123334");
+        check("+ 4 is the kerchunk ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '4');
+        s_cfg.events.n_kerchunk_ids = 0;
+        press_all(&r, "123335");
+        check("+ 5 is no ID type", !command_session_end_of_tx(r.s, &c));
+
+        press_all(&r, "123340");
+        check("no tail messages: 34 + 0 does nothing", !command_session_end_of_tx(r.s, &c));
+        press_all(&r, "123341");
+        check("no kerchunk messages: 34 + 1 does nothing", !command_session_end_of_tx(r.s, &c));
+        s_cfg.events.n_tail_messages = 1;
+        s_cfg.events.n_kerchunk_messages = 1;
+        press_all(&r, "123340");
+        check("34 + 0 is the next tail message", command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_NEXT_MESSAGE && c.control_op && c.digits[0] == '0');
+        press_all(&r, "123341");
+        check("34 + 1 is the next kerchunk message", command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_NEXT_MESSAGE && c.digits[0] == '1');
+        press_all(&r, "123342");
+        check("34 + 2 is no message list", !command_session_end_of_tx(r.s, &c));
+        s_cfg.events.n_tail_messages = 0;
+        s_cfg.events.n_kerchunk_messages = 0;
 
         press_all(&r, "1238010000660");
         check("80 + Hz + dB + seconds is the test tone", command_session_end_of_tx(r.s, &c)

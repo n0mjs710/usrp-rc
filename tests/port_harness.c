@@ -1697,6 +1697,87 @@ static void kerchunk_local(port_t *p)
     key_local(p, false);
 }
 
+static bool scenario_short_keyup_in_tail(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[30] a short keyup with the transmitter up is not a kerchunk: CT and tail follow\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.timers.id_interval = 600.0;
+    port_t *p = fresh_port(&cfg, vocab);
+    prime(p);
+
+    /* In the ct_delay. */
+    cap_start();
+    key_local(p, true);
+    wait_ms(p, 150);
+    key_local(p, false);
+    wait_ms(p, 100);        /* under the 200ms ct_delay */
+    key_local(p, true);
+    wait_ms(p, 50);         /* under the 100ms kerchunk time */
+    key_local(p, false);
+    CHECK(port_ptt(p), "PTT stays up after the short keyup in the ct_delay");
+    CHECK(wait_until_idle(p, 3000), "the tail ends");
+    char *log = cap_stop();
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not a kerchunk");
+    CHECK(count_occurrences(log, "hang: armed") == 1, "one courtesy tone and hang, after the short keyup");
+    free(log);
+
+    /* In the hang. */
+    cap_start();
+    key_local(p, true);
+    wait_ms(p, 150);
+    key_local(p, false);
+    wait_for_log(p, "hang: armed", 3000);
+    wait_ms(p, 50);
+    key_local(p, true);
+    wait_ms(p, 50);
+    key_local(p, false);
+    CHECK(port_ptt(p), "PTT stays up after the short keyup in the hang");
+    CHECK(wait_until_idle(p, 3000), "the tail ends");
+    log = cap_stop();
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not a kerchunk");
+    CHECK(count_occurrences(log, "hang: armed") == 2, "a courtesy tone and hang for each keyup (%d)",
+          count_occurrences(log, "hang: armed"));
+    free(log);
+
+    port_destroy(p);
+    printf(ok ? "[30] PASS\n" : "[30] FAIL\n");
+    return ok;
+}
+
+static bool scenario_id_starts_under_short_keyup(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[31] an ID that starts under a short keyup from idle: not a kerchunk, CT and tail follow\n");
+    bool ok = true;
+    config_t cfg = *base;
+    port_t *p = fresh_port(&cfg, vocab);
+    prime(p);
+    activity_pulse(p);
+
+    uint64_t due;
+    port_id_pending(p, &due);
+    while (g_now + 20 < due)
+        tick(p);
+    CHECK(!port_ptt(p), "the transmitter is down before the keyup");
+
+    cap_start();
+    key_local(p, true);
+    wait_ms(p, 60);         /* under the 100ms kerchunk time, across the ID timer */
+    key_local(p, false);
+    bool settled = wait_until_idle(p, 5000);
+    char *log = cap_stop();
+    CHECK(count_occurrences(log, "id: impolite") == 1, "the ID started under the keyup");
+    CHECK(count_occurrences(log, "cos: kerchunk") == 0, "not a kerchunk");
+    CHECK(strstr(log, "id: impolite") && strstr(strstr(log, "id: impolite"), "hang: armed"),
+          "the courtesy tone and hang follow the ID");
+    CHECK(settled, "the tail ends");
+    free(log);
+
+    port_destroy(p);
+    printf(ok ? "[31] PASS\n" : "[31] FAIL\n");
+    return ok;
+}
+
 static bool scenario_kerchunk_answered(config_t *base, vocab_cache_t *vocab)
 {
     printf("\n[28] kerchunk IDs and kerchunk messages, each with a courtesy tone and tail\n");
@@ -1790,6 +1871,76 @@ static bool scenario_kerchunk_answered(config_t *base, vocab_cache_t *vocab)
     return ok;
 }
 
+/* One link transmission, then the controller audio after it, in ms. */
+static int link_over_tone(port_t *p, const char *source)
+{
+    if (source)
+        port_set_link_source(p, source);
+    port_on_link_keyup(p, true, g_now);
+    wait_ms(p, 1000);
+    port_on_link_keyup(p, false, g_now);
+    return audible_ms_until_idle(p);
+}
+
+static bool scenario_link_ct_by_name(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[29] [link_ct] picks the link courtesy tone by the name the reflector sends\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.timers.id_interval = 3600.0;
+    cfg.events.n_initial_ids = 0;
+    snprintf(cfg.events.ct_link_message, CFG_NAME_STR, "ct_tone");   /* short */
+    cfg.nlink_cts = 1;
+    snprintf(cfg.link_cts[0].name, sizeof(cfg.link_cts[0].name), "lawrence");
+    snprintf(cfg.link_cts[0].message, CFG_NAME_STR, "id_cw");        /* long */
+    cfg.link.ct_by_name = true;
+
+    port_t *p = fresh_port(&cfg, vocab);
+    int named = link_over_tone(p, "lawrence");
+    int after = link_over_tone(p, NULL);
+    int other = link_over_tone(p, "topeka");
+    int wrong_case = link_over_tone(p, "Lawrence");
+    port_destroy(p);
+    CHECK(named > 400, "a name with a line plays its message (%d ms)", named);
+    CHECK(after > 0 && after < 200, "the name is used once: the next, unnamed, plays ct_link_message (%d ms)", after);
+    CHECK(other > 0 && other < 200, "a name with no line plays ct_link_message (%d ms)", other);
+    CHECK(wrong_case > 0 && wrong_case < 200, "names match exactly, case too (%d ms)", wrong_case);
+
+    cfg.events.ct_link_message[0] = '\0';
+    p = fresh_port(&cfg, vocab);
+    named = link_over_tone(p, "lawrence");
+    other = link_over_tone(p, "topeka");
+    port_destroy(p);
+    CHECK(named > 400, "an empty ct_link_message doesn't override [link_ct] (%d ms)", named);
+    CHECK(other == 0, "... and a name with no line plays nothing (%d ms)", other);
+
+    snprintf(cfg.events.ct_link_message, CFG_NAME_STR, "ct_tone");
+    cfg.link.ct_by_name = false;
+    p = fresh_port(&cfg, vocab);
+    named = link_over_tone(p, "lawrence");
+    port_destroy(p);
+    CHECK(named > 0 && named < 200, "link.ct_by_name = false: ct_link_message plays (%d ms)", named);
+
+    cfg.link.ct_by_name = true;
+    p = fresh_port(&cfg, vocab);
+    port_set_link_source(p, "lawrence");
+    port_on_link_keyup(p, true, g_now);
+    wait_ms(p, 1000);
+    key_local(p, true);
+    wait_ms(p, 500);
+    port_on_link_keyup(p, false, g_now);
+    wait_ms(p, 500);
+    key_local(p, false);
+    audible_ms_until_idle(p);
+    int then_unnamed = link_over_tone(p, NULL);
+    port_destroy(p);
+    CHECK(then_unnamed > 0 && then_unnamed < 200,
+          "a local courtesy tone uses up the name too (%d ms)", then_unnamed);
+
+    printf(ok ? "[29] PASS\n" : "[29] FAIL\n");
+    return ok;
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1837,6 +1988,9 @@ int main(void)
         scenario_timeout_warning,
         scenario_test_tone,
         scenario_kerchunk_answered,
+        scenario_link_ct_by_name,
+        scenario_short_keyup_in_tail,
+        scenario_id_starts_under_short_keyup,
     };
     int n = (int)(sizeof(scenarios) / sizeof(scenarios[0]));
 

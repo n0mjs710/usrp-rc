@@ -55,6 +55,7 @@ void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now);
  * '2' anxious, '3' mandatory. A rotating list gives its next entry. The ID counts
  * as sent once it starts, as an automatic one does. */
 void port_force_id(port_t *p, char type, uint64_t now);
+const char *port_next_message(port_t *p, char list);
 
 /* Echo test. Arming waits for the next local keyup, which port_take_echo() claims for
  * recording. If the tail ends first, echo_cancel_message plays. Going down clears it. */
@@ -64,6 +65,11 @@ bool port_take_echo(port_t *p);
 /* Tell the port whether the link is on, which selects the local courtesy tone.
  * With no link configured, it stays off. */
 void port_set_link_mode(port_t *p, int mode);   /* link_mode_t */
+
+/* The repeater the reflector names as the link talker. Kept until the next courtesy
+ * tone plays, which it picks through [link_ct]. Empty = none named. */
+void        port_set_link_source(port_t *p, const char *name);
+const char *port_link_source(const port_t *p);
 
 /* Timer aggregation for the epoll loop's timeout computation and firing. */
 uint64_t port_next_deadline_ms(const port_t *p);   /* absolute ms; 0 = none armed */

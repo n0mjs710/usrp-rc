@@ -1,0 +1,20 @@
+# usrp-reflector configuration. See reflector/README.md.
+
+[reflector]
+port             = 34001     # the only port: registration and audio for every repeater
+#bind_address     = 0.0.0.0
+#floor_timeout_ms = 1000      # release the floor after this long with no packets from the talker
+#log_level        = info      # info, or debug for every dropped packet
+#opus_bitrate     = 8000      # 4000 to 64000 bps, for audio the reflector encodes
+#opus_frame_ms    = 60        # 20, 40 or 60, for audio the reflector encodes
+#status_interval_min = 60     # minutes between CONNECTED log lines; 0 = none
+
+[groups]
+# name = passphrase [pcm|opus|multi]
+# A repeater that sends this passphrase joins under its own link.name. Default: multi.
+k0usy = change-me
+
+[repeaters]
+# name = address:port [pcm|opus|multi]
+# Static: for ASL and other devices that can't register. Default: pcm.
+#asl1 = 198.51.100.21:34002

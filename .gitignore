@@ -10,6 +10,9 @@ usrp-rc.conf
 # itself (and its README) is tracked so it exists out of the box.
 user_8k/*.wav
 user_8k/*.WAV
+# Two example site clips that ship with usrp-rc.
+!user_8k/chime_high.wav
+!user_8k/chime_low.wav
 
 # Python bytecode
 __pycache__/

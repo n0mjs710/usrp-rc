@@ -44,12 +44,13 @@ int make_udp_socket(const char *bind_addr, uint16_t bind_port,
     }
 
     struct sockaddr_in peer = { .sin_family = AF_INET, .sin_port = htons(peer_port) };
-    if (inet_pton(AF_INET, peer_addr, &peer.sin_addr) != 1) {
+    if (!peer_addr) {
+        /* not connected */
+    } else if (inet_pton(AF_INET, peer_addr, &peer.sin_addr) != 1) {
         LOGE("invalid peer address: %s\n", peer_addr);
         close(fd);
         return -1;
-    }
-    if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) < 0) {
+    } else if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) < 0) {
         LOGE("connect %s:%u: %s\n", peer_addr, peer_port, strerror(errno));
         close(fd);
         return -1;

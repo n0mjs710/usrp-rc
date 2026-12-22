@@ -163,6 +163,12 @@ static const test_case_t CASES[] = {
     {"anxious not before deadline", BASE "[messages]\nm = cw: ID\n[events]\nanxious_ids = m\n[timers]\nid_interval = 60\nid_anxious = 60\n",
                                     "timers.id_anxious (60) must be less than"},
     {"missing remote_host", "[link]\nenabled = true\n", "link.remote_host is required"},
+    {"registration",        "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence\npassphrase = sunflower\n", NULL},
+    {"name, no passphrase", "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence\n", "link.passphrase is required with link.name"},
+    {"passphrase, no name", "[link]\nremote_host = 127.0.0.1\npassphrase = sunflower\n", "link.passphrase needs link.name"},
+    {"name with a space",   "[link]\nremote_host = 127.0.0.1\nname = k0usy lawrence\npassphrase = x\n", "link.name: 'k0usy lawrence' must be"},
+    {"name too long",       "[link]\nremote_host = 127.0.0.1\nname = k0usy-lawrence-kansas\npassphrase = x\n", "link.name: is too long (max 16"},
+    {"passphrase spaces",   "[link]\nremote_host = 127.0.0.1\nname = a\npassphrase = sun flower\n", "link.passphrase: can't contain spaces"},
     {"bad opus frame",      "[link]\nremote_host = x\ncodec = opus\nopus_frame_ms = 30\n", "link.opus_frame_ms must be"},
 
     {"dtmf settings",       BASE "[dtmf]\nenabled = true\nmin_tone_ms = 50\npad_test_prefix = 85\n", NULL},
@@ -341,6 +347,16 @@ static const test_case_t CASES[] = {
     {"schedule ambiguous",  BASE "[macros]\na = enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "'enabled' is in more than one section; write it as section.enabled"},
     {"schedule regen",      BASE "[macros]\na = regen_tone_ms=80\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.regen_tone_ms can't be in a macro: it only takes effect at startup"},
     {"schedule beep",       BASE "[macros]\na = cover_message=beep\n[schedule]\na = wed 07:00-08:00 a\n", "dtmf.cover_message can't be in a macro: it only takes effect at startup"},
+    {"link_ct lines",       BASE "[link_ct]\nlawrence = yellow_jacket\nK0USY/2 = bumble_bee\n", NULL},
+    {"link_ct off",         BASE "[link]\nct_by_name = false\n[link_ct]\nlawrence = yellow_jacket\n", NULL},
+    {"link_ct in a macro",  BASE "[macros]\nnet = ct_by_name=false\n[schedule]\nnet = wed 19:00-20:00 net\n", NULL},
+    {"link_ct dangling, with hint", BASE "[link_ct]\nlawrence = yelow_jacket\n",
+                            "line 4: link_ct.lawrence: no message named 'yelow_jacket' (did you mean 'yellow_jacket'?)"},
+    {"link_ct two messages", BASE "[link_ct]\nlawrence = honk,beep\n", "line 4: link_ct.lawrence: needs one message name"},
+    {"link_ct empty",       BASE "[link_ct]\nlawrence =\n", "line 4: link_ct.lawrence: needs one message name"},
+    {"link_ct bad name",    BASE "[link_ct]\nlaw.rence = honk\n", "link_ct.law.rence: a repeater name is 1 to 16"},
+    {"link_ct name too long", BASE "[link_ct]\nabcdefghijklmnopq = honk\n", "a repeater name is 1 to 16"},
+    {"link_ct twice",       BASE "[link_ct]\nlawrence = honk\nlawrence = beep\n", "line 5: lawrence: already set on line 4"},
     {"schedule startup only", BASE "[macros]\na = link.enabled=false\n[schedule]\na = wed 07:00-08:00 a\n", "macros.a: link.enabled can't be in a macro: it only takes effect at startup"},
     {"schedule callsign",   BASE "[macros]\na = callsign=N0CALL\n[schedule]\na = wed 07:00-08:00 a\n", "callsign can't be in a macro: it only takes effect at startup"},
     {"schedule startup",    BASE "[macros]\na = startup_message=\n[schedule]\na = wed 07:00-08:00 a\n", "events.startup_message can't be in a macro: it only plays at startup"},
@@ -1006,7 +1022,16 @@ int main(void)
             check(what, rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"));
         }
 
-        int rc = load_text(MSGS "[messages]\nkeep2 = cw: C\n[events]\nimpolite_id = honk\n"
+        int rc = load_text(MSGS "[link_ct]\nlawrence = keep\n");
+        config_prune_messages(&s_cfg);
+        check("a [link_ct] message", rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"));
+        check("... is found by its exact name", config_link_ct(&s_cfg, "lawrence")
+              && strcmp(config_link_ct(&s_cfg, "lawrence"), "keep") == 0
+              && !config_link_ct(&s_cfg, "Lawrence") && !config_link_ct(&s_cfg, ""));
+        s_cfg.link.ct_by_name = false;
+        check("... and not with link.ct_by_name off", !config_link_ct(&s_cfg, "lawrence"));
+
+        rc = load_text(MSGS "[messages]\nkeep2 = cw: C\n[events]\nimpolite_id = honk\n"
                            "[macros]\nw = tail_messages+=keep,keep2\n[schedule]\nw = daily 00:00-01:00 w\n");
         config_prune_messages(&s_cfg);
         check("every name in a += list", rc == 0 && config_find_message(&s_cfg, "keep")

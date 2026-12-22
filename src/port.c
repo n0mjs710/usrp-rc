@@ -52,6 +52,7 @@ struct port {
     bool          mmdvm_active;
     bool          link_active;
     uint64_t      cos_up_ms;
+    bool          keyup_ptt;     /* the transmitter was up at the keyup (not for a test tone): never a kerchunk */
     port_source_t last_source;
 
     /* Time-out timers, one for each source. The local timer resets at the courtesy
@@ -103,6 +104,9 @@ struct port {
     size_t       warn_pos;
 
     int          link_mode;   /* link_mode_t */
+
+    /* The repeater the reflector says keyed the link, until a courtesy tone plays. */
+    char         link_source[USRP_NAME_MAX + 1];
 
     int          tails_since_message;
     uint64_t     tail_last_ms;
@@ -452,12 +456,15 @@ static void do_timeout_recovery(port_t *p)
 
 /* ── courtesy tone ─────────────────────────────────────────────────────── */
 
-/* Each case has its own setting, and an empty one plays no tone. */
+/* Each case has its own setting, and an empty one plays no tone. A [link_ct] line for
+ * the link source comes before ct_link_message, empty or not. */
 static const char *courtesy_tone(const port_t *p)
 {
     const config_events_t *ev = p->ev;
-    if (p->last_source == SRC_LINK)
-        return ev->ct_link_message;
+    if (p->last_source == SRC_LINK) {
+        const char *by_name = config_link_ct(p->cfg, p->link_source);
+        return by_name ? by_name : ev->ct_link_message;
+    }
     return p->link_mode == LINK_MODE_TX ? ev->ct_link_on_message
          : p->link_mode == LINK_MODE_RX ? ev->ct_link_rx_message
          :                                ev->ct_link_off_message;
@@ -468,6 +475,7 @@ static void play_courtesy_tone(port_t *p, uint64_t now)
 {
     p->local_tot_used_s = 0.0;
     queue_message(p, courtesy_tone(p), -1.0);
+    p->link_source[0] = '\0';
     if (ctrl_buf_playing(p))
         p->ctrl.on_drain = ct_after_drain;
     else
@@ -599,6 +607,16 @@ static bool kerchunk_answered(const port_t *p, port_source_t source)
         && (p->ev->n_kerchunk_ids || p->ev->n_kerchunk_messages);
 }
 
+static const char *kerchunk_id_next(port_t *p)
+{
+    int n = p->ev->n_kerchunk_ids;
+    if (n == 0)
+        return NULL;
+    const char *name = p->ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
+    LOGI("id: kerchunk  '%s'\n", name);
+    return name;
+}
+
 /* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
  * kerchunk message plays, and the timer starts with the ID still pending if it wasn't
  * running. With neither, the tail is that of any transmission. */
@@ -606,9 +624,7 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
     const config_events_t *ev = p->ev;
     if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
-        const char *name = ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, ev->n_kerchunk_ids)];
-        LOGI("id: kerchunk  '%s'\n", name);
-        queue_id(p, name, now);
+        queue_id(p, kerchunk_id_next(p), now);
     } else if (!ev->n_kerchunk_messages) {
         schedule_ct_delay(p, now);
         return;
@@ -806,6 +822,7 @@ static void on_id(port_t *p, uint64_t now)
 static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
 {
     p->cos_up_ms         = now;
+    p->keyup_ptt         = p->ptt && !p->test.on;
     p->hang_deadline     = 0;
     p->ct_delay_deadline = 0;
 
@@ -832,9 +849,10 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
 
     if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
         /* A valid command is never a kerchunk, however quickly it was entered, and an ID
-         * under the keyup finishes in a tail like any other. */
+         * under the keyup finishes in a tail like any other. Only a keyup with the
+         * transmitter down can be a kerchunk. */
         bool kerchunk = p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk
-                     && !p->reply && !mix_playing(p);
+                     && !p->keyup_ptt && !p->reply && !mix_playing(p);
         if (kerchunk && !kerchunk_answered(p, source)) {
             LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
                     duration_s, p->cfg->timers.kerchunk);
@@ -1018,12 +1036,25 @@ void port_force_id(port_t *p, char type, uint64_t now)
     case '1': name = ev->impolite_id; level = p->cfg->audio.impolite_morse_level; break;
     case '2': name = anxious_id_next(p); break;
     case '3': name = mandatory_id_next(p); break;
+    case '4': name = kerchunk_id_next(p); break;
     }
     if (!name || !name[0])
         return;
     LOGI("id: FORCED  '%s'\n", name);
     rendered_audio_t r = message_render(p->cfg, p->vocab, name, level);
     queue_reply(p, r.samples, r.n, id_kind(p, name), false, now);
+}
+
+/* The next message of a list, on command. It takes its turn in the rotation; the tail
+ * count and interval are not changed. command.c only accepts a list that is set. */
+const char *port_next_message(port_t *p, char list)
+{
+    const config_events_t *ev = p->ev;
+    const char *name = list == '0'
+        ? ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)]
+        : ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
+    LOGI("%s: FORCED  '%s'\n", list == '0' ? "tail" : "kerchunk", name);
+    return name;
 }
 
 /* ── repeater down / up ────────────────────────────────────────────────── */
@@ -1101,6 +1132,16 @@ bool port_repeater_down(const port_t *p)
 void port_set_link_mode(port_t *p, int mode)
 {
     p->link_mode = mode;
+}
+
+void port_set_link_source(port_t *p, const char *name)
+{
+    snprintf(p->link_source, sizeof(p->link_source), "%s", name);
+}
+
+const char *port_link_source(const port_t *p)
+{
+    return p->link_source;
 }
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */

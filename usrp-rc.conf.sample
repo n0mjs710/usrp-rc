@@ -13,6 +13,10 @@ remote_host = 127.0.0.1        # the USRP peer, for example ASL
 remote_port = 34001
 local_port  = 34002
 
+# Link courtesy tone by the reflector's name for the talker (MANUAL.md 8.2)
+#[link_ct]
+#k0usy-topeka = yellow_jacket
+
 [events]
 initial_ids         = id_voice
 mandatory_ids       = id_cw

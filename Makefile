@@ -26,6 +26,7 @@ SRCS = src/main.c \
        src/gpio.c \
        src/net.c \
        src/config.c \
+       src/ini.c \
        src/usrp_protocol.c \
        src/fm_protocol.c \
        src/opus_codec.c \
@@ -53,6 +54,8 @@ CRX      = $(BUILDDIR)/usrp-crx
 # in, but none of main.c's socket/pacing machinery.
 HARNESS_SRCS = src/port.c \
                src/config.c \
+               src/ini.c \
+               src/usrp_protocol.c \
                src/vocab.c \
                src/tone.c \
                src/morse.c \
@@ -98,7 +101,7 @@ $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
-                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
+                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/ini.o $(BUILDDIR)/src/usrp_protocol.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
                  $(BUILDDIR)/src/log.o
 
 $(DTMF_TEST): $(BUILDDIR)/tests/dtmf_test.o $(DTMF_TEST_OBJS)
@@ -166,6 +169,10 @@ install: $(TARGET) $(CRX)
 	@rm -f $(DESTDIR)$(DATADIR)/vocab_8k/*.wav
 	install -m644 vocab_8k/*.wav $(DESTDIR)$(DATADIR)/vocab_8k/
 	install -Dm644 user_8k/README.md          $(DESTDIR)$(DATADIR)/user_8k/README.md
+	@# The example site clips go in only if absent: a site clip of that name is the site's.
+	@for f in user_8k/chime_high.wav user_8k/chime_low.wav; do \
+		[ -e $(DESTDIR)$(DATADIR)/$$f ] || install -m644 $$f $(DESTDIR)$(DATADIR)/$$f; \
+	done
 	@# Members of this group may use the control terminal, usrp-crx. The MMDVM suite
 	@# runs as user mmdvm, the usual operator account on such a host, so it joins.
 	@if [ -z "$(DESTDIR)" ] && ! getent group usrp-rc >/dev/null; then \

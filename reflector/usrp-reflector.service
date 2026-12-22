@@ -1,0 +1,19 @@
+[Unit]
+Description=usrp-reflector - USRP conference bridge for usrp-rc repeaters
+Documentation=https://github.com/n0mjs710/usrp-rc
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/usrp-reflector -c /etc/usrp-rc/usrp-reflector.conf
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

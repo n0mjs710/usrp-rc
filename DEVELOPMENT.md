@@ -50,8 +50,24 @@ the operator-facing view.
      puts the stream back on that grid. It is not a jitter buffer and adds
      no latency of its own.
 
-- **link side** — USRP (`src/usrp_protocol.{c,h}`), PCM or Opus,
-  unchanged.
+- **link side** — USRP (`src/usrp_protocol.{c,h}`), PCM or Opus. With
+  `link.name` set, the link also sends a registration PING every 15 s (not
+  while keyed) and logs the reflector's reply; see `reflector/README.md` §5.
+  The reflector names the talker in a TEXT packet (`SRC name`) with each key and
+  unkey. `usrp_source()` reads it; the port keeps the name until the next courtesy
+  tone, which `[link_ct]` picks by it.
+
+## usrp-reflector
+
+`reflector/` is its own program with its own `Makefile`, not built by the top
+level. It compiles usrp-rc's `usrp_protocol.c`, `opus_codec.c`, `ini.c`, `log.c`
+and `net.c` in place: one copy of the protocol, codec, config reader, log and
+sockets for both programs. `src/ini.c` is the config file reader that
+`src/config.c` also uses. `make check` in `reflector/` runs the binary against
+UDP sockets on localhost (`reflector/tests/reflector_test.py`).
+
+A change to any of those shared files affects both programs: run `make check`
+in both directories.
 
 Audio is 8 kHz throughout. Note the ceiling is set by the modem, not by
 either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two

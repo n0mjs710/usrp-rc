@@ -2,8 +2,8 @@
 
 #include <stdint.h>
 
-/* A non-blocking UDP socket bound to bind_addr:bind_port and connected to the peer.
- * -1 on error, logged. */
+/* A non-blocking UDP socket bound to bind_addr:bind_port and connected to the peer,
+ * or not connected if peer_addr is NULL. -1 on error, logged. */
 int make_udp_socket(const char *bind_addr, uint16_t bind_port,
                     const char *peer_addr, uint16_t peer_port);
 

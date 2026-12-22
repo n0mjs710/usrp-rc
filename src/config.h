@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "usrp_protocol.h"
+
 #define CFG_MAX_ELEMENTS     32
 #define CFG_MAX_ID_ROTATION  8
 #define CFG_MAX_VOICE_WORDS  32
@@ -166,7 +168,19 @@ typedef struct {
     int          jitter_prefill_ms;   /* link audio held at each link key-up before it plays */
     double       send_gain;      /* local audio to the link; 1.0 = untouched */
     double       receive_gain;   /* audio from the link; 1.0 = untouched */
+    char         name[USRP_NAME_MAX + 1];        /* registers with a reflector; empty = static */
+    char         passphrase[USRP_PASS_MAX + 1];  /* the reflector group's passphrase */
+    bool         ct_by_name;     /* [link_ct] picks the link courtesy tone; macros change it */
 } config_link_t;
+
+/* [link_ct]: the courtesy tone for a link transmission, by the name of the repeater the
+ * reflector says keyed it. */
+#define CFG_MAX_LINK_CTS 64
+
+typedef struct {
+    char name[USRP_NAME_MAX + 1];
+    char message[CFG_NAME_STR];
+} config_link_ct_t;
 
 typedef struct {
     double   controller_gain;   /* final multiplier on all rendered controller audio */
@@ -245,13 +259,14 @@ typedef enum {
     COMMAND_LINK_STATUS,
     COMMAND_REPEATER_UP,
     COMMAND_REPEATER_DOWN,
-    COMMAND_FORCE_ID,   /* digits: "0" initial, "1" impolite, "2" anxious, "3" mandatory */
+    COMMAND_FORCE_ID,   /* digits: "0" initial, "1" impolite, "2" anxious, "3" mandatory, "4" kerchunk */
     COMMAND_MACRO,      /* digits: macro id NN; then "1" execute or "0" revert, if it reverts */
     COMMAND_TEST_TONE,  /* digits: Hz (4), dB below full scale (2), seconds (1-4; 0 = the most) */
     COMMAND_NO_LINK,    /* a link command on a repeater with no link */
     COMMAND_REGEN,      /* send `digits` as fresh DTMF, here and over the link */
     COMMAND_ECHO,       /* record the next local transmission and play it back */
     COMMAND_READ,       /* play the message dtmf.read_messages[digits] */
+    COMMAND_NEXT_MESSAGE, /* digits: "0" the next tail message, "1" the next kerchunk message */
 } command_type_t;
 
 typedef enum {
@@ -429,6 +444,8 @@ typedef struct {
     config_crx_t     crx;
     config_log_t     log;
     config_external_t external;
+    config_link_ct_t  link_cts[CFG_MAX_LINK_CTS];
+    int               nlink_cts;
 
     config_message_t *messages;   /* everything defined, until config_prune_messages() */
     int               nmessages;
@@ -472,6 +489,10 @@ void config_apply_override(config_t *cfg, const config_override_t *o);
 
 /* Look up a message by name; returns NULL if not found or name is empty. */
 const config_message_t *config_find_message(const config_t *cfg, const char *name);
+
+/* The [link_ct] message for a link transmission from this repeater, or NULL: none, or
+ * link.ct_by_name is off. */
+const char *config_link_ct(const config_t *cfg, const char *name);
 
 /* The producer a {producer.field} word names, by the part before the dot; NULL if none. */
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var);
