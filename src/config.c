@@ -47,6 +47,14 @@ typedef struct {
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
 static const char *const LINK_MODE_CHOICES[] = {"off", "rx", "tx", NULL};  /* link_mode_t order */
+
+#define EV(m) offsetof(config_events_t, m)
+static const struct { const char *log; size_t reply, ct; } LINK_MODES[] = {
+    [LINK_MODE_OFF] = {"OFF",     EV(link_off_message), EV(ct_link_off_message)},
+    [LINK_MODE_RX]  = {"RX ONLY", EV(link_rx_message),  EV(ct_link_rx_message)},
+    [LINK_MODE_TX]  = {"ON (TX)", EV(link_on_message),  EV(ct_link_on_message)},
+};
+#undef EV
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
 static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
 static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
@@ -610,6 +618,26 @@ static void read_external(const ini_t *es, config_t *cfg)
         x->nproducers++;
     }
     ini_line = 0;
+}
+
+const char *config_link_mode_log(link_mode_t m)
+{
+    return LINK_MODES[m].log;
+}
+
+const char *config_link_mode_name(link_mode_t m)
+{
+    return LINK_MODE_CHOICES[m];
+}
+
+const char *config_link_mode_reply(const config_events_t *ev, link_mode_t m)
+{
+    return (const char *)ev + LINK_MODES[m].reply;
+}
+
+const char *config_link_mode_ct(const config_events_t *ev, link_mode_t m)
+{
+    return (const char *)ev + LINK_MODES[m].ct;
 }
 
 const char *config_choice(const char *section, const char *key, int value)

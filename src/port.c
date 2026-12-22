@@ -99,7 +99,7 @@ struct port {
     size_t       warn_len;
     size_t       warn_pos;
 
-    int          link_mode;   /* link_mode_t */
+    link_mode_t  link_mode;   /* the one copy: main.c sets and reads it here */
 
     /* The repeater the reflector says keyed the link, until a courtesy tone plays. */
     char         link_source[USRP_NAME_MAX + 1];
@@ -469,9 +469,7 @@ static const char *courtesy_tone(const port_t *p)
         const char *by_name = config_link_ct(p->cfg, p->link_source);
         return by_name ? by_name : ev->ct_link_message;
     }
-    return p->link_mode == LINK_MODE_TX ? ev->ct_link_on_message
-         : p->link_mode == LINK_MODE_RX ? ev->ct_link_rx_message
-         :                                ev->ct_link_off_message;
+    return config_link_mode_ct(ev, p->link_mode);
 }
 
 /* The local time-out timer resets here, whether or not a tone is set. */
@@ -1093,9 +1091,14 @@ bool port_repeater_down(const port_t *p)
     return p->down;
 }
 
-void port_set_link_mode(port_t *p, int mode)
+void port_set_link_mode(port_t *p, link_mode_t mode)
 {
     p->link_mode = mode;
+}
+
+link_mode_t port_link_mode(const port_t *p)
+{
+    return p->link_mode;
 }
 
 void port_set_link_source(port_t *p, const char *name)

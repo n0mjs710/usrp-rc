@@ -66,7 +66,8 @@ bool port_take_echo(port_t *p);
 
 /* Tell the port whether the link is on, which selects the local courtesy tone.
  * With no link configured, it stays off. */
-void port_set_link_mode(port_t *p, int mode);   /* link_mode_t */
+void        port_set_link_mode(port_t *p, link_mode_t mode);
+link_mode_t port_link_mode(const port_t *p);
 
 /* The repeater the reflector names as the link talker. Kept until the next courtesy
  * tone plays, which it picks through [link_ct]. Empty = none named. */

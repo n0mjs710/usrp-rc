@@ -523,6 +523,13 @@ const config_message_t *config_find_message(const config_t *cfg, const char *nam
  * link.ct_by_name is off. */
 const char *config_link_ct(const config_t *cfg, const char *name);
 
+/* What goes with each link mode: its name in the log ("RX ONLY"), and the [events]
+ * messages for the reply to a link command and for the local courtesy tone. */
+const char *config_link_mode_log(link_mode_t m);
+const char *config_link_mode_name(link_mode_t m);   /* as the file writes it: "rx" */
+const char *config_link_mode_reply(const config_events_t *ev, link_mode_t m);
+const char *config_link_mode_ct(const config_events_t *ev, link_mode_t m);
+
 /* The name of a choice setting's value, as the file writes it ("flat", "cos"), or "-"
  * for a value that is not set. */
 const char *config_choice(const char *section, const char *key, int value);
