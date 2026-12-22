@@ -23,6 +23,7 @@
 #include "log.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1109,35 +1110,50 @@ const char *port_link_source(const port_t *p)
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */
 
+static void on_local_timeout(port_t *p, uint64_t now) { on_timeout(p, SRC_LOCAL, now); }
+static void on_link_timeout(port_t *p, uint64_t now)  { on_timeout(p, SRC_LINK, now); }
+
+/* Every port timer: an absolute deadline (0 = off), fired in this order. PTT is brought
+ * up to date ahead of the ID timer, so it sees whether the hang just ended, and at the
+ * end. A new timer is a new row. */
+static const struct {
+    size_t       offset;
+    port_cont_fn fire;
+    bool         ptt_first;
+} TIMERS[] = {
+    {offsetof(port_t, ct_delay_deadline),      on_ct_delay,      false},
+    {offsetof(port_t, hang_deadline),          on_hang,          false},
+    {offsetof(port_t, local_timeout_deadline), on_local_timeout, false},
+    {offsetof(port_t, link_timeout_deadline),  on_link_timeout,  false},
+    {offsetof(port_t, id_deadline),            on_id,            true},
+};
+#define NTIMERS (sizeof(TIMERS) / sizeof(TIMERS[0]))
+
+static uint64_t deadline(const port_t *p, size_t i)
+{
+    return *(const uint64_t *)((const char *)p + TIMERS[i].offset);
+}
+
 uint64_t port_next_deadline_ms(const port_t *p)
 {
-    uint64_t candidates[] = {
-        p->ct_delay_deadline, p->hang_deadline, p->local_timeout_deadline, p->link_timeout_deadline,
-        p->id_deadline,
-    };
     uint64_t min = 0;
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (candidates[i] != 0 && (min == 0 || candidates[i] < min))
-            min = candidates[i];
+    for (size_t i = 0; i < NTIMERS; i++) {
+        uint64_t d = deadline(p, i);
+        if (d && (min == 0 || d < min))
+            min = d;
     }
     return min;
 }
 
-/* PTT is brought up to date after each, so the ID timer sees whether the hang just
- * ended. */
 void port_check_timers(port_t *p, uint64_t now)
 {
-    if (p->ct_delay_deadline && now >= p->ct_delay_deadline)
-        on_ct_delay(p, now);
-    if (p->hang_deadline && now >= p->hang_deadline)
-        on_hang(p, now);
-    if (p->local_timeout_deadline && now >= p->local_timeout_deadline)
-        on_timeout(p, SRC_LOCAL, now);
-    if (p->link_timeout_deadline && now >= p->link_timeout_deadline)
-        on_timeout(p, SRC_LINK, now);
-    update_ptt(p);
-    if (p->id_deadline && now >= p->id_deadline)
-        on_id(p, now);
+    for (size_t i = 0; i < NTIMERS; i++) {
+        if (TIMERS[i].ptt_first)
+            update_ptt(p);
+        uint64_t d = deadline(p, i);
+        if (d && now >= d)
+            TIMERS[i].fire(p, now);
+    }
     update_ptt(p);
 }
 

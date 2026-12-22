@@ -145,7 +145,8 @@ and multi-port routing are deliberately not the model here.
 
 Every timer is an absolute deadline (0 = off). `main.c` fires its own from the
 `TIMERS` table in a fixed order; the port's five (`ct_delay`, hang, the two time-outs,
-ID) are one row of it. A new timer is a new row.
+ID) are one row of it, and port.c fires them from a `TIMERS` table of its own. A new
+timer is a new row in one of the two.
 
 The stateful pieces, and where their state lives:
 
