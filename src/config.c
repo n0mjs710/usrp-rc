@@ -15,127 +15,6 @@
 #include <ctype.h>
 #include <arpa/inet.h>
 
-void config_defaults(config_t *cfg)
-{
-    memset(cfg, 0, sizeof(*cfg));
-
-    strncpy(cfg->mmdvm.local_address, "127.0.0.1", sizeof(cfg->mmdvm.local_address) - 1);
-    cfg->mmdvm.local_port = 4810;
-    strncpy(cfg->mmdvm.rpt_address, "127.0.0.1", sizeof(cfg->mmdvm.rpt_address) - 1);
-    cfg->mmdvm.rpt_port = 3810;
-
-    cfg->radio.interface = RADIO_MMDVM;
-    cfg->rbnano.rx_audio         = -1;
-    cfg->rbnano.rx_access        = RX_ACCESS_COS;
-    cfg->rbnano.rx_carrier       = -1;   /* cos when used: -1 shows it was not set */
-    cfg->rbnano.rx_tone          = -1;
-    cfg->rbnano.rx_noise_open    = 5.0;
-    cfg->rbnano.rx_noise_close   = -3.0;
-    cfg->rbnano.rx_noise_strong  = 3.0;
-    cfg->rbnano.rx_noise_tail_ms = 250;
-    cfg->rbnano.rx_tone_tail_ms  = 200;
-    cfg->rbnano.rx_gain          = 1.0;
-    cfg->rbnano.rx_boost_db      = 0.0;
-    cfg->rbnano.tx_tone          = TX_TONE_NONE;
-    cfg->rbnano.tx_tone_level    = 0.1;
-    cfg->rbnano.tx_ste           = TX_STE_NONE;
-    cfg->rbnano.tx_chicken_ms    = 200;
-    cfg->rbnano.tx_audio         = -1;
-    cfg->rbnano.tx_level_db      = 0.0;
-    cfg->rbnano.tx_limit         = NAN;   /* not set: the most */
-
-    cfg->link.enabled       = true;
-    cfg->link.remote_port  = 34001;
-    cfg->link.local_port   = 34002;
-    strncpy(cfg->link.bind_address, "0.0.0.0", sizeof(cfg->link.bind_address) - 1);
-    cfg->link.codec         = LINK_CODEC_PCM;
-    cfg->link.opus_bitrate  = 8000;
-    cfg->link.opus_frame_ms = 60;
-    cfg->link.start_mode    = LINK_MODE_TX;
-    cfg->link.send_gain     = 1.0;
-    cfg->link.jitter_prefill_ms = 40;
-    cfg->link.receive_gain  = 1.0;
-    cfg->link.ct_by_name    = true;
-
-    cfg->audio.controller_gain      = 1.0;
-    cfg->audio.morse_wpm            = 20;
-    cfg->audio.morse_pitch          = 700;
-    cfg->audio.morse_level          = 0.9;
-    cfg->audio.impolite_morse_level = 0.3;
-    cfg->audio.voice_level          = 0.9;
-    cfg->audio.tone_level           = 0.5;
-    cfg->audio.voice_gap_ms         = 150;
-    cfg->audio.ste_delay_ms         = 0;
-    cfg->audio.lead_trim_ms         = 0;
-    cfg->audio.keyup_delay_ms       = 0;
-    cfg->audio.message_gap_ms       = 0;
-
-    cfg->timers.hang        = 2.5;
-    cfg->timers.ct_delay    = 0.5;
-    cfg->timers.kerchunk    = 0.5;
-    cfg->timers.timeout     = 180.0;
-    cfg->timers.link_timeout = 180.0;
-    cfg->timers.timeout_warning = 20.0;
-    cfg->timers.id_interval = 600.0;
-    cfg->timers.id_anxious  = 60.0;
-    cfg->timers.tail_every  = 0;
-    cfg->timers.tail_min_interval = 0.0;
-
-    /* Off unless asked for: it mutes repeat audio and drops the link, which an
-     * existing site shouldn't start doing just by upgrading. */
-    cfg->dtmf.enabled       = false;
-    cfg->dtmf.user_commands = true;
-    cfg->dtmf.star_unmute   = false;
-    cfg->dtmf.min_tone_ms   = 40;
-    cfg->dtmf.max_tone_ms   = 3000;
-    cfg->dtmf.interdigit_ms = 2000;
-    cfg->dtmf.end_of_tx_ms  = 4000;
-    cfg->dtmf.mute_hang_ms  = 1500;
-    /* Catalog tones (tones.conf), which always exist: one cycle each, played again and
-     * again. */
-    snprintf(cfg->dtmf.cover_message, sizeof(cfg->dtmf.cover_message), "dtmf_cover");
-    snprintf(cfg->events.timeout_warning_message, sizeof(cfg->events.timeout_warning_message),
-             "timeout_beeps");
-    cfg->dtmf.regen_tone_ms = 100;
-    cfg->dtmf.regen_gap_ms  = 100;
-    cfg->dtmf.regen_lead_ms = 200;
-    cfg->dtmf.regen_level   = 0.5;
-    /* ACC's own defaults where they exist: pad test 5, time is demo prefix 3 + 9,
-     * link is prefix 7 + 2 (receive/transmit) or 3 (off). */
-    strncpy(cfg->dtmf.pad_test_prefix, "5", sizeof(cfg->dtmf.pad_test_prefix) - 1);
-    strncpy(cfg->dtmf.time_code, "39", sizeof(cfg->dtmf.time_code) - 1);
-    strncpy(cfg->dtmf.stats_code, "38", sizeof(cfg->dtmf.stats_code) - 1);
-    strncpy(cfg->dtmf.echo_code, "30", sizeof(cfg->dtmf.echo_code) - 1);
-    strncpy(cfg->dtmf.regen_code, "31", sizeof(cfg->dtmf.regen_code) - 1);
-    strncpy(cfg->dtmf.link_on_code, "72", sizeof(cfg->dtmf.link_on_code) - 1);
-    strncpy(cfg->dtmf.link_off_code, "73", sizeof(cfg->dtmf.link_off_code) - 1);
-    strncpy(cfg->dtmf.link_rx_code, "71", sizeof(cfg->dtmf.link_rx_code) - 1);
-    strncpy(cfg->dtmf.link_status_code, "70", sizeof(cfg->dtmf.link_status_code) - 1);
-    strncpy(cfg->dtmf.read_prefix, "4", sizeof(cfg->dtmf.read_prefix) - 1);
-    /* ACC's factory prefix: known, so a new repeater works at once; the owner changes it. */
-    strncpy(cfg->dtmf.control_op_prefix, "123", sizeof(cfg->dtmf.control_op_prefix) - 1);
-    strncpy(cfg->external.dir, "/run/usrp-rc/ext", sizeof(cfg->external.dir) - 1);
-
-    strncpy(cfg->events.time_message, "time_readback", sizeof(cfg->events.time_message) - 1);
-    strncpy(cfg->events.stats_message, "stats_readback", sizeof(cfg->events.stats_message) - 1);
-    strncpy(cfg->events.echo_message, "echo_reply", sizeof(cfg->events.echo_message) - 1);
-    strncpy(cfg->events.echo_cancel_message, "echo_cancel_reply", sizeof(cfg->events.echo_cancel_message) - 1);
-    strncpy(cfg->stats.file, "/var/local/usrp-rc/stats", sizeof(cfg->stats.file) - 1);
-    strncpy(cfg->state.file, "/var/local/usrp-rc/state", sizeof(cfg->state.file) - 1);
-    strncpy(cfg->crx.socket, "/run/usrp-rc/crx.sock", sizeof(cfg->crx.socket) - 1);
-    strncpy(cfg->events.link_on_message, "link_on_reply", sizeof(cfg->events.link_on_message) - 1);
-    strncpy(cfg->events.link_off_message, "link_off_reply", sizeof(cfg->events.link_off_message) - 1);
-    strncpy(cfg->events.link_rx_message, "link_rx_reply", sizeof(cfg->events.link_rx_message) - 1);
-    strncpy(cfg->events.link_none_message, "link_none_reply", sizeof(cfg->events.link_none_message) - 1);
-    strncpy(cfg->events.repeater_up_message, "repeater_up_reply", sizeof(cfg->events.repeater_up_message) - 1);
-    strncpy(cfg->events.user_commands_on_message, "user_commands_on_reply", sizeof(cfg->events.user_commands_on_message) - 1);
-    strncpy(cfg->events.user_commands_off_message, "user_commands_off_reply", sizeof(cfg->events.user_commands_off_message) - 1);
-    strncpy(cfg->events.repeater_down_message, "repeater_down_reply", sizeof(cfg->events.repeater_down_message) - 1);
-
-
-    strncpy(cfg->log.level, "info", sizeof(cfg->log.level) - 1);
-}
-
 /* ── field table ────────────────────────────────────────────────────────
  * Every scalar setting, in one place: where it lives in the file, where it
  * lands in config_t, and what's legal. Reading, type/range checking, and
@@ -161,6 +40,8 @@ typedef struct {
     double             min, max;  /* FT_INT / FT_DOUBLE only */
     const char *const *choices;   /* FT_ENUM, or restricts an FT_STR; NULL-terminated */
     size_t             count_offset;
+    const char        *def;       /* the default, as the file writes it; NULL = empty or 0,
+                                   * and for FT_ENUM not set (-1) */
 } field_t;
 
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
@@ -176,152 +57,154 @@ static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
 static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "reverse_180", NULL};
 
 #define MEMBER_SIZE(type, m) sizeof(((type *)0)->m)
-#define FIELD(sec, k, ft, m, lo, hi) \
-    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), lo, hi, NULL, 0}
-#define STR(sec, k, m)      FIELD(sec, k, FT_STR, m, 0, 0)
-#define PORT(sec, k, m)     FIELD(sec, k, FT_PORT, m, 0, 0)
-#define BOOL(sec, k, m)     FIELD(sec, k, FT_BOOL, m, 0, 0)
-#define INT(sec, k, m, lo, hi)  FIELD(sec, k, FT_INT, m, lo, hi)
-#define DBL(sec, k, m, lo, hi)  FIELD(sec, k, FT_DOUBLE, m, lo, hi)
-#define CHOICE(sec, k, ft, m, c) \
-    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, c, 0}
+#define FIELD(sec, k, ft, m, lo, hi, def) \
+    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), lo, hi, NULL, 0, def}
+#define STR(sec, k, m, def)          FIELD(sec, k, FT_STR, m, 0, 0, def)
+#define PORT(sec, k, m, def)         FIELD(sec, k, FT_PORT, m, 0, 0, def)
+#define BOOL(sec, k, m, def)         FIELD(sec, k, FT_BOOL, m, 0, 0, def)
+#define INT(sec, k, m, lo, hi, def)  FIELD(sec, k, FT_INT, m, lo, hi, def)
+#define DBL(sec, k, m, lo, hi, def)  FIELD(sec, k, FT_DOUBLE, m, lo, hi, def)
+#define CHOICE(sec, k, ft, m, c, def) \
+    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, c, 0, def}
 #define NAMES(k, m, cnt) \
     {"events", k, FT_NAME_LIST, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, NULL, \
-     offsetof(config_t, cnt)}
+     offsetof(config_t, cnt), NULL}
 
 static const field_t FIELDS[] = {
-    STR("",       "callsign",    callsign),
-    CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES),
+    STR("",       "callsign",    callsign, NULL),
+    CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES, "info"),
 
-    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
+    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES, "mmdvm"),
 
-    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES),
-    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES),
-    CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES),
-    CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES),
-    DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
-    DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0),
-    DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60),
-    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0),
-    DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60),
-    INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000),
-    INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000),
-    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6),
-    DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10),
-    CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES),
-    DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
-    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3),
-    CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
-    INT("rb-nano", "tx_chicken_ms",    rbnano.tx_chicken_ms, 20, 1000),
-    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
-    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0),
-    DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
+    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES, NULL),
+    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES, "cos"),
+    CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES, NULL),
+    CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES, NULL),
+    DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300, NULL),
+    DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0, NULL),
+    DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60, "5"),
+    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0, "-3"),
+    DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
+    INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
+    INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
+    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
+    DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
+    CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),
+    DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300, NULL),
+    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3, "0.1"),
+    CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES, "none"),
+    INT("rb-nano", "tx_chicken_ms",    rbnano.tx_chicken_ms, 20, 1000, "200"),
+    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES, NULL),
+    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0, NULL),
+    DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0, "0"),
 
-    STR("mmdvm",  "local_address", mmdvm.local_address),
-    PORT("mmdvm", "local_port",    mmdvm.local_port),
-    STR("mmdvm",  "rpt_address",   mmdvm.rpt_address),
-    PORT("mmdvm", "rpt_port",      mmdvm.rpt_port),
+    STR("mmdvm",  "local_address", mmdvm.local_address, "127.0.0.1"),
+    PORT("mmdvm", "local_port",    mmdvm.local_port, "4810"),
+    STR("mmdvm",  "rpt_address",   mmdvm.rpt_address, "127.0.0.1"),
+    PORT("mmdvm", "rpt_port",      mmdvm.rpt_port, "3810"),
 
-    BOOL("link", "enabled",       link.enabled),
-    STR("link",  "remote_host",   link.remote_host),
-    PORT("link", "remote_port",   link.remote_port),
-    PORT("link", "local_port",    link.local_port),
-    STR("link",  "bind_address",  link.bind_address),
-    CHOICE("link", "codec", FT_ENUM, link.codec, CODEC_CHOICES),
-    INT("link",  "opus_bitrate",  link.opus_bitrate, 4000, 64000),
-    INT("link",  "opus_frame_ms", link.opus_frame_ms, 20, 60),
-    CHOICE("link", "start_mode", FT_ENUM, link.start_mode, LINK_MODE_CHOICES),
-    INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080),
-    CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES),
-    DBL("link",  "send_gain",     link.send_gain, 0, 10),
-    INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300),
-    DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
-    STR("link",  "name",          link.name),
-    STR("link",  "passphrase",    link.passphrase),
-    BOOL("link", "ct_by_name",    link.ct_by_name),
+    BOOL("link", "enabled",       link.enabled, "true"),
+    STR("link",  "remote_host",   link.remote_host, NULL),
+    PORT("link", "remote_port",   link.remote_port, "34001"),
+    PORT("link", "local_port",    link.local_port, "34002"),
+    STR("link",  "bind_address",  link.bind_address, "0.0.0.0"),
+    CHOICE("link", "codec", FT_ENUM, link.codec, CODEC_CHOICES, "pcm"),
+    INT("link",  "opus_bitrate",  link.opus_bitrate, 4000, 64000, "8000"),
+    INT("link",  "opus_frame_ms", link.opus_frame_ms, 20, 60, "60"),
+    CHOICE("link", "start_mode", FT_ENUM, link.start_mode, LINK_MODE_CHOICES, "tx"),
+    INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080, "0"),
+    CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES, "idle"),
+    DBL("link",  "send_gain",     link.send_gain, 0, 10, "1.0"),
+    INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300, "40"),
+    DBL("link",  "receive_gain",  link.receive_gain, 0, 10, "1.0"),
+    STR("link",  "name",          link.name, NULL),
+    STR("link",  "passphrase",    link.passphrase, NULL),
+    BOOL("link", "ct_by_name",    link.ct_by_name, "true"),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */
-    DBL("audio",  "controller_gain",      audio.controller_gain, 0, 10),
-    INT("audio",  "morse_wpm",            audio.morse_wpm, 5, 60),
-    INT("audio",  "morse_pitch",          audio.morse_pitch, 100, 3400),
-    DBL("audio",  "morse_level",          audio.morse_level, 0, 2),
-    DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2),
-    DBL("audio",  "voice_level",          audio.voice_level, 0, 2),
-    DBL("audio",  "tone_level",           audio.tone_level, 0, 2),
-    INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000),
-    INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000),
-    INT("audio",  "lead_trim_ms",         audio.lead_trim_ms, 0, 2000),
-    INT("audio",  "keyup_delay_ms",       audio.keyup_delay_ms, 0, 10000),
-    INT("audio",  "message_gap_ms",       audio.message_gap_ms, 0, 10000),
+    DBL("audio",  "controller_gain",      audio.controller_gain, 0, 10, "1.0"),
+    INT("audio",  "morse_wpm",            audio.morse_wpm, 5, 60, "20"),
+    INT("audio",  "morse_pitch",          audio.morse_pitch, 100, 3400, "700"),
+    DBL("audio",  "morse_level",          audio.morse_level, 0, 2, "0.9"),
+    DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2, "0.3"),
+    DBL("audio",  "voice_level",          audio.voice_level, 0, 2, "0.9"),
+    DBL("audio",  "tone_level",           audio.tone_level, 0, 2, "0.5"),
+    INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000, "150"),
+    INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000, "0"),
+    INT("audio",  "lead_trim_ms",         audio.lead_trim_ms, 0, 2000, "0"),
+    INT("audio",  "keyup_delay_ms",       audio.keyup_delay_ms, 0, 10000, "0"),
+    INT("audio",  "message_gap_ms",       audio.message_gap_ms, 0, 10000, "0"),
 
-    DBL("timers", "hang",        timers.hang, 0, 600),
-    DBL("timers", "ct_delay",    timers.ct_delay, 0, 60),
-    DBL("timers", "kerchunk",    timers.kerchunk, 0, 60),
-    DBL("timers", "timeout",     timers.timeout, 0, 3600),   /* 0 = off */
-    DBL("timers", "link_timeout", timers.link_timeout, 0, 3600),
-    DBL("timers", "timeout_warning", timers.timeout_warning, 0, 3600),   /* 0 = off */
-    DBL("timers", "id_interval", timers.id_interval, 1, 86400),
-    DBL("timers", "id_anxious",  timers.id_anxious, 0, 3600),
-    INT("timers", "tail_every",  timers.tail_every, 0, 1000),
-    DBL("timers", "tail_min_interval", timers.tail_min_interval, 0, 86400),
+    DBL("timers", "hang",        timers.hang, 0, 600, "2.5"),
+    DBL("timers", "ct_delay",    timers.ct_delay, 0, 60, "0.5"),
+    DBL("timers", "kerchunk",    timers.kerchunk, 0, 60, "0.5"),
+    DBL("timers", "timeout",     timers.timeout, 0, 3600, "180"),   /* 0 = off */
+    DBL("timers", "link_timeout", timers.link_timeout, 0, 3600, "180"),
+    DBL("timers", "timeout_warning", timers.timeout_warning, 0, 3600, "20"),   /* 0 = off */
+    DBL("timers", "id_interval", timers.id_interval, 1, 86400, "600"),
+    DBL("timers", "id_anxious",  timers.id_anxious, 0, 3600, "60"),
+    INT("timers", "tail_every",  timers.tail_every, 0, 1000, "0"),
+    DBL("timers", "tail_min_interval", timers.tail_min_interval, 0, 86400, "0"),
 
-    BOOL("dtmf", "enabled",       dtmf.enabled),
-    BOOL("dtmf", "user_commands", dtmf.user_commands),
-    BOOL("dtmf", "star_unmute",   dtmf.star_unmute),
-    INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000),
-    INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000),
-    INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000),
-    INT("dtmf",  "end_of_tx_ms",  dtmf.end_of_tx_ms, 100, 600000),
-    INT("dtmf",  "mute_hang_ms",  dtmf.mute_hang_ms, 0, 60000),
-    STR("dtmf",  "cover_message", dtmf.cover_message),
-    STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix),
-    STR("dtmf",  "time_code",     dtmf.time_code),
-    STR("dtmf",  "stats_code",    dtmf.stats_code),
-    STR("dtmf",  "echo_code",     dtmf.echo_code),
-    STR("dtmf",  "link_on_code",  dtmf.link_on_code),
-    STR("dtmf",  "link_off_code", dtmf.link_off_code),
-    STR("dtmf",  "link_rx_code",  dtmf.link_rx_code),
-    STR("dtmf",  "link_status_code", dtmf.link_status_code),
-    STR("dtmf",  "control_op_prefix", dtmf.control_op_prefix),
-    STR("dtmf",  "regen_code",    dtmf.regen_code),
-    STR("dtmf",  "read_prefix",   dtmf.read_prefix),
-    INT("dtmf",  "regen_tone_ms", dtmf.regen_tone_ms, 40, 1000),
-    INT("dtmf",  "regen_gap_ms",  dtmf.regen_gap_ms, 40, 1000),
-    INT("dtmf",  "regen_lead_ms", dtmf.regen_lead_ms, 0, 2000),
-    DBL("dtmf",  "regen_level",   dtmf.regen_level, 0, 1),
+    BOOL("dtmf", "enabled",       dtmf.enabled, "false"),
+    BOOL("dtmf", "user_commands", dtmf.user_commands, "true"),
+    BOOL("dtmf", "star_unmute",   dtmf.star_unmute, "false"),
+    INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000, "40"),
+    INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000, "3000"),
+    INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000, "2000"),
+    INT("dtmf",  "end_of_tx_ms",  dtmf.end_of_tx_ms, 100, 600000, "4000"),
+    INT("dtmf",  "mute_hang_ms",  dtmf.mute_hang_ms, 0, 60000, "1500"),
+    STR("dtmf",  "cover_message", dtmf.cover_message, "dtmf_cover"),
+    STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix, "5"),
+    STR("dtmf",  "time_code",     dtmf.time_code, "39"),
+    STR("dtmf",  "stats_code",    dtmf.stats_code, "38"),
+    STR("dtmf",  "echo_code",     dtmf.echo_code, "30"),
+    STR("dtmf",  "link_on_code",  dtmf.link_on_code, "72"),
+    STR("dtmf",  "link_off_code", dtmf.link_off_code, "73"),
+    STR("dtmf",  "link_rx_code",  dtmf.link_rx_code, "71"),
+    STR("dtmf",  "link_status_code", dtmf.link_status_code, "70"),
+    STR("dtmf",  "control_op_prefix", dtmf.control_op_prefix, "123"),
+    STR("dtmf",  "regen_code",    dtmf.regen_code, "31"),
+    STR("dtmf",  "read_prefix",   dtmf.read_prefix, "4"),
+    INT("dtmf",  "regen_tone_ms", dtmf.regen_tone_ms, 40, 1000, "100"),
+    INT("dtmf",  "regen_gap_ms",  dtmf.regen_gap_ms, 40, 1000, "100"),
+    INT("dtmf",  "regen_lead_ms", dtmf.regen_lead_ms, 0, 2000, "200"),
+    DBL("dtmf",  "regen_level",   dtmf.regen_level, 0, 1, "0.5"),
 
-    STR("stats", "file", stats.file),
-    STR("state", "file", state.file),
-    STR("crx",   "socket", crx.socket),
+    STR("stats", "file", stats.file, "/var/local/usrp-rc/stats"),
+    STR("state", "file", state.file, "/var/local/usrp-rc/state"),
+    STR("crx",   "socket", crx.socket, "/run/usrp-rc/crx.sock"),
+    /* read_external() reads it, with the producers, and checks the path */
+    STR("external", "dir", external.dir, "/run/usrp-rc/ext"),
 
-    STR("events", "startup_message",        events.startup_message),
+    STR("events", "startup_message",        events.startup_message, NULL),
     NAMES("initial_ids",   events.initial_ids,   events.n_initial_ids),
     NAMES("mandatory_ids", events.mandatory_ids, events.n_mandatory_ids),
     NAMES("anxious_ids",   events.anxious_ids,   events.n_anxious_ids),
     NAMES("kerchunk_ids",  events.kerchunk_ids,  events.n_kerchunk_ids),
-    STR("events", "impolite_id",            events.impolite_id),
-    STR("events", "ct_link_on_message",             events.ct_link_on_message),
-    STR("events", "ct_link_message",        events.ct_link_message),
-    STR("events", "ct_link_off_message",    events.ct_link_off_message),
-    STR("events", "ct_link_rx_message",     events.ct_link_rx_message),
+    STR("events", "impolite_id",            events.impolite_id, NULL),
+    STR("events", "ct_link_on_message",             events.ct_link_on_message, NULL),
+    STR("events", "ct_link_message",        events.ct_link_message, NULL),
+    STR("events", "ct_link_off_message",    events.ct_link_off_message, NULL),
+    STR("events", "ct_link_rx_message",     events.ct_link_rx_message, NULL),
     NAMES("tail_messages", events.tail_messages, events.n_tail_messages),
     NAMES("kerchunk_messages", events.kerchunk_messages, events.n_kerchunk_messages),
-    STR("events", "time_message",           events.time_message),
-    STR("events", "stats_message",          events.stats_message),
-    STR("events", "echo_message",           events.echo_message),
-    STR("events", "echo_cancel_message",    events.echo_cancel_message),
-    STR("events", "link_on_message",        events.link_on_message),
-    STR("events", "link_off_message",       events.link_off_message),
-    STR("events", "link_rx_message",        events.link_rx_message),
-    STR("events", "link_none_message",      events.link_none_message),
-    STR("events", "repeater_up_message",    events.repeater_up_message),
-    STR("events", "user_commands_on_message",  events.user_commands_on_message),
-    STR("events", "user_commands_off_message", events.user_commands_off_message),
-    STR("events", "repeater_down_message",  events.repeater_down_message),
-    STR("events", "timeout_message",        events.timeout_message),
-    STR("events", "timeout_cancel_message", events.timeout_cancel_message),
-    STR("events", "timeout_warning_message", events.timeout_warning_message),
+    STR("events", "time_message",           events.time_message, "time_readback"),
+    STR("events", "stats_message",          events.stats_message, "stats_readback"),
+    STR("events", "echo_message",           events.echo_message, "echo_reply"),
+    STR("events", "echo_cancel_message",    events.echo_cancel_message, "echo_cancel_reply"),
+    STR("events", "link_on_message",        events.link_on_message, "link_on_reply"),
+    STR("events", "link_off_message",       events.link_off_message, "link_off_reply"),
+    STR("events", "link_rx_message",        events.link_rx_message, "link_rx_reply"),
+    STR("events", "link_none_message",      events.link_none_message, "link_none_reply"),
+    STR("events", "repeater_up_message",    events.repeater_up_message, "repeater_up_reply"),
+    STR("events", "user_commands_on_message",  events.user_commands_on_message, "user_commands_on_reply"),
+    STR("events", "user_commands_off_message", events.user_commands_off_message, "user_commands_off_reply"),
+    STR("events", "repeater_down_message",  events.repeater_down_message, "repeater_down_reply"),
+    STR("events", "timeout_message",        events.timeout_message, NULL),
+    STR("events", "timeout_cancel_message", events.timeout_cancel_message, NULL),
+    STR("events", "timeout_warning_message", events.timeout_warning_message, "timeout_beeps"),
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
@@ -541,6 +424,33 @@ static void read_field(const char *value, const char *path, const field_t *f, co
         read_name_list(value, path, f, cfg);
         return;
     }
+}
+
+/* Every default comes from FIELDS, read as a line of the file would be, so it is held
+ * to the same range. A choice with no default is not set (-1). */
+void config_defaults(config_t *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    for (size_t i = 0; i < NFIELDS; i++) {
+        const field_t *f = &FIELDS[i];
+        if (f->def) {
+            char path[96];
+            make_path(path, sizeof(path), f->section, f->key);
+            read_field(f->def, path, f, cfg);
+        } else if (f->type == FT_ENUM) {
+            *(int *)((char *)cfg + f->offset) = -1;
+        }
+    }
+    cfg->rbnano.tx_limit = NAN;   /* not set: the most */
+}
+
+const char *config_setting(size_t i, const char **section, const char **def)
+{
+    if (i >= NFIELDS)
+        return NULL;
+    *section = FIELDS[i].section;
+    *def = FIELDS[i].def;
+    return FIELDS[i].key;
 }
 
 /* read_NN in [dtmf]: the message the read prefix plays for keys NN. Returns false if
@@ -1374,7 +1284,8 @@ static bool parse_window(const char *text, int *start, int *end)
 /* Why a setting can't go in a macro, or NULL if it can. */
 static const char *not_in_macro(const field_t *f)
 {
-    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx", NULL};
+    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx",
+                                                   "external", NULL};
     static const char *const STARTUP_KEYS[] = {
         "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_message",
         "dtmf.regen_code", "dtmf.regen_tone_ms", "dtmf.regen_gap_ms", "dtmf.regen_lead_ms",
@@ -2410,10 +2321,10 @@ static void validate(const ini_t *es, const config_t *cfg)
 
 int config_load(config_t *cfg, const char *path)
 {
-    config_defaults(cfg);
     ini_errors = 0;
     ini_line = 0;
     ini_file = NULL;
+    config_defaults(cfg);
 
     ini_t es = {0};
     if (ini_read(path, SECTIONS, &es) != 0) {

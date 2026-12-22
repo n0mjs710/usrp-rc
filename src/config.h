@@ -497,6 +497,10 @@ const config_macro_t *config_find_macro(const config_t *cfg, int id);
 
 void config_defaults(config_t *cfg);
 
+/* For the tests: setting i of the settings table, the default as the file writes it
+ * (NULL: empty, 0 or not set). NULL past the last. */
+const char *config_setting(size_t i, const char **section, const char **def);
+
 /* Load and validate, along with the tone catalog. Every problem found is
  * logged, not just the first. Returns 0 only if the file is entirely valid:
  * unknown settings, wrong types, out-of-range values and dangling message

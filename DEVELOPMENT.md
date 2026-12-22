@@ -172,6 +172,16 @@ The stateful pieces, and where their state lives:
 | Producer variables | None in memory: the files are the state. `s_ext_seen[]` only remembers each variable's last state, to log a change once | Each render |
 | Usage | Key-ups and seconds, local and link | Usage callback, `stats=reset`, save timer |
 
+## Settings
+
+Every scalar setting is one row of `FIELDS` in `src/config.c`: its section and key,
+where it lands in `config_t`, its type and range, and its default as the file writes it.
+Reading, range checks, unknown-key hints, macro settings and the defaults all come from
+that row; `config_defaults()` reads each default as a line of the file would be. `make
+check` holds `usrp-rc.conf.full` and MANUAL.md section 13 to the table
+(`tests/settings_check.py`), so a new setting is a new row, a line in each document,
+and nothing else.
+
 ## Macros and schedule
 
 The model is an old controller's EEPROM and RAM. `app_t.base` is the config as loaded and
