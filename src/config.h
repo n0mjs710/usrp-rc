@@ -24,7 +24,7 @@ typedef enum {
     ELEM_CW,
     ELEM_VOICE,
     ELEM_TONE,
-    ELEM_DTMF,   /* a group of keys: cw_text holds them, ms and off_ms the timing */
+    ELEM_DTMF,   /* a group of keys: keys holds them, ms and off_ms the timing */
 } elem_type_t;
 
 typedef enum {
@@ -61,12 +61,16 @@ typedef struct {
 
 typedef struct {
     elem_type_t type;
-    /* cw */
-    char     cw_text[CFG_STR];
-    /* voice: one or more words, played back to back.
-     * `voice: THISIS _ W ONE` in the config splits into 4 words here. */
-    config_voice_word_t voice_words[CFG_MAX_VOICE_WORDS];
-    int      n_voice_words;
+    union {
+        char cw_text[CFG_STR];   /* cw */
+        char keys[CFG_STR];      /* dtmf: the keys */
+        struct {
+            /* voice: one or more words, played back to back.
+             * `voice: THISIS _ W ONE` in the config splits into 4 words here. */
+            config_voice_word_t voice_words[CFG_MAX_VOICE_WORDS];
+            int n_voice_words;
+        };
+    };
     /* tone, and dtmf */
     double   freq1;
     double   freq2;
@@ -77,7 +81,7 @@ typedef struct {
 
 typedef struct {
     char           name[CFG_NAME_STR];
-    config_elem_t  elements[CFG_MAX_ELEMENTS];
+    config_elem_t *elements;   /* nelements of them; room for CFG_MAX_ELEMENTS while read */
     int            nelements;
     int            line;   /* where it was defined, for error messages */
 } config_message_t;

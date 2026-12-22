@@ -1245,14 +1245,14 @@ int main(void)
         load_text(BASE "[dtmf]\nregen_tone_ms = 100\nregen_gap_ms = 60\n[messages]\n"
                   "a = dtmf: 12\nb = dtmf: 12:50/25\nc = dtmf: 1 _500 2\nd = dtmf: 1:50/0 2:50/0\n");
         const config_elem_t *e = element("a", 0);
-        check(e && e->type == ELEM_DTMF && strcmp(e->cw_text, "12") == 0, "keys are one part");
+        check(e && e->type == ELEM_DTMF && strcmp(e->keys, "12") == 0, "keys are one part");
         #define DLEN(name) message_render(&s_cfg, NULL, name, -1.0).n
         check(DLEN("a") == 2 * (100 + 60) * 8,
               "the regen timing by default, each key with its off time");
         check(DLEN("b") == 2 * (50 + 25) * 8, ":ON/OFF sets the timing");
         check(DLEN("c") == (2 * (100 + 60) + 500) * 8, "_MS is a pause between groups");
         check(DLEN("d") == 2 * 50 * 8, "groups in a row keep their spacing");
-        check(load_text(BASE "[messages]\na = dtmf: abcd\n") == 0 && strcmp(element("a", 0)->cw_text, "ABCD") == 0,
+        check(load_text(BASE "[messages]\na = dtmf: abcd\n") == 0 && strcmp(element("a", 0)->keys, "ABCD") == 0,
               "lowercase keys are read as uppercase");
     }
 

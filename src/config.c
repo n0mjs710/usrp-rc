@@ -937,11 +937,11 @@ static bool parse_tone(const char *tok, config_elem_t *elem)
 static bool parse_dtmf(const char *tok, config_elem_t *elem)
 {
     size_t n = strspn(tok, "0123456789ABCDabcd*#");
-    if (n == 0 || n >= sizeof(elem->cw_text))
+    if (n == 0 || n >= sizeof(elem->keys))
         return false;
     for (size_t i = 0; i < n; i++)
-        elem->cw_text[i] = (char)toupper((unsigned char)tok[i]);
-    elem->cw_text[n] = '\0';
+        elem->keys[i] = (char)toupper((unsigned char)tok[i]);
+    elem->keys[n] = '\0';
     elem->ms = elem->off_ms = -1;
     elem->amp = -1.0;
     const char *p = tok + n;
@@ -1071,23 +1071,51 @@ static void read_message_part(char *part, const char *path, bool catalog,
     }
 }
 
+/* An empty message named `name`, with room for CFG_MAX_ELEMENTS while it is read; see
+ * message_fit(). A site message may replace a catalog tone by reusing its name. */
 static config_message_t *message_slot(config_t *cfg, const char *name, int n_catalog, const char *path)
 {
-    /* A site message may replace a catalog tone by reusing its name. */
-    for (int i = 0; i < n_catalog; i++)
+    config_message_t *m = NULL;
+    bool added = false;
+    for (int i = 0; i < n_catalog && !m; i++)
         if (strcmp(cfg->messages[i].name, name) == 0)
-            return &cfg->messages[i];
-    if (cfg->nmessages == cfg->messages_cap) {
-        int cap = cfg->messages_cap ? cfg->messages_cap * 2 : 64;
-        config_message_t *grown = realloc(cfg->messages, (size_t)cap * sizeof(*grown));
-        if (!grown) {
-            ini_err("%s: out of memory\n", path);
-            return NULL;
+            m = &cfg->messages[i];
+    if (m) {
+        free(m->elements);
+    } else {
+        if (cfg->nmessages == cfg->messages_cap) {
+            int cap = cfg->messages_cap ? cfg->messages_cap * 2 : 64;
+            config_message_t *grown = realloc(cfg->messages, (size_t)cap * sizeof(*grown));
+            if (!grown) {
+                ini_err("%s: out of memory\n", path);
+                return NULL;
+            }
+            cfg->messages = grown;
+            cfg->messages_cap = cap;
         }
-        cfg->messages = grown;
-        cfg->messages_cap = cap;
+        m = &cfg->messages[cfg->nmessages++];
+        added = true;
     }
-    return &cfg->messages[cfg->nmessages++];
+    memset(m, 0, sizeof(*m));
+    snprintf(m->name, sizeof(m->name), "%s", name);
+    m->elements = calloc(CFG_MAX_ELEMENTS, sizeof(config_elem_t));
+    if (!m->elements) {
+        ini_err("%s: out of memory\n", path);
+        if (added)
+            cfg->nmessages--;
+        return NULL;
+    }
+    return m;
+}
+
+/* Read: the message keeps only the elements it has. */
+static void message_fit(config_message_t *m)
+{
+    if (m->nelements > CFG_MAX_ELEMENTS)
+        m->nelements = CFG_MAX_ELEMENTS;
+    config_elem_t *fit = realloc(m->elements, (size_t)(m->nelements ? m->nelements : 1) * sizeof(*fit));
+    if (fit)
+        m->elements = fit;
 }
 
 static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
@@ -1111,8 +1139,6 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
         config_message_t *out = message_slot(cfg, e->key, n_catalog, path);
         if (!out)
             continue;
-        memset(out, 0, sizeof(*out));
-        strcpy(out->name, e->key);
         out->line = e->line;
 
         char *copy = strdup(e->value);
@@ -1127,8 +1153,7 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
             rest = bar + 1;
         }
         free(copy);
-        if (out->nelements > CFG_MAX_ELEMENTS)
-            out->nelements = CFG_MAX_ELEMENTS;
+        message_fit(out);
     }
     ini_line = 0;
 }
@@ -1157,9 +1182,8 @@ static void load_builtin_messages(config_t *cfg)
         config_message_t *m = message_slot(cfg, BUILTIN[i].name, 0, BUILTIN[i].name);
         if (!m)
             return;
-        memset(m, 0, sizeof(*m));
-        strcpy(m->name, BUILTIN[i].name);
         read_voice(words, BUILTIN[i].name, cfg, m);
+        message_fit(m);
     }
 }
 
@@ -2367,6 +2391,7 @@ void config_prune_messages(config_t *cfg)
     for (int i = 0; i < cfg->nmessages; i++) {
         if (!message_in_use(cfg, cfg->messages[i].name)) {
             LOGD("config: message '%s' isn't used, not keeping it\n", cfg->messages[i].name);
+            free(cfg->messages[i].elements);
             continue;
         }
         if (kept != i)
@@ -2385,6 +2410,8 @@ void config_prune_messages(config_t *cfg)
 
 void config_free(config_t *cfg)
 {
+    for (int i = 0; i < cfg->nmessages; i++)
+        free(cfg->messages[i].elements);
     free(cfg->messages);
     cfg->messages = NULL;
     cfg->nmessages = 0;
