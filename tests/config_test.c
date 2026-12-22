@@ -224,7 +224,7 @@ static const test_case_t CASES[] = {
     {"read slot with one digit", BASE "[dtmf]\nread_7 = m\n[messages]\nm = cw: A\n", "dtmf.read_7: unknown setting"},
     {"read prefix can be off", BASE "[dtmf]\nread_prefix =\n", NULL},
     {"code under read prefix", BASE "[dtmf]\ntime_code = 49\n",
-                            "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes the two keys after it"},
+                            "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes 2 keys after it"},
     {"opus frame too big",   "[link]\nremote_host = 127.0.0.1\ncodec = opus\nopus_bitrate = 64000\nopus_frame_ms = 60\n", "480 bytes a frame, over the 256-byte limit"},
     {"jitter prefill 0",     BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 0\n", NULL},
     {"jitter prefill 300",   BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 300\n", NULL},

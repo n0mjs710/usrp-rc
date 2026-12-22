@@ -2088,12 +2088,13 @@ static void check_consistency(const config_t *cfg)
         /* A capture code takes every key after it, and a code + keys the keys after it,
          * so no other code can start with one. */
         if (CODES[i].kind != CODE_WHOLE) {
+            char takes[24] = "every key";
+            if (CODES[i].kind == CODE_KEYS)
+                snprintf(takes, sizeof(takes), "%d key%s", CODES[i].nkeys, CODES[i].nkeys == 1 ? "" : "s");
             for (size_t j = 0; j < NCODES; j++)
                 if (j != i && strcmp(CODE(j), own) != 0 && strncmp(CODE(j), own, strlen(own)) == 0)
                     ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.%s '%s', which takes %s after it\n",
-                            WHERE_ARGS, CODES[j].key, CODE(j), CODES[i].key, own,
-                            CODES[i].kind == CODE_CAPTURE ? "every key"
-                            : CODES[i].nkeys == 1 ? "the key" : "the two keys");
+                            WHERE_ARGS, CODES[j].key, CODE(j), CODES[i].key, own, takes);
         }
     }
     /* The prefix sets aside everything after it for control op codes, today's and
@@ -2299,14 +2300,13 @@ static void validate(const ini_t *es, const config_t *cfg)
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
     if (cfg->link.jitter_prefill_ms % 20 != 0)
         ini_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
+    if (cfg->link.opus_frame_ms % 20 != 0)
+        ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
     if (cfg->link.enabled) {
         if (cfg->link.remote_host[0] == '\0')
             ini_err("link.remote_host is required (or set link.enabled = false)\n");
         check_address("link.remote_host", cfg->link.remote_host);
         check_address("link.bind_address", cfg->link.bind_address);
-        if (cfg->link.codec == LINK_CODEC_OPUS && cfg->link.opus_frame_ms != 20
-            && cfg->link.opus_frame_ms != 40 && cfg->link.opus_frame_ms != 60)
-            ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
         /* A USRP Opus packet carries at most USRP_OPUS_MAX_BYTES of audio. */
         long frame_bytes = (long)cfg->link.opus_bitrate * cfg->link.opus_frame_ms / 8000;
         if (cfg->link.codec == LINK_CODEC_OPUS && frame_bytes > (long)USRP_OPUS_MAX_BYTES)

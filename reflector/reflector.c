@@ -160,7 +160,8 @@ static void read_setting(const ini_entry_t *e)
         else
             ini_err("status_interval_min: '%s' is out of range (0 to 1440)\n", e->value);
     } else if (strcmp(e->key, "log_level") == 0) {
-        log_set_level(e->value);
+        if (!log_set_level(e->value))
+            ini_err("log_level: '%s' is not error, warn, info or debug\n", e->value);
     } else {
         const char *hint = ini_closest(e->key, KEYS);
         if (hint)

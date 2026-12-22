@@ -1069,7 +1069,7 @@ int main(int argc, char *argv[])
      * one run reports everything. Nothing below starts until all of it passes:
      * better off the air than on it with a setting quietly ignored. */
     if (ptt_off)
-        log_set_level("error");
+        log_fix_level(LOG_LEVEL_ERROR);
     int config_rc = config_load(&a->cfg, config_path);
 
     /* systemd's ExecStopPost, after any exit, a crash too: a radio interface that drives
@@ -1116,7 +1116,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    printf("usrp-rc: %d messages defined, %d in use\n", defined, a->cfg.nmessages);
+    LOGI("usrp-rc: %d messages defined, %d in use\n", defined, a->cfg.nmessages);
 
     if (port_create(&a->port, &a->cfg, a->vocab) != 0) {
         LOGE("usrp-rc: failed to init port state machine\n");
@@ -1196,13 +1196,13 @@ int main(int argc, char *argv[])
     char radio_desc[160];
     a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
     if (a->cfg.link.enabled)
-        printf("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
-               a->cfg.link.bind_address,   a->cfg.link.local_port,
-               a->cfg.link.remote_host,    a->cfg.link.remote_port,
-               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm",
-               a->cfg.link.name[0] ? ", registers as " : "", a->cfg.link.name);
+        LOGI("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
+             a->cfg.link.bind_address,   a->cfg.link.local_port,
+             a->cfg.link.remote_host,    a->cfg.link.remote_port,
+             a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm",
+             a->cfg.link.name[0] ? ", registers as " : "", a->cfg.link.name);
     else
-        printf("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
+        LOGI("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
 
     if (crx_create(&a->crx, &a->cfg, a->epfd, crx_run, a) != 0) {
         LOGE("usrp-rc: failed to init the control terminal\n");
@@ -1219,7 +1219,7 @@ int main(int argc, char *argv[])
         if (a->window_open[i])
             reply_with_message(a, a->base.schedule[i].announce);
 
-    printf("usrp-rc %s: ready\n", USRP_RC_VERSION);
+    LOGI("usrp-rc %s: ready\n", USRP_RC_VERSION);
 
     struct epoll_event events[MAX_EVENTS];
     while (!g_stop) {
@@ -1250,7 +1250,7 @@ int main(int argc, char *argv[])
             crx_update_status(a);
     }
 
-    printf("usrp-rc: stopping\n");
+    LOGI("usrp-rc: stopping\n");
     crx_destroy(a->crx);
     regen_stop(a, "cut short");
     a->link_mode = LINK_MODE_OFF;   /* don't leave the peer keyed */
