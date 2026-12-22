@@ -119,6 +119,11 @@ CONFIG_TEST_OBJS = $(filter-out $(BUILDDIR)/src/port.o,$(HARNESS_OBJS))
 $(CONFIG_TEST): $(BUILDDIR)/tests/config_test.o $(CONFIG_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
+FRAME_TEST = $(BUILDDIR)/tests/frame_test
+
+$(FRAME_TEST): $(BUILDDIR)/tests/frame_test.o $(BUILDDIR)/src/ste.o $(BUILDDIR)/src/fm_protocol.o
+	$(CC) $(LDFLAGS) -o $@ $^
+
 FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
 
 $(FM_DSP_TEST): $(BUILDDIR)/tests/fm_dsp_test.o $(BUILDDIR)/src/fm_dsp.o
@@ -131,16 +136,22 @@ $(RBNANO_LOOP): $(BUILDDIR)/tests/rbnano_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILD
 rbnano-loop: $(RBNANO_LOOP)
 
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FM_DSP_TEST)
+# The reflector shares five of usrp-rc's source files, so its tests run here too, and
+# so do the sample producers'.
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST)
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(FRAME_TEST)
 	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
 	./$(TARGET) --check usrp-rc.conf.full
 	sh tests/sample_keys.sh
+	$(MAKE) -C reflector check
+	cd producers/metar && python3 -m unittest -q test_metar
+	cd producers/nws && python3 -m unittest -q test_nws
 
 -include $(DEPFILES)
 -include $(wildcard $(BUILDDIR)/tests/*.d)

@@ -71,8 +71,8 @@ sockets for both programs. `src/ini.c` is the config file reader that
 `src/config.c` also uses. `make check` in `reflector/` runs the binary against
 UDP sockets on localhost (`reflector/tests/reflector_test.py`).
 
-A change to any of those shared files affects both programs: run `make check`
-in both directories.
+A change to any of those shared files affects both programs. The top-level
+`make check` also runs the reflector's tests and the sample producers' tests.
 
 The controller's audio is 8 kHz, 160-sample frames, on both interfaces. The rb-nano
 codec runs at 24 kHz; `fm_dsp.c` converts at the interface. With MMDVM, the ceiling
