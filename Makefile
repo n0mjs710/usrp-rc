@@ -25,6 +25,7 @@ BUILDDIR  = build
 SRCS = src/main.c \
        src/radio_mmdvm.c \
        src/radio_rbnano.c \
+       src/rbnano_level.c \
        src/mixer.c \
        src/fm_dsp.c \
        src/pcm.c \
