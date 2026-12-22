@@ -414,7 +414,7 @@ In a side-by-side comparison with an ACC controller, the two voices cannot be to
 
 This version does not include:
 
-- USB sound card (CM119) radio interfaces
+- USB sound card (CM119) radio interfaces (NanoPi NEO doesn't need one)
 - IAX2
 - More than two ports, or linking of more than one network port
 
