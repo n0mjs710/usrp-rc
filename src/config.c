@@ -701,6 +701,15 @@ static void read_external(const ini_t *es, config_t *cfg)
     ini_line = 0;
 }
 
+const char *config_choice(const char *section, const char *key, int value)
+{
+    for (size_t i = 0; i < NFIELDS; i++)
+        if (FIELDS[i].choices && strcmp(FIELDS[i].section, section) == 0
+            && strcmp(FIELDS[i].key, key) == 0)
+            return value >= 0 ? FIELDS[i].choices[value] : "-";
+    return "?";
+}
+
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var)
 {
     const char *dot = strchr(var, '.');
@@ -1693,13 +1702,9 @@ static void read_macros(const ini_t *es, config_t *cfg)
                 out->id = atoi(v);
             } else if (strncmp(tok, "link=", 5) == 0) {
                 const char *v = tok + 5;
-                if (strcmp(v, "off") == 0)
-                    out->link = LINK_MODE_OFF;
-                else if (strcmp(v, "rx") == 0)
-                    out->link = LINK_MODE_RX;
-                else if (strcmp(v, "tx") == 0 || strcmp(v, "on") == 0)
-                    out->link = LINK_MODE_TX;
-                else
+                out->link = strcasecmp(v, "on") == 0 ? LINK_MODE_TX
+                                                     : choice_index(LINK_MODE_CHOICES, v);
+                if (out->link < 0)
                     ini_err("%s: link= needs off, rx or tx (on is tx)\n", path);
                 if (!cfg->link.enabled)
                     LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
@@ -2231,7 +2236,6 @@ static bool ctcss_tone(double hz)
  * A setting that rx_access does not use is a warning, and is set to -1. */
 static void validate_rbnano(config_rbnano_t *c)
 {
-    static const char *const ACCESS[] = {"cos", "ctcss", "or", "and"};
     bool use_cos = c->rx_access != RX_ACCESS_CTCSS, use_tone = c->rx_access != RX_ACCESS_COS;
 
     if (c->rx_audio < 0)
@@ -2242,7 +2246,7 @@ static void validate_rbnano(config_rbnano_t *c)
         LOGW("config: rb-nano.rx_tone is set, but rx_access = cos does not use it\n");
     if (use_tone && c->rx_tone < 0)
         ini_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
-                ACCESS[c->rx_access]);
+                RX_ACCESS_CHOICES[c->rx_access]);
     c->rx_carrier = !use_cos ? -1 : c->rx_carrier < 0 ? RX_CARRIER_COS : c->rx_carrier;
     if (!use_tone)
         c->rx_tone = -1;

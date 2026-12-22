@@ -881,6 +881,13 @@ int main(void)
         check("settings and link= revert, stats=reset doesn't", config_macro_reverts(&s_cfg.macros[0])
               && config_macro_reverts(&s_cfg.macros[1]) && !config_macro_reverts(&s_cfg.macros[2]));
         check("a macro is found by id", config_find_macro(&s_cfg, 2) == &s_cfg.macros[1] && !config_find_macro(&s_cfg, 9));
+        load_text(BASE "[link]\nremote_host = 127.0.0.1\n[macros]\na = id=01 link=RX\nb = id=02 link=on\n");
+        check("link= takes the start_mode names, any case, and on for tx",
+              s_cfg.macros[0].link == LINK_MODE_RX && s_cfg.macros[1].link == LINK_MODE_TX);
+        check("a choice's name comes from the settings table",
+              strcmp(config_choice("rb-nano", "tx_ste", TX_STE_REVERSE_180), "reverse_180") == 0
+              && strcmp(config_choice("rb-nano", "rx_carrier", -1), "-") == 0
+              && strcmp(config_choice("link", "start_mode", LINK_MODE_OFF), "off") == 0);
     }
 
     /* Execute writes, revert writes the file's values back, the last write wins. */

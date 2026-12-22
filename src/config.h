@@ -521,5 +521,9 @@ const config_message_t *config_find_message(const config_t *cfg, const char *nam
  * link.ct_by_name is off. */
 const char *config_link_ct(const config_t *cfg, const char *name);
 
+/* The name of a choice setting's value, as the file writes it ("flat", "cos"), or "-"
+ * for a value that is not set. */
+const char *config_choice(const char *section, const char *key, int value);
+
 /* The producer a {producer.field} word names, by the part before the dot; NULL if none. */
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var);

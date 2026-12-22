@@ -407,12 +407,7 @@ static void rbnano_tick(radio_t *r, uint64_t now)
 
 static void rbnano_describe(const radio_t *r, char *buf, size_t len)
 {
-    static const char *const AUD[] = {"flat", "processed"};
-    static const char *const ACC[] = {"cos", "ctcss", "or", "and"};
-    static const char *const RXC[] = {"-", "cos", "noise"};      /* index + 1: -1 = not used */
-    static const char *const RXT[] = {"-", "input", "decode"};
-    static const char *const TXT[] = {"none", "main", "aux"};
-    static const char *const STE[] = {"none", "chicken", "reverse", "reverse_180"};
+#define NAME(key, v) config_choice("rb-nano", key, v)
     const config_rbnano_t *c = r->c;
     char limit[24];
     if (c->tx_limit_off)
@@ -420,10 +415,11 @@ static void rbnano_describe(const radio_t *r, char *buf, size_t len)
     else
         snprintf(limit, sizeof(limit), "%.2f dBFS", c->tx_limit_db);
     snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, CTCSS %s, ste %s, "
-             "limit %s, level %.1f dB, rx boost %.1f dB", AUD[c->rx_audio], ACC[c->rx_access],
-             RXC[c->rx_carrier + 1], RXT[c->rx_tone + 1], AUD[c->tx_audio], TXT[c->tx_tone],
-             STE[c->tx_ste], limit, c->tx_level_db,
-             c->rx_boost_db);
+             "limit %s, level %.1f dB, rx boost %.1f dB", NAME("rx_audio", c->rx_audio),
+             NAME("rx_access", c->rx_access), NAME("rx_carrier", c->rx_carrier),
+             NAME("rx_tone", c->rx_tone), NAME("tx_audio", c->tx_audio), NAME("tx_tone", c->tx_tone),
+             NAME("tx_ste", c->tx_ste), limit, c->tx_level_db, c->rx_boost_db);
+#undef NAME
 }
 
 static void rbnano_destroy(radio_t *r)
