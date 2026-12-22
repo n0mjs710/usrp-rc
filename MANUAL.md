@@ -12,9 +12,10 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
 | Find the default or the range of a setting | [13](#13-settings-reference) |
 | Find a DTMF code | [2.1](#21-default-user-dtmf-commands), [11.7](#117-control-operator-commands) |
 | Change the ID, or how often it plays | [8.1](#81-identification) |
+| Voice ID by day, CW ID at night | [14.12](#1412-voice-id-by-day-cw-id-at-night) |
 | Change a courtesy tone | [8.2](#82-courtesy-tones), [Appendix A](#appendix-a-tone-catalog) |
-| Make a tone | [7.4](#74-tone-segments) |
-| Add a site voice clip | [7.10](#710-site-voice-clips) |
+| Make a tone | [7.4](#74-tone-segments), [14.13](#1413-a-courtesy-tone-of-your-own) |
+| Add a site voice clip | [7.10](#710-site-voice-clips), [14.14](#1414-a-site-clip-in-the-tail) |
 | Play a message in the tail | [8.6](#86-tail-messages) |
 | Change the time-out timer or its warning | [8.3](#83-time-out) |
 | Change settings on a schedule, for example for a net | [9.1](#91-function), [14.6](#146-change-the-timers-the-courtesy-tone-and-the-id-during-a-net) |
@@ -64,7 +65,7 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [5.4 Noise squelch](#54-noise-squelch)
   - [5.5 CTCSS decode](#55-ctcss-decode)
   - [5.6 Transmitter connection](#56-transmitter-connection)
-  - [5.7 Transmit Squelch tail elimination](#57-transmit-squelch-tail-elimination)
+  - [5.7 Transmit squelch tail elimination](#57-transmit-squelch-tail-elimination)
   - [5.8 Receive level](#58-receive-level)
   - [5.9 Transmit level](#59-transmit-level)
   - [5.10 Timing](#510-timing)
@@ -157,6 +158,10 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [14.8 No courtesy tone, short tail](#148-no-courtesy-tone-short-tail)
   - [14.9 Delay the courtesy tone by 640 ms](#149-delay-the-courtesy-tone-by-640-ms)
   - [14.10 Read the weather with code `417`](#1410-read-the-weather-with-code-417)
+  - [14.11 A net as two one-shots](#1411-a-net-as-two-one-shots)
+  - [14.12 Voice ID by day, CW ID at night](#1412-voice-id-by-day-cw-id-at-night)
+  - [14.13 A courtesy tone of your own](#1413-a-courtesy-tone-of-your-own)
+  - [14.14 A site clip in the tail](#1414-a-site-clip-in-the-tail)
 - [15. Log and troubleshooting](#15-log-and-troubleshooting)
   - [15.1 Log](#151-log)
   - [15.2 Troubleshooting](#152-troubleshooting)
@@ -206,7 +211,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | Kerchunk | A short key-up with the transmitter off. See [6.2](#62-kerchunk). |
 | Key-up | The start of a transmission into the repeater |
 | Macro | A named set of changes to the operation of the repeater. See [section 9](#9-macros-and-schedule). |
-| Message | A named sequence of voice, CW and tone audio |
+| Message | A named sequence of voice, CW, tone and DTMF audio. See [7.1](#71-definition). |
 | One-shot | A schedule entry with one time. It executes a macro one time. |
 | Producer | A separate program that writes words for messages, for example a weather report. See [Appendix C](#appendix-c-producer-interface). |
 | Reflector | A server that connects many links, for example `usrp-reflector`. See [10.7](#107-reflector-registration). |
@@ -233,14 +238,12 @@ used. Speech and sound effects are WAV clips and text definitions.
 ## 2. Over-the-air operation
 
 The codes, times and limits in this section are the defaults. The repeater operator can
-change them, so the numbers on a given repeater can be different. The procedures and the
-functions do not change. Ask the repeater operator for the values on that repeater.
+change or disable each one, and can add commands with macros. Ask the operator for the
+values on a given repeater.
 
 ### 2.1 Default user DTMF commands
 
-These are the default codes. The repeater operator can change or disable each code. DTMF
-commands operate only if the operator sets `[dtmf] enabled = true`. Macros can define additional
-commands that are not listed here. Control operator commands are listed separately.
+Control operator commands: [11.7](#117-control-operator-commands).
 
 | Code | Command | Reply |
 | --- | --- | --- |
@@ -252,7 +255,7 @@ commands that are not listed here. Control operator commands are listed separate
 | `73` | Link off | "Link off" |
 | `70` | Link status | "Link transmit", "Link receive" or "Link off". The link state does not change. |
 | `4` + 2 digits | Read | The message for that number, for example a weather report. See [2.8](#28-read-a-message). |
-| `5` + keys | DTMF Pad test | The keys. Use this command to test the DTMF tones of a radio. |
+| `5` + keys | DTMF pad test | The keys. Use this command to test the DTMF tones of a radio. |
 | `31` + keys | DTMF regen | The keys, as new DTMF tones. See [2.6](#26-dtmf-regen). |
 
 ### 2.2 Special keys
@@ -261,13 +264,11 @@ commands that are not listed here. Control operator commands are listed separate
 | --- | --- |
 | `#` | Cancels the digits entered. A new command can then be entered. |
 | `D` | Executes the command immediately. The repeater does not wait for the unkey. Use this key if a carrier does not drop. |
-| `*` | As the first key of a transmission, and if the operator enables it: the DTMF after it is not muted, and is not a command, to the end of the transmission. It goes out on the repeater and to the link. |
+| `*` | As the first key of a transmission, if the operator enables it: the DTMF after it is not muted and is not a command, to the end of the transmission. It goes out on the repeater and to the link. |
 
-During a DTMF pad test prefix or the regen code, `#` and `D` hold no special meaning. 
-Only the unkey ends the entry. To stop the entry, pause for longer than the limit between
-two digits (see [2.4](#24-discarded-entries)). The repeater discards the keys before 
-the pause, and a new command can then be entered. Or stay keyed for longer than the 
-limit after the last digit, then unkey.
+After the pad test prefix or the regen code, `#` and `D` are keys to send, not functions:
+only the unkey ends the entry. To abandon it, pause longer than the limit between digits,
+or stay keyed longer than the limit after the last digit ([2.4](#24-discarded-entries)).
 
 ### 2.3 Command entry
 
@@ -277,19 +278,11 @@ Enter one command per transmission.
 2. Enter the DTMF digits.
 3. Unkey the radio.
 
-Responses are after unkey, before the courtesy tone. A key-up stops the reply.
+The reply plays after the unkey, before the courtesy tone. A key-up stops it.
 
-During digit entry:
-
-- The repeater transmits a cover tone in place of the DTMF tones: a beep approximately
-  one time each second (operators replaceable, including with silence).
-- The link gets silence. At the second digit, the link unkeys for the rest of the
-  transmission. A single false decode (talk-off) does not unkey the link.
-- The start of the first digit can go out as a short blip unless STE delay is configured.
-- The cover tone stops a short time after the last digit. Then repeat audio is restored.
-- All DTMF tones are muted. To send DTMF to the system at the other end of the link,
-  use DTMF regen ([2.6](#26-dtmf-regen)) or a leading `*` ([2.2](#22-special-keys)).
-- Invalid digits/strings are discarded immediately. The next digit starts a new entry.
+During digit entry, the repeater transmits a beep about once each second in place of the
+DTMF, and the link gets silence. To send DTMF to the far end of the link, use DTMF regen
+([2.6](#26-dtmf-regen)) or a leading `*` ([2.2](#22-special-keys)).
 
 ### 2.4 Discarded entries
 
@@ -301,13 +294,10 @@ The repeater discards an entry for these conditions:
 | The pause between two digits is too long | 2 seconds. Only the digits before the pause are discarded. |
 | The transmission continues too long after the last digit | 4 seconds |
 | The entry has too many digits | 32 |
-| Digits entered can't form a command | None. The repeater discards them at once. |
+| The digits cannot start a command | None. The next digit starts a new entry. |
 
-Invalid entries are ignored, there is no response for an invalid DTMF string.
-
-When the repeater has timed out a local transmission, or is down, it accepts only control
-operator commands. Timed out, the command must end with `D` because time out implies the receiver is active.
-See [8.3](#83-time-out) and [11.7](#117-control-operator-commands).
+A discarded entry gets no reply. After a time-out, and while the repeater is down, only
+control operator commands operate ([11.7](#117-control-operator-commands)).
 
 ### 2.5 DTMF pad test
 
@@ -331,8 +321,7 @@ keys as new, clean DTMF tones. All 16 keys are available, also `#` and `D`.
 | Off, or no link | The repeater transmitter only |
 
 Use this command to send DTMF commands to the system at the other end of the link or a
-device listening to the repeater output, for example an AllStarLink node. The repeater 
-regenerates DTMF to eliminate cumulative distortion/twist and send clean tones.
+device listening to the repeater output, for example an AllStarLink node.
 
 - The repeater sends only the sequence of keys. Each tone has the same length and the
   same gap, as set by the operator. The length of the entered tones has no effect.
@@ -361,7 +350,7 @@ Use this command to hear how your signal sounds through the repeater.
 ### 2.8 Read a message
 
 Enter `4` and a number of two digits, then unkey. The repeater plays the message that the
-operator assigns to that number. For example, `417` will play the message set in `[dtmf] read_17`.
+operator assigns to that number.
 
 - The number always has two digits. For number 1, enter `401`.
 - If the number has no message, nothing plays.
@@ -460,8 +449,7 @@ then from `/usr/local/share/usrp-rc`. In the source directory, it uses the files
 
 ## 4. MMDVM interface
 
-**This section is for the MMDVM interface. It applies only when `usrp-rc` is integrated
-with MMDVM-Host (`[radio] interface = mmdvm`).**
+This section applies when `[radio] interface = mmdvm`.
 
 ### 4.1 Function
 
@@ -477,14 +465,8 @@ It connects to MMDVM-Host, preferably on the same computer, with the FM Network 
 
 ### 4.2 Versions
 
-MMDVM firmware and MMDVM-Host from before 13 November 2026 have defects that decrease
-the audio quality of FM mode: crackles, distortion and an incorrect frequency response.
-For the full audio quality, use these versions or later:
-
-| Program | First commit with the fix |
-| --- | --- |
-| MMDVM firmware | `1a3b2ec`, 14 November 2026 |
-| MMDVM-Host | `10a6c78`, 13 November 2026 |
+Earlier versions of the MMDVM firmware and MMDVM-Host than those in
+[README.md](README.md#requirements) Requirements decrease the audio quality of FM mode.
 
 ### 4.3 Setup
 
@@ -496,16 +478,13 @@ For the procedure and the audio levels, see
 
 ## 5. rb-nano interface
 
-**This section is for the rb-nano interface. It applies only when `usrp-rc` operates
-standalone on the Repeater-Builder NanoPi NEO interface board or an equivalent (home-brew friendly!)
-(`[radio] interface = rb-nano`).**
+This section applies when `[radio] interface = rb-nano`: `usrp-rc` alone on a NanoPi NEO
+with the Repeater-Builder interface board, or an equivalent board.
 
 ### 5.1 Function
 
-`usrp-rc` controls the radio directly. It also handles all receiver and transmitter audio processing
-that the MMDVM modem does with the MMDVM interface, including noise squelch, CTCSS, STE, etc.
-
-The rb-nano interface supports one radio port.
+`usrp-rc` controls one radio directly, and does the receive and transmit audio processing
+that the modem does with MMDVM: noise squelch, CTCSS and STE.
 
 ### 5.2 rb-nano hardware
 
@@ -513,9 +492,9 @@ The rb-nano interface supports one radio port.
 | --- | --- |
 | Computer | NanoPi NEO (Allwinner H3) with Armbian. `analog-codec` overlay on, `uart1` overlay off. For the setup, see [README.md](README.md#rb-nano-setup). |
 | Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. It does not resample. |
-| Interface board | rb-nano or similar (home-brew friendly!) |
+| Interface board | rb-nano, or an equivalent board |
 
-The interface board connection assignment on the NanoPi NEO are as follows:
+Connections on the NanoPi NEO:
 
 | Signal | Codec or GPIO | Direction | Active |
 | --- | --- | --- | --- |
@@ -527,19 +506,13 @@ The interface board connection assignment on the NanoPi NEO are as follows:
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
 | RX active LED | `PG7` | Output | High, while the receiver is active (`rx_access` met) |
 
-Inputs are debounced and must be stable for 20 ms before a change is accepted. Inputs are
-internally pulled up in the NanoPi NEO. PTT and the LED are inactive at start and at stop. The service script 
-also sets PTT inactive after `usrp-rc` stops for any reason, a crash using systemd to send 
-`usrp-rc --ptt-off` as the service's `ExecStopPost`. If not using systemd, finding a way to add
-this is strongly recommended.
+Inputs have internal pull-ups and a 20 ms debounce. PTT and the LED are inactive at start
+and at stop. After any exit, a crash included, the service runs `usrp-rc --ptt-off`
+(`ExecStopPost`). Without systemd, arrange the same.
 
 The codec's capture clock paces the receiver and the transmitter. If no capture audio
-arrives for 1 s, `usrp-rc` sets PTT inactive at once, logs `no capture audio`, and starts
-the codec again each second until the audio comes back. Recurring loss of capture audio
-not normal!
-
-The `uart1` overlay uses `PG6` and `PG7`. With `uart1` on, `usrp-rc` cannot bind the
-~CTCSS input or the RX active LED and does not start.
+arrives for 1 s, `usrp-rc` drops PTT, logs `no capture audio`, and starts the codec again
+each second. This must not recur: see [15.2](#152-troubleshooting).
 
 ### 5.3 Receiver connection
 
@@ -557,17 +530,17 @@ do.
 | --- | --- | --- |
 | `rx_audio` | `flat` | Unfiltered audio from the discriminator. It contains the CTCSS tone, the noise above the voice band, and pre-emphasized voice. |
 | | `processed` | Speaker or line audio. The radio has removed the CTCSS tone and applied de-emphasis. The audio can be squelch-gated. |
-| `rx_access` | `cos` | The receiver is active with COS. This is the default. |
+| `rx_access` | `cos` | The receiver is active with COS |
 | | `ctcss` | The receiver is active with the CTCSS tone, with or without COS |
 | | `or` | The receiver is active with COS, with the CTCSS tone, or with both |
 | | `and` | The receiver is active only with COS and the CTCSS tone together |
-| `rx_carrier` | `cos` | The ~COS input supplies COS. This is the default. |
+| `rx_carrier` | `cos` | The ~COS input supplies COS |
 | | `noise` | `usrp-rc` detects carrier from the noise in the audio (noise squelch). See [5.4](#54-noise-squelch). |
 | `rx_tone` | `input` | The ~CTCSS input shows the correct CTCSS tone |
 | | `decode` | `usrp-rc` decodes the CTCSS tone from the audio. See [5.5](#55-ctcss-decode). |
 
-Internal Noise squelch and CTCSS decode need `flat` audio. Processed audio does not contain the
-noise or the CTCSS tone.
+Noise squelch and CTCSS decode need `flat` audio: processed audio has neither the noise
+nor the CTCSS tone.
 
 | `rx_audio` | `rx_carrier` | `rx_tone` | Result |
 | --- | --- | --- | --- |
@@ -575,9 +548,6 @@ noise or the CTCSS tone.
 | `processed` | any | `decode` | **Error** |
 | `processed` | `noise` | any | **Error** |
 | `flat` | `cos`, `noise` | `input`, `decode` | Valid |
-
-`usrp-rc --check` shows an error if the configured combination is invalid, and `usrp-rc` 
-does not start.
 
 #### Receive audio processing
 
@@ -593,56 +563,23 @@ does not start.
 
 ### 5.4 Noise squelch
 
-The noise squelch measures the noise from 4 to 5 kHz in the discriminator audio. A
-signal decreases this noise ("quieting"). The settings are in dB of quieting, relative to
-the noise with no signal, `rx_noise_ref`.
+The noise squelch measures the noise from 4 to 5 kHz in the discriminator audio. A signal
+decreases it ("quieting"). `rx_noise_open` is the squelch setting, in dB of quieting below
+`rx_noise_ref`. As in a Motorola MICOR, a strong signal closes the squelch at once, with
+no noise burst, and a weak signal holds it open for `rx_noise_tail_ms`.
 
-The squelch is generated by DSP, but works like an analog circuit, employing the same
-dual-time closure architecture as the Motorola MICOR. Strong signals close the squelch
-gate immediately on loss of signal, weaker signals hold the gate open to avoid clipping
-of weak and fluttering signals. There is no noise crash on strong signals.
-
-`rx_noise_open` is the squelch setting. The close point and the strong point are
-relative to it. Usually, do not change the advanced settings.
-
-Normal settings:
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `rx_noise_ref` | Not set | Noise level with no signal, in dBFS. Necessary. |
-| `rx_noise_open` | 5 | Quieting that opens the squelch, dB |
-
-Advanced users only – recommended to accept the defaults and not change these!
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `rx_noise_close` | -3 | The close point, dB relative to `rx_noise_open`. The default gives 2 dB of quieting. The difference is the hysteresis. |
-| `rx_noise_strong` | 3 | The strong point, dB relative to `rx_noise_open`. The default gives 8 dB of quieting. |
-| `rx_noise_tail_ms` | 250 | The tail after a weak signal, ms |
-
-Measure `rx_noise_ref` with the receive level procedure, after the level is set. See
-[Receive level](#58-receive-level). The log line `rb-nano: RX started  quieting=N dB` shows
-the quieting of each signal.
+Measure `rx_noise_ref` with the receive level procedure ([5.8](#58-receive-level)), after
+the level is set. The log line `rb-nano: RX started  quieting=N dB` shows the quieting of
+each signal. For the advanced settings, see [13.5](#135-rb-nano).
 
 ### 5.5 CTCSS decode
 
-The internal CTCSS decoder is performed in software. It mixes the audio down with a
-quadrature oscillator at `rx_tone_hz` and measures the frequency from the phase change.
-This rejects adjacent tones, even 150.0 and 151.4 Hz, much faster than a filter can.
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `rx_tone_hz` | None | One of the 50 EIA CTCSS tones, or 150.0, for example `100.0` |
-
-Advanced users only – recommended to accept the defaults and not change this!
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `rx_tone_tail_ms` | 200 | Advanced. The decode holds for this time after the CTCSS tone is lost. If the CTCSS tone comes back in this time, the decode continues. 0 = no tail. |
+Set `rx_tone_hz`. The decoder rejects adjacent tones, 150.0 and 151.4 Hz included. For the
+decode time, see [5.10](#510-timing).
 
 ### 5.6 Transmitter connection
 
-The MAIN output carries the voice or voice+CTCSS. The AUX may be configured to carry CTCSS.
+MAIN carries the voice, with or without the CTCSS tone. AUX can carry the CTCSS tone.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
@@ -653,7 +590,8 @@ The MAIN output carries the voice or voice+CTCSS. The AUX may be configured to c
 | | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse`, `reverse_180` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
 
-CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and usrp-rc must provide pre-emphasis
+A CTCSS tone on MAIN needs `tx_audio = flat`: a flat modulator input, with pre-emphasis by
+`usrp-rc`.
 
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
@@ -678,57 +616,38 @@ CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and us
 The voice high-pass filter keeps voice out of the CTCSS band. CTCSS is added after
 the clipper, so the clipper does not change the CTCSS level.
 
-If you use a modulator input that does not provide an IDC (instantaneous deviation control)
-it is strongly recommended that you enable usrp-rc clipper/filter. The clipper clips at 
-`tx_limit`, in dBFS. The low-pass filter after it removes the harmonics of the clipping, 
-so no squared-off audio goes to the transmitter. The filter needs 2 dB of headroom, 
-and a CTCSS tone on MAIN also uses a portion of available deviation. Thus the highest 
-`tx_limit` is −2 dBFS, less the share of the CTCSS tone when `tx_tone = main`, for example
-−2.63 dBFS with `tx_tone_level = 0.07`. This highest value is the default: there, the
-clipper only protects the transmit path from audio that clips the DAC.
+`tx_limit` is the clip level, in dBFS. A low-pass filter after the clipper removes the
+clipping harmonics. The default is the highest value: −2 dBFS, less the share of a CTCSS
+tone on MAIN (−2.63 with `tx_tone_level = 0.07`). There it only keeps the audio inside the
+DAC range. A lower value limits deviation: see [5.9](#59-transmit-level). `tx_limit = 0`
+turns the clipper off, with a `--check` warning. Do this only if the radio limits its own
+deviation, for example with an IDC circuit.
 
-A lower `tx_limit` is a deviation limiter: set it with the transmit level procedure.
-See [Transmit level](#59-transmit-level).
+`DAC CLIPPED` in a `ptt: OFF` log line counts the samples that passed the clipper above
+full scale. Now and then is normal. Often: set the levels again.
 
-`tx_limit = 0` turns the clipper off. `usrp-rc --check` will show a warning when the clipper
-is disabled. This is safe to ignore if you have ensured that the transmitter will not otherwise
-over deviate.
+### 5.7 Transmit squelch tail elimination
 
-Loud, low-pitched audio can pass the clipper with more than 2 dB of overshoot. If the DAC
-clips, the `ptt: OFF` line in the log shows `DAC CLIPPED` and the number of samples. Each
-clipped sample is distortion that goes to the transmitter. An occasional `DAC CLIPPED` is of
-no concern. Regular DAC clipping indicates audio chain calibration is needed.
-
-### 5.7 Transmit Squelch tail elimination
-
-Transmit Squelch tail elimination (STE) closes the squelch of receivers that use CTCSS before the
-carrier stops. Users then do not hear a noise burst when the repeater's transmitter drops. Receive STE
-is available by way of the onboard dual-time constant squelch, or the built-in adjustable audio delay.
+Transmit STE closes the squelch of CTCSS receivers before the carrier drops, so users hear
+no noise burst.
 
 | `tx_ste` | After the controller releases the transmitter | Added time |
 | --- | --- | --- |
 | `none` | The transmitter stops. | 0 ms |
-| `chicken` | The CTCSS tone stops. The transmitter stays on with no CTCSS tone, then stops. | `tx_chicken_ms`, 200 ms by default |
+| `chicken` | The CTCSS tone stops (the chicken burst). The transmitter stays on with no CTCSS tone, then stops. | `tx_chicken_ms` |
 | `reverse` | The phase of the CTCSS tone shifts −120°, the Motorola standard. The transmitter stays on, then stops. | 180 ms |
 | `reverse_180` | The phase of the CTCSS tone shifts 180°, the other common standard. The transmitter stays on, then stops. | 160 ms |
 
-`tx_chicken_ms` sets the chicken burst in 20 ms steps, 20 to 1000 ms. The reverse bursts
-are fixed: a receiver mutes only on a burst of the length it expects, and a burst that is
-too long or too short lets the audio through. Most non-Motorola radios honor the Motorola
-burst. The 180° standard is 150 ms; it is sent as 160 ms, because the transmitter drops on
-a 20 ms boundary and a short burst may not mute.
-
-The controller releases the transmitter at the end of the hang. See
-[6](#6-transmission-cycle). The burst starts when the last audio has left the codec, 
-thus, the STE comes after the end of the configured hang time. During the burst, 
-the transmitter sends no audio.
+The reverse bursts are fixed, because a receiver mutes only on the length it expects. Most
+non-Motorola radios honor the Motorola burst. The 180° burst is sent as 160 ms, not 150:
+the transmitter drops on a 20 ms boundary. The burst follows the hang, when the last audio
+has left the codec, and carries no audio.
 
 ### 5.8 Receive level
 
-Set the receive level with the level control on the interface board. `usrp-rc --rx-level` shows
-the level at the codec input.
-
-Procedure:
+Set the receive level with the level control on the interface board. `usrp-rc --rx-level`
+shows the level at the codec input. It reads no configuration and does not key the
+transmitter.
 
 1. Stop the service. The repeater is off the air until step 8.
 
@@ -759,41 +678,24 @@ Procedure:
    > **Note:** With `flat` audio, do not use a 1 kHz tone. The receiver noise is louder
    > than the 1 kHz tone, so a level set with the 1 kHz tone makes the noise clip.
 
-   If the receiver cannot supply this level that's fine, a lower level down to about -15dBFS will
-   still work great, and the codec's noise will stay well below the noise of a good receiver at full
-   quieting. If you can't reach about -15dBFS, keep reading for another way to get there.
+   A peak down to −15 dBFS is enough: the codec noise stays well below the noise of a good
+   receiver at full quieting.
 
-5. If the peak stays below −15 dBFS with the level control at maximum, push `+` to
-   increase `rx_boost_db` until the peak is −15 dBFS or more. `-` decreases it. Each step
-   is 1.5 dB, to a maximum of 6 dB.
-
-6. Make note of the setting for `rx_boost_db` if not 0. If `rx_carrier = noise`, make note of
-   `rx_noise_ref` shown. These numbers will be needed in a moment.
-
-7. Stop the measurement with Ctrl-C.
-
-8. Edit `/etc/usrp-rc/usrp-rc.conf` and enter the values you just recorded in the `[rb-nano]`
-   configuration stanza and save the config. Then start the service with:
+5. If the peak is below −15 dBFS with the control at maximum, push `+` to increase
+   `rx_boost_db` (1.5 dB a step, 6 dB maximum). `-` decreases it.
+6. Record `rx_boost_db` if it is not 0, and `rx_noise_ref` if `rx_carrier = noise`.
+7. Stop with Ctrl-C.
+8. Put the values in `[rb-nano]`, then start the service:
 
    ```bash
    sudo systemctl start usrp-rc
    ```
 
-`--rx-level` does not read the configuration file and does not operate PTT. It only provides the values 
-that you must add to the configuration. Repeat audio level from the receiver is adjusted in the
-transmit level section. This is the baseline to optimize received audio level.
+The repeat level is set later, with `rx_gain` ([5.9](#59-transmit-level)).
 
 ### 5.9 Transmit level
 
-Set the transmit levels in this order. The CTCSS tone is first because all other modulation adds
-to the base level of the CTCSS encoder.
-
-| Step | Sets | Signal |
-| --- | --- | --- |
-| 1. CTCSS | `tx_tone_level`, and `tx_level_db` if necessary | `--tx-level`, CTCSS only |
-| 2. Maximum deviation | `tx_limit` (clipper on), or `tx_level_db` (clipper off) | `--tx-level`, loud or clean 1 kHz |
-| 3. Repeat level | `rx_gain` | A test tone into the receiver |
-| 4. Controller audio | `[audio]` levels ([7.6](#76-levels)) | IDs and courtesy tones |
+The procedure sets the CTCSS tone first, because all other modulation adds to it.
 
 `usrp-rc --tx-level` keys the transmitter and sends one of three test signals, each with
 the CTCSS tone. It uses the settings of the configuration file. Keys change the signal
@@ -805,23 +707,16 @@ CTCSS only   tx_level_db = 0.0   tx_tone_level = 0.070   tx_limit = -2.63
 
 | Key | Function |
 | --- | --- |
-| `c` | switches modulation to CTCSS only, if a tone frequency is configured|
-| `s` | Clean 1 kHz: a sine at the highest voice level the CODEC can safely produce along with the CTCSS tone if applicable (no clipper). |
-| `l` | Loud 1 kHz: a 1 kHz tone at full scale into the clipper, with the CTCSS tone. Only when the clipper is on (waveform will appear slightly distorted). |
+| `c` | CTCSS only, if `tx_tone_hz` is set |
+| `s` | Clean 1 kHz: a sine at the highest voice level that the codec can send with the CTCSS tone, not through the clipper |
+| `l` | Loud 1 kHz: full scale into the clipper, with the CTCSS tone. Only with the clipper on. The wave is skewed on an oscilloscope: this is correct. For a clean sine, use `s`. |
 | `+`, `-` | `tx_tone_level` in steps of 0.005 (CTCSS only), or `tx_limit` in steps of 0.25 dB (loud 1 kHz) |
 | `<`, `>` | `tx_level_db` in steps of 1.5 dB |
 
 The transmitter stops after 3 minutes with no key, and at Ctrl-C.
 
-> **Note:** The loud 1 kHz tone is always clipped. This is intentional: the clipper
-> operates, so its level can be set. On an oscilloscope the wave is distorted, with
-> skewed, almost saw-tooth sides. This is correct. Use the clean 1 kHz tone to see an
-> undistorted sine.
-
 > **CAUTION:** `--tx-level` transmits with no ID. Use a dummy load, or a service monitor
 > with an attenuator.
-
-Procedure:
 
 1. Stop the service. The repeater is off the air until step 5.
 
@@ -841,27 +736,17 @@ Procedure:
    | Off (`tx_limit = 0`) | `s` | Push `<` until the deviation is the maximum, or for a radio that limits its own input, until it just starts to limit. Then repeat step 2, because `tx_level_db` is a post-DAC attenuator that also lowers the CTCSS level. |
 4. Stop with Ctrl-C. Set `tx_level_db`, `tx_tone_level` and `tx_limit` in `[rb-nano]` to
    the values in the last line. If `tx_limit` is at its highest value, leave it out: it
-   then follows `tx_tone_level`. Use `usrp-rc --check` to make sure your values are within range.
-5. Repeat level. Use a signal generator and set a 1 kHz tone at +/-3 kHz deviation (wideband) into the
-   receiver. Adjust `rx_gain` until the transmitter deviation is also 3 kHz + the deviation level of CTCSS
-   from previous steps. This ensures that the level received is the level that is sent by the transmitter.
-   Without a signal generator: measure the deviation of a portable radio with DTMF `3`
-   held, less its CTCSS deviation. To do this, Set `[dtmf] enabled = false`, because the DTMF mute
-   stops a DTMF test tone. Start the service (so that it will repeat). Then transmit DTMF `3`
-   through the repeater, and adjust `rx_gain` until the repeater deviation, less its CTCSS deviation,
-   is the same.
-6. Controller audio: see [7.6](#76-levels). Then set `[dtmf] enabled` back if necessary.
+   then follows `tx_tone_level`. Do `usrp-rc --check`.
+5. Repeat level. Start the service. Send 1 kHz at 3 kHz deviation into the receiver. Adjust
+   `rx_gain` until the transmitter deviates 3 kHz plus the CTCSS deviation.
+   With no signal generator: set `[dtmf] enabled = false` (the mute stops DTMF), hold DTMF
+   `3` on a portable of known deviation, and adjust `rx_gain` to match.
+6. Controller audio: see [7.6](#76-levels). Set `[dtmf] enabled` back.
 
 At `tx_level_db = 0`, full scale on MAIN is approximately 3.2 V p-p (measured). If the
 transmitter cannot reach its maximum deviation with `tx_level_db = 0` and `tx_limit` at
 its highest value, the transmitter needs more audio than the codec supplies: use an
 external amplifier.
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `tx_level_db` | 0 | Analog attenuator after the DAC, −30 to 0 dB in steps of 1.5 dB. Both outputs. |
-| `tx_tone_level` | 0.1 | Level of the CTCSS tone, 0.03 to 0.3 of full scale |
-| `tx_limit` | The highest value | Clip level of the clipper, dBFS. 0 = off. |
 
 ### 5.10 Timing
 
@@ -872,9 +757,6 @@ external amplifier.
 | PTT off | When the last audio has left the codec, plus the burst |
 | Receiver to transmitter, repeated audio | Approximately 60 ms |
 | CTCSS decode | Approximately 120 ms; longer with a weak CTCSS tone |
-
-usrp-rc provides very low latency both for repeat audio, and for decoding CTCSS. CTCSS is typically
-faster than hardware decoders, and repeat audio latency is generally undetectable on the air.
 
 ---
 
@@ -893,32 +775,18 @@ Most timers and events start at one point in this cycle:
    |  timers.ct_delay
  Replies and the anxious ID play, if they are pending.
    |
- Courtesy tone, if one is set. The local time-out timer resets here,
- also with no tone.
+ Courtesy tone, if one is set. The local time-out timer resets here.
    |  timers.hang
  Tail message plays, if it is due.
    |
  Transmitter stops
 ```
 
-A local key-up during the CT delay or the hang time starts cycle again. The local time-out
-timer then continues from its last value unless the CT delay has ended. A link key-up 
-always starts the link time-out timer from zero.
-
-With no courtesy tone, the local time-out timer still resets at the end of `ct_delay`.
-For a short tail with no tone, use `ct_delay` as the hang: set `ct_delay` to the tail
-length and `hang` to 0. The transmitter stays on for `ct_delay`, then stops. This requires
-the transmitter to drop before the timeout timer is reset – a behavior common prior to the
-advent of courtesy tones. See [14.8](#148-no-courtesy-tone-short-tail).
-
-| Timer | Default | Function |
-| --- | --- | --- |
-| `kerchunk` | 0.5 s | Minimum carrier time for a full transmission. 0 is no kerchunk. |
-| `ct_delay` | 0.5 s | Time from carrier stop to the courtesy tone. 0 is no delay. |
-| `hang` | 2.5 s | Time from the end of the courtesy tone to transmitter stop. 0 is no hang. |
-| `timeout` | 180 s | Maximum local transmission time |
-| `link_timeout` | 180 s | Maximum link transmission time |
-| `timeout_warning` | 20 s | Time before either time-out when the warning starts |
+A local key-up during `ct_delay` or the hang starts the cycle again. The local time-out
+timer resets only if `ct_delay` has ended ([8.3](#83-time-out)). A link key-up always
+starts the link timer from zero. For a short tail with no tone, see
+[14.8](#148-no-courtesy-tone-short-tail). For the timers, see [13.7](#137-timers); for
+silences that `[audio]` adds, see [6.3](#63-delays-and-gaps).
 
 > **Note:** The log value `ptt: OFF ... duration` includes the carrier time, `ct_delay`,
 > the courtesy tone and `hang`.
@@ -940,7 +808,7 @@ ct_link_message     =
 ```
 
 The transmitter stops in the next 20 ms audio frame after the carrier stops. An ID or a
-command reply that is due still plays before the transmitter stops. You can't hear 20ms.
+command reply that is due still plays before the transmitter stops.
 
 ### 6.2 Kerchunk
 
@@ -1067,8 +935,7 @@ page = dtmf: 123 _1500 456#:80/80
 
 - The keys are `0` to `9`, `A` to `D`, `*` and `#`.
 - Silence follows each key, also the last key of a group.
-- With no `:ON/OFF`, the timing is `dtmf.regen_tone_ms` and `dtmf.regen_gap_ms`,
-  100 ms and 100 ms by default.
+- With no `:ON/OFF`, the timing is `dtmf.regen_tone_ms` and `dtmf.regen_gap_ms`.
 - The durations are 1 to 60000 ms. The silence can be 0.
 
 ### 7.6 Levels
@@ -1146,8 +1013,7 @@ wx_unavailable = voice: WEATHER NOT AVAILABLE
 ```
 
 - `5400` is the lifetime of the data in seconds.
-- `wx_unavailable` is the fallback. It is optional. It plays in place of each variable
-  that has no current data. With no fallback, nothing plays for that variable.
+- `wx_unavailable` is the fallback, optional. See [C.3](#c3-results).
 - If a message plays nothing, the transmitter does not key for it.
 - The producer chooses the words in each field, so write the messages around them. See
   [C.4](#c4-messages-for-a-producer).
@@ -1156,14 +1022,14 @@ wx_unavailable = voice: WEATHER NOT AVAILABLE
 
 To add a clip, or to replace a stock clip:
 
-1. Prepare an 8 kHz, mono, 16-bit WAV file, 3 minutes or shorter. See
-   [user_8k/README.md](user_8k/README.md).
+1. Prepare a WAV file: 8000 Hz, mono, 16-bit signed PCM, 3 minutes or shorter.
 2. Put it in `/usr/local/share/usrp-rc/user_8k/`. The file name without `.wav` is the clip
-   name, not case-sensitive. A site clip replaces a stock clip with the same name.
+   name, not case-sensitive: `sorry.wav` is the clip `SORRY`. A site clip replaces the
+   stock clip with the same name. To go back to the stock clip, remove the site clip.
 3. Restart the service.
 
-`usrp-rc` does not equalize clips. It only scales them, by `audio.voice_level` and
-`audio.controller_gain`.
+Use a site clip in a `voice:` segment as a stock clip. `usrp-rc` does not equalize clips:
+it only scales them, by the levels ([7.6](#76-levels)).
 
 > **Note:** Do not normalize clips to full scale: they will be louder than repeat audio,
 > and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
@@ -1192,7 +1058,7 @@ exists. This includes the built-in replies.
   if a message uses the clip.
 - Messages that nothing uses are checked too, and an error in one stops the start.
 
-Validation cannot hear the audio. Listen to each new message on the air.
+Listen to each new message on the air.
 
 ### 7.13 Unused messages
 
@@ -1237,8 +1103,7 @@ ID if a tail falls in the anxious period, then the mandatory ID, then the impoli
 
 `usrp-rc` does not start without `impolite_id`. If `mandatory_ids` is empty when an ID is
 due, `impolite_id` plays in its place, and keys the transmitter if it has to. `--check`
-warns about an empty `mandatory_ids`. This is a safety net for configuration mistakes,
-not an ID configuration: always set `mandatory_ids`.
+warns about an empty `mandatory_ids`. Always set `mandatory_ids`.
 
 #### Key-up during an ID
 
@@ -1275,8 +1140,7 @@ IDs. For an ID closer to the end of each conversation, set `initial_ids` and `an
 
 A courtesy tone can be any message, voice included: a tone from the catalog
 ([Appendix A](#appendix-a-tone-catalog)), or a tone segment of its own
-([7.4](#74-tone-segments)). For one tone for all traffic, set the same message in all four. An empty setting plays no tone; it does not borrow one of the
-others.
+([7.4](#74-tone-segments)). For one tone for all traffic, set the same message in all four.
 
 #### Courtesy tone by link source
 
@@ -1317,10 +1181,8 @@ If neither source is repeated, `timeout_message` plays and the transmitter drops
 timed-out source unkeys, `timeout_cancel_message` plays and the repeater is back in
 service.
 
-During a local time-out, the repeater still decodes DTMF from the receiver, but accepts
-only control operator commands ([11.7](#117-control-operator-commands)). End the command
-with `D`: the carrier of a timed-out station does not drop, so an unkey cannot enter it.
-The reply keys the transmitter without repeating the receiver.
+During a local time-out, only control operator commands operate, ended with `D`
+([11.7](#117-control-operator-commands)).
 
 > **CAUTION:** With `link_timeout = 0`, a link that stays keyed holds the transmitter on
 > with no limit. Use 0 only for a link with a continuous stream, for example a remote
@@ -1363,12 +1225,8 @@ sources near a time-out, it plays once, not twice.
 | `repeater_down_message` | Reply to repeater down. An ID follows it. | `repeater_down_reply` |
 
 An empty reply setting leaves the command working, with no reply. To change the words of a
-reply, define a message with the default's name:
-
-```ini
-[messages]
-stats_readback = voice: {keyups_local} KEY UP _S _ {minutes_local} MINUTES
-```
+reply, define a message with the default's name, as in
+[14.4](#144-speak-the-local-usage-only-with-command-38).
 
 ### 8.5 Startup message
 
@@ -1381,8 +1239,8 @@ before the transmitter drops, when both conditions are true:
 
 | Setting | Condition |
 | --- | --- |
-| `timers.tail_every` | At least this many tails since the last tail message. `1` is every tail. `0` (the default) turns tail messages off. |
-| `timers.tail_min_interval` | At least this many seconds since the last tail message started. `0` (the default) is no limit. |
+| `timers.tail_every` | At least this many tails since the last tail message. `1` is every tail. `0` turns tail messages off. |
+| `timers.tail_min_interval` | At least this many seconds since the last tail message started. `0` is no limit. |
 
 For example, `tail_every = 1` and `tail_min_interval = 300` play a tail message at the end
 of the first hang after 5 minutes have passed.
@@ -1419,56 +1277,10 @@ types of entry:
 To revert a macro is to reload, from the configuration file, the items that it changed.
 The last change wins: `usrp-rc` keeps no history of earlier changes.
 
-#### Select the type of entry
-
-- A change with a start and an end, where nothing else changes the same items in between:
-  use a window. One line does the change and the revert.
-- Other macros change the same items in that time: use two one-shots and two macros, one
-  to make the change and one to set the values you want after it.
-- A producer field: use a window.
-
-One net, as a window:
-
-```ini
-[macros]
-net = link=off timeout=600
-
-[schedule]
-net = tue 19:30-20:30 net
-```
-
-The same net, as two one-shots. In this example, the configuration file has
-`start_mode = tx` and `timeout = 180`:
-
-```ini
-[macros]
-net_on  = link=off timeout=600
-net_off = link=tx timeout=180
-
-[schedule]
-net_start = once tue 19:30 net_on
-net_end   = once tue 20:30 net_off
-```
-
-#### Windows that overlap
-
-Do not let two windows that change the same item overlap. `usrp-rc` allows it, but the
-result may not be what you expect: a window's close reloads the configuration file value.
-It does not go back to the value before the window opened, and it ignores other open
-windows.
-
-In this example, the configuration file has `timeout = 180`. Window A has `timeout=300`
-and window B has `timeout=600`:
-
-| Time | Cause | `timeout` |
-| --- | --- | --- |
-| 19:00 | Window A opens | 300 |
-| 19:30 | Window B opens | 600 |
-| 20:00 | Window A closes | 180, from the configuration file. Window B is open, but its value does not apply. |
-| 21:00 | Window B closes | 180, no change |
-
-Windows that change different items can overlap. Windows that use `+=` and `-=` with
-different names can also overlap. See [9.4](#94-list-operators).
+Use a window for a change with a start and an end. If another macro changes the same
+items in that time, use two one-shots and two macros
+([14.11](#1411-a-net-as-two-one-shots)): a window's close reloads the configuration file,
+not the earlier value.
 
 ### 9.2 Macros
 
@@ -1497,7 +1309,7 @@ name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value 
 
 - `71`, `72`, `73` and auto-off work as usual at all times. The last change wins.
 - A revert puts the link back to `link.start_mode`.
-- `link=tx` and `link=rx` restart the auto-off timer ([10.1](#101-link-modes)).
+- `link=tx` and `link=rx` restart the auto-off timer ([10.3](#103-auto-off)).
 - If `link.enabled = false`, `link=` does nothing, and `--check` warns.
 - The log shows `link: turned OFF by macro 'net'`.
 
@@ -1622,7 +1434,16 @@ window   = {producer.field} [macro] [announce=message]
 one-shot = once DAYS HH:MM [macro] [announce=message]
 ```
 
-An entry has a macro, an `announce=`, or both. It has no more than one macro.
+An entry has a macro, an `announce=`, or both. It has no more than one macro. A net on
+Tuesdays, as a window:
+
+```ini
+[macros]
+net = link=off timeout=600
+
+[schedule]
+net = tue 19:30-20:30 net
+```
 
 | Part | Rule |
 | --- | --- |
@@ -1633,6 +1454,25 @@ An entry has a macro, an `announce=`, or both. It has no more than one macro.
 | Midnight | If the end time is before the start time, the window continues past midnight. The window belongs to its start day: `fri 22:00-02:00` is open at 01:00 on Saturday. |
 | `{producer.field}` | Windows only. See [9.9](#99-producer-windows). |
 | `announce=message` | The message plays when the window opens or when the one-shot is due. See [9.8](#98-announcements). |
+
+#### Windows that overlap
+
+Two windows that change the same item must not overlap. A window's close reloads the value
+from the configuration file: it does not go back to the value before the window opened,
+and it ignores other open windows.
+
+In this example, the configuration file has `timeout = 180`. Window A has `timeout=300`
+and window B has `timeout=600`:
+
+| Time | Cause | `timeout` |
+| --- | --- | --- |
+| 19:00 | Window A opens | 300 |
+| 19:30 | Window B opens | 600 |
+| 20:00 | Window A closes | 180, from the configuration file. Window B is open, but its value does not apply. |
+| 21:00 | Window B closes | 180, no change |
+
+Windows that change different items can overlap. Windows that use `+=` and `-=` with
+different names can also overlap. See [9.4](#94-list-operators).
 
 ### 9.7 Days
 
@@ -1694,7 +1534,8 @@ nws   = daily 07:00-22:00 {nws.alerts} alert_tail announce=wx_alert
 - `nws` announces an alert one time, between 07:00 and 22:00. While the alert continues,
   the alert is also a tail message.
 - The schedule examines the field at the start of each minute. Thus an announcement can
-  start up to 1 minute after the field changes.
+  start up to 1 minute after the field changes, and words that stay for less than 1 minute
+  can be missed.
 
 ### 9.10 Timing
 
@@ -1738,12 +1579,11 @@ macro: 'net' REVERTED by schedule 'net'
 link: turned ON (TX) by macro 'net' revert
 ```
 
-This is the window in [9.1](#91-function). For a one-shot, the first line is
+This is the window in [9.6](#96-schedule-entries). For a one-shot, the first line is
 `schedule: 'net_start' due`.
 
 ### 9.13 Functions not available
 
-- A macro cannot change `[link]` settings other than `ct_by_name`. To change the link mode, use `link=`.
 - A one-shot cannot revert a macro. Use a second macro that sets the values.
 - "Last Friday" and one-time dates are not available.
 
@@ -1822,13 +1662,8 @@ not by `send_gain`.
 
 ### 10.5 Jitter buffer
 
-Advanced users only – recommended to accept the default and not change this!
-
-| Setting | Default | Function |
-| --- | --- | --- |
-| `jitter_prefill_ms` | 40 | Link audio held at each link key-up before it plays, in 20 ms steps from 0 to 300. 0 plays at once. |
-
-At each link unkey, the log line `link: RX ended ... silence=N` shows the frames of silence
+Advanced. `jitter_prefill_ms` is the link audio held at each link key-up before it plays,
+in 20 ms steps. At each link unkey, the log line `link: RX ended ... silence=N` shows the frames of silence
 played since start when the buffer ran empty. If N grows and link audio has gaps, increase
 `jitter_prefill_ms` one step at a time. Each step adds 20 ms of delay to link audio.
 
@@ -1941,19 +1776,19 @@ last tone.
   `dtmf: '*': UNMUTED, DTMF passes to the end of this transmission`. With user commands
   off ([User commands on and off](#user-commands-on-and-off)), a leading `*` mutes as any
   other tone.
-- With `audio.ste_delay_ms = 0`, the start of the first tone goes out before the mute.
-  Set `ste_delay_ms` longer than `min_tone_ms` to hide it.
 
 ### 11.5 DTMF decoder tuning
 
 | Condition | Action |
 | --- | --- |
-| Voice causes false digits | Increase `min_tone_ms`. A false digit that no code starts with mutes for `mute_hang_ms`, but does not enter a command. |
+| Voice causes false digits | Increase `min_tone_ms`. |
 | The repeater does not detect short tones from some radios | Decrease `min_tone_ms`. The minimum is 30. |
 | The first tone goes out as a blip | Set `audio.ste_delay_ms` longer than `min_tone_ms`, for example 60. This delays all repeated audio and link audio by the same time. |
 | The cover tone continues too long | Decrease `mute_hang_ms`. Keep it longer than `ste_delay_ms` and shorter than `interdigit_ms`. |
 | The system at the other end of the link misses the first regen tone | Increase `regen_lead_ms`. |
 | The system at the other end of the link misses regen tones | Increase `regen_tone_ms` and `regen_gap_ms`, or change `regen_level`. |
+
+For other DTMF faults, see [15.2](#152-troubleshooting).
 
 ### 11.6 Log
 
@@ -1988,7 +1823,7 @@ a fixed 2-digit code, and parameters if the command has any. The codes are publi
 so only the prefix protects them.
 
 The prefix is `control_op_prefix`. The default, `123`, is the factory prefix of ACC
-controllers, so the commands work on a new installation with no setup.
+controllers.
 
 > **CAUTION:** Anyone who reads this manual knows the default prefix. Change
 > `control_op_prefix` before the repeater goes on the air. An empty prefix disables all
@@ -2021,9 +1856,9 @@ code, a function `usrp-rc` does not have. For macros, see
 - An ID or message from a list (`33`, `34`) is the next one in the rotation. The next event
   plays the one after it. A tail message by command does not change `tail_every` or
   `tail_min_interval`.
-- Control operator commands work when the repeater is down and during a local time-out.
-  Down stops the repeated audio, not the controller: replies and IDs still key the
-  transmitter.
+- During a local time-out, only control operator commands operate. End each with `D`:
+  the carrier of a timed-out station does not drop, so an unkey cannot enter it. The
+  reply keys the transmitter without repeating the receiver.
 
 #### User commands on and off
 
@@ -2076,7 +1911,8 @@ When the repeater is down:
   transmitter.
 - DTMF from the receiver is still decoded, but only control operator commands are
   accepted.
-- No courtesy tones, tail messages, automatic IDs or time-outs.
+- No courtesy tones, tail messages, automatic IDs or time-outs. Replies and IDs by command
+  still key the transmitter.
 - The down state survives a restart (it is kept in `[state] file`), and the startup
   message does not play.
 
@@ -2093,14 +1929,13 @@ For use, see [2.6](#26-dtmf-regen). To turn the command off, set `regen_code` em
 > **CAUTION:** Anyone who hears the regen code can send DTMF to the system at the other end
 > of the link. If that is not acceptable, set the code empty.
 
-| Setting | Default | Function |
-| --- | --- | --- |
-| `regen_tone_ms` | `100` | Length of each tone |
-| `regen_gap_ms` | `100` | Silence between tones. On the link, 2 × this time also follows the last tone, before the unkey. |
-| `regen_lead_ms` | `200` | Silence on the link before the first tone, for decoders that miss a tone right at the key-up |
-| `regen_level` | `0.5` | Tone level. Both frequencies of each tone are at the same level. |
+| Setting | Function |
+| --- | --- |
+| `regen_tone_ms` | Length of each tone |
+| `regen_gap_ms` | Silence between tones. On the link, 2 × this time also follows the last tone, before the unkey. |
+| `regen_lead_ms` | Silence on the link before the first tone, for decoders that miss a tone right at the key-up |
+| `regen_level` | Tone level. Both frequencies of each tone are at the same level. |
 
-- These settings apply only at startup. A macro cannot change them.
 - `audio.controller_gain` applies to the tones on the transmitter, not on the link.
 - The tones on the link start right after the unkey. They do not wait for the tones on
   the transmitter.
@@ -2239,8 +2074,7 @@ link 17 655.0
 ## 13. Settings reference
 
 The default applies when a setting is not in the file. A value out of range is a
-configuration error. A macro can change the settings in `[timers]`, `[audio]`,
-`[dtmf]` and `[events]`, with some exceptions. See [9.3](#93-settings).
+configuration error. For the settings that a macro can change, see [9.3](#93-settings).
 
 ### 13.1 Top level
 
@@ -2305,7 +2139,7 @@ board sets the pins and the codec device: they have no settings.
 | `tx_chicken_ms` | `200` | 20-1000, a multiple of 20 | Length of the chicken burst, ms |
 | `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
 | `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
-| `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, dB |
+| `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, both outputs, dB, 1.5 dB a step |
 
 `rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
 default gives audio that operates but is incorrect.
@@ -2315,8 +2149,8 @@ default gives audio that operates but is incorrect.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true`, `false` | The repeater has a link |
-| `start_mode` | `tx` | `off`, `rx`, `tx` | The link mode at start, and after a macro with `link=` reverts. Was `start_on`: `true` is `tx`, `false` is `off`. |
-| `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.1](#101-link-modes). |
+| `start_mode` | `tx` | `off`, `rx`, `tx` | The link mode at start, and after a macro with `link=` reverts |
+| `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.3](#103-auto-off). |
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
 | `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#104-link-audio-level). |
 | `receive_gain` | `1.0` | 0-10 | Multiplier on audio from the link |
@@ -2564,8 +2398,7 @@ start_mode  = off
 ### 14.8 No courtesy tone, short tail
 
 Some repeaters use no courtesy tone and a total tail of 1 to 2 seconds. Use `ct_delay`
-as the tail, and set `hang` to 0. The transmitter stays on for `ct_delay`, then stops.
-The local time-out timer resets at the end of `ct_delay`:
+as the tail, and set `hang` to 0. The transmitter stays on for `ct_delay`, then stops:
 
 ```ini
 [timers]
@@ -2579,8 +2412,8 @@ ct_link_on_message  =
 ct_link_message     =
 ```
 
-A long hang with no tone is also correct. The time-out timer then resets at the end of
-`ct_delay`, and the transmitter stays on for `hang` after that.
+A long hang with no tone also operates: the transmitter stays on for `hang` after
+`ct_delay`.
 
 For no tail at all, see [6.1](#61-no-tail).
 
@@ -2596,23 +2429,74 @@ ct_delay = 0.64
 
 ### 14.10 Read the weather with code `417`
 
-The sample METAR producer ([C.5](#c5-sample-producers)) writes the fields of `wx`. A report is hourly, so
-a lifetime of 90 minutes includes one late report.
+The sample METAR producer ([C.5](#c5-sample-producers)) has the complete configuration, in
+`producers/metar/README.md`, step 4.
+
+### 14.11 A net as two one-shots
+
+Use two one-shots when other macros change the same items during the net
+([9.1](#91-function)). The second macro sets the values for after the net. In this
+example, the configuration file has `start_mode = tx` and `timeout = 180`:
 
 ```ini
-[external]
-wx = 5400
+[macros]
+net_on  = link=off timeout=600
+net_off = link=tx timeout=180
 
-[dtmf]
-read_17 = weather
-
-[messages]
-weather = voice: WEATHER {wx.source} _ {wx.time} _ {wx.wind} _ {wx.visibility} _ {wx.sky} {wx.weather} _ {wx.temp} _ {wx.dewpoint} _ {wx.pressure}
+[schedule]
+net_start = once tue 19:30 net_on
+net_end   = once tue 20:30 net_off
 ```
 
-- `{wx.weather}` is empty if there is nothing to report, so it has no pause before it.
-- This example has no fallback. A fallback plays once for each variable with no current
-  data, here nine times.
+### 14.12 Voice ID by day, CW ID at night
+
+The configuration file sets the CW ID. A window sets the voice ID from 07:00 to 22:00,
+then its close reloads the CW ID:
+
+```ini
+[events]
+mandatory_ids = cw_id
+
+[messages]
+voice_id = voice: THISIS {call} REPEATER
+cw_id    = cw: {call}/R
+
+[macros]
+day_id = mandatory_ids=voice_id
+
+[schedule]
+daytime = daily 07:00-22:00 day_id
+```
+
+### 14.13 A courtesy tone of your own
+
+Two notes with a gap, the second note quieter ([7.4](#74-tone-segments)):
+
+```ini
+[messages]
+my_ct = tone: 880:60 _40 1320:60@0.4
+
+[events]
+ct_link_on_message = my_ct
+```
+
+### 14.14 A site clip in the tail
+
+Put `club_meeting.wav` in `/usr/local/share/usrp-rc/user_8k/`
+([7.10](#710-site-voice-clips)). It then plays at the end of a tail, at most each
+15 minutes:
+
+```ini
+[timers]
+tail_every        = 1
+tail_min_interval = 900
+
+[events]
+tail_messages = meeting
+
+[messages]
+meeting = voice: CLUB_MEETING
+```
 
 ---
 
@@ -2630,30 +2514,62 @@ find the cause of a problem.
 
 ### 15.2 Troubleshooting
 
+Start with the log ([15.1](#151-log)).
+
+#### Start and operation
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
+| `usrp-rc` does not start | Configuration error | Do `--check`. Correct the errors from the first error down. |
+| `events.impolite_id is required` | `impolite_id` is not set. | Set `impolite_id` in `[events]`. |
+| `needs commas between names` | Spaces separate list names. | Change `id1 id2` to `id1,id2`. |
+| `a variable needs the voice clip` | A stock clip is missing. | Do `sudo make install`. It replaces all stock clips. |
+| `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
+| The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
+
+#### DTMF
+
 | Symptom | Probable cause | Action |
 | --- | --- | --- |
 | No response to DTMF | `[dtmf] enabled = true` is not set. The default is off. | Set `enabled = true`. |
 | No DTMF lines in the log | The decoder does not detect the tones. | At `log.level = info`, look for `dtmf: sequence started`. If it is not there, decrease `min_tone_ms`. At `log.level = debug`, look for short tones. |
 | An entry starts, but no reply plays | The command did not execute, or its reply is empty. | Read the `dtmf:` line at the end of the entry. If a command executed, make sure that its reply setting in `[events]` is not empty. |
-| `70` to `73` reply "No link service" | `link.enabled = false` | If the repeater has a link, set `[link] enabled = true` and `remote_host`. |
-| `usrp-rc` does not start | Configuration error | Do `--check`. Correct the errors from the first error down. |
-| `events.impolite_id is required` | `impolite_id` is not set. | Set `impolite_id` in `[events]`. |
-| `events.ct_message: renamed` | Old setting name | Change it to `ct_link_on_message`. |
-| `needs commas between names` | Spaces separate list names. | Change `id1 id2` to `id1,id2`. |
-| `a variable needs the voice clip` | A stock clip is missing. | Do `sudo make install`. It replaces all stock clips. |
+| Voice causes false digits, or other decoder faults | The decoder settings | See [11.5](#115-dtmf-decoder-tuning). |
+
+#### IDs, courtesy tones and messages
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
 | No courtesy tone in one link state | The `ct_` setting for that state is empty. An empty setting plays no tone. | Set all four `ct_` settings. See [8.2](#82-courtesy-tones). |
 | A tail message does not play | `tail_every` is 0, or the conditions are not true. | Look for the `tail_every` warning. On a quiet repeater, the `tail_every` count can be not yet reached. `tail_min_interval` can also prevent the message. |
 | A read number plays nothing | The number has no message, or the producer data is not current and there is no fallback. | Look for `ERROR no message` or `external:` lines in the log. |
 | A producer variable plays nothing or the fallback | The file is empty, stale, missing or dropped. | Read the `external:` line for that variable. See [Appendix C](#appendix-c-producer-interface). |
-| `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
+
+#### Schedule, macros and usage statistics
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
 | A window opens at the wrong time | The clock or the time zone is wrong. | Examine the clock and time zone with `timedatectl`. |
 | A one-shot did not execute | `usrp-rc` did not operate at that minute, or the clock is wrong. | Look for `schedule: 'name' due` in the log. |
 | A setting does not have the value in the configuration file, or in an open window | A macro changed it, or a window closed. | Look for the last `EXECUTED` or `REVERTED` in the log that changed it. See [Windows that overlap](#windows-that-overlap). |
 | The usage count does not reset | No macro with `stats=reset` executes. | Add a one-shot. See [12.2](#122-reset). |
 | Usage statistics go to an earlier value at restart | `usrp-rc` cannot write the file. | Look for `stats: can't save` in the log. Make sure that `/var/local/usrp-rc` exists and the service file is current. Then do `sudo systemctl daemon-reload`. |
+
+#### Link
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
+| `70` to `73` reply "No link service" | `link.enabled = false` | If the repeater has a link, set `[link] enabled = true` and `remote_host`. |
 | No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_mode = off`. |
 | The link gets nothing from this repeater | The link is receive only. | Look for `link: turned RX ONLY` in the log, or for `start_mode = rx`. |
-| `link.start_on: renamed` | Old setting name | Change `start_on = true` to `start_mode = tx`, `false` to `off`. |
+
+#### rb-nano
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
+| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the interface board. |
+| The noise squelch opens with no signal | `rx_noise_open` is too low, or `rx_noise_ref` is not current. | Increase `rx_noise_open`, or measure `rx_noise_ref` again ([5.8](#58-receive-level)). |
+| The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
 | `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#58-receive-level). |
 | `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
@@ -2661,10 +2577,14 @@ find the cause of a problem.
 | `gpio: ctcss GPIO 'PG6' ...` or `gpio: rx led GPIO 'PG7' ...` at start | The `uart1` overlay uses `PG6` and `PG7`. | Remove `uart1` from `overlays=`. See [README.md](README.md#rb-nano-setup). |
 | `ptt: OFF ... DAC CLIPPED` | The transmit audio was louder than the DAC full scale. Each clipped sample is distortion. | Decrease `rx_gain` or the `[audio]` levels. Make sure that `tx_limit` is not 0 (off). |
 | `rb-nano: capture OVERRUN` or `playback UNDERRUN` | The computer did not read or write the codec in time. Each one is a click. | Look for other programs that use much CPU or disk. |
-| `rb-nano: no capture audio` | The codec stopped. | Restart the service. Examine `dmesg`. |
-| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the interface board. |
-| The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
-| The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
+| `rb-nano: no capture audio` | The codec stopped. `usrp-rc` starts it again each second. | If it recurs, examine `dmesg`. |
+
+#### MMDVM
+
+| Symptom | Probable cause | Action |
+| --- | --- | --- |
+| Two IDs or two courtesy tones | MMDVM-Host is also a controller: `LinkMode` is not 1. | Set `LinkMode=1` in `[FM]` of `MMDVM-Host.ini`. See [README.md](README.md#mmdvm-host-integration). |
+| No audio in either direction | The ports of `[mmdvm]` and `[FM Network]` do not agree, or FMGateway still operates. | Compare the ports ([README.md](README.md#port-settings)). Stop and disable FMGateway. |
 
 ---
 
@@ -2978,9 +2898,8 @@ or a clip that the producer supplies for `user_8k/` ([7.10](#710-site-voice-clip
   half-written file.
 - A file holds a maximum of 1024 bytes and 32 words. A number counts as the words that
   it speaks.
-- A window can open on a field ([9.9](#99-producer-windows)). The schedule
-  examines the field one time each minute. Keep the words in such a field for 1 minute
-  or more, or the schedule can miss them.
+- A window that opens on a field ([9.9](#99-producer-windows)) needs the words for
+  1 minute or more.
 - How the producer runs is not part of the interface: a timer, a service or a cron job.
 
 ### C.2 Contents
