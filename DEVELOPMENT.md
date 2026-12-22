@@ -10,9 +10,9 @@ machine. `src/main.c` feeds it: the link socket, the timers, the commands and th
 schedule. The radio is behind `src/radio.h`, two interfaces with one set of
 operations: `radio_mmdvm.c` (MMDVM-Host's FM Network protocol over UDP) and
 `radio_rbnano.c` (the rb-nano board: the H3 codec through `pcm.c` and `mixer.c`, GPIO
-through `gpio.c`, the audio processing in `fm_dsp.c`; the board's pins and the
-setup it shares with the level tools, `rbnano_level.c`, in `rbnano.h`). `main.c` does not know which
-one it has.
+through `gpio.c`, the audio processing in `fm_dsp.c`). The board's pins, and the setup
+the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`.
+`main.c` does not know which interface it has.
 
 Controller audio (tones, CW, voice clips) is rendered into a buffer when the state
 machine decides to play it, then drained as 20 ms / 160-sample frames. Rendering
