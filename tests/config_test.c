@@ -396,7 +396,7 @@ static const test_case_t CASES[] = {
     {"cw without text",     BASE "[messages]\na = cw:\n", "cw needs text"},
     {"cw too long",         BASE "[messages]\na = cw: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", "cw text is too long"},
     {"voice without words", BASE "[messages]\na = voice:\n", "voice needs at least one word"},
-    {"long message name",   BASE "[messages]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = cw: X\n", "name is too long"},
+    {"long message name",   BASE "[messages]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = cw: X\n", "is too long (max 31"},
     {"long clip name",      BASE "[messages]\na = voice: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", "is too long"},
     {"too many voice words", BASE "[messages]\na = voice: A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A\n", "more than 32 words"},
 

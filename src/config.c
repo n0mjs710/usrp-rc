@@ -342,6 +342,28 @@ static bool parse_double(const char *s, double *out)
     return s[0] && !*end;
 }
 
+/* A name of a message, a macro or a schedule entry fits in CFG_NAME_STR; else an error. */
+static bool name_fits(const char *name, const char *path)
+{
+    if (strlen(name) < CFG_NAME_STR)
+        return true;
+    ini_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
+    return false;
+}
+
+/* A setting that holds one message name, copied into out; else an error. */
+static bool read_message_name(const char *value, const char *path, char out[CFG_NAME_STR])
+{
+    if (!value[0] || strpbrk(value, " \t,")) {
+        ini_err("%s: needs one message name\n", path);
+        return false;
+    }
+    if (!name_fits(value, path))
+        return false;
+    strcpy(out, value);
+    return true;
+}
+
 /* Names separated by commas into out, up to max of them: an [events] list or a macro's
  * list value. Each problem is an error at path. Returns how many. */
 static int parse_names(const char *value, const char *path, int max, char (*out)[CFG_NAME_STR])
@@ -360,9 +382,7 @@ static int parse_names(const char *value, const char *path, int max, char (*out)
         if (!len)
             continue;
         seen++;
-        if (strlen(tok) >= CFG_NAME_STR)
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, tok, CFG_NAME_STR - 1);
-        else if (count < max)
+        if (name_fits(tok, path) && count < max)
             strcpy(out[count++], tok);
     }
     if (seen > max)
@@ -475,13 +495,9 @@ static bool read_slot(const ini_entry_t *e, config_t *cfg)
     if (strcmp(e->section, "dtmf") != 0 || strncmp(k, "read_", 5) != 0
         || !isdigit((unsigned char)k[5]) || !isdigit((unsigned char)k[6]) || k[7])
         return false;
-    char *slot = cfg->dtmf.read_messages[(k[5] - '0') * 10 + (k[6] - '0')];
-    if (!e->value[0] || strpbrk(e->value, " \t,"))
-        ini_err("dtmf.%s: needs one message name\n", k);
-    else if (strlen(e->value) >= CFG_NAME_STR)
-        ini_err("dtmf.%s: '%s' is too long (max %d characters)\n", k, e->value, CFG_NAME_STR - 1);
-    else
-        strcpy(slot, e->value);
+    char path[16];
+    snprintf(path, sizeof(path), "dtmf.%s", k);
+    read_message_name(e->value, path, cfg->dtmf.read_messages[(k[5] - '0') * 10 + (k[6] - '0')]);
     return true;
 }
 
@@ -538,21 +554,15 @@ static void read_link_ct(const ini_t *es, config_t *cfg)
                     path, USRP_NAME_MAX);
             continue;
         }
-        if (!e->value[0] || strpbrk(e->value, " \t,")) {
-            ini_err("%s: needs one message name\n", path);
-            continue;
-        }
-        if (strlen(e->value) >= CFG_NAME_STR) {
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, e->value, CFG_NAME_STR - 1);
-            continue;
-        }
         if (cfg->nlink_cts == CFG_MAX_LINK_CTS) {
             ini_err("%s: more than %d repeaters\n", path, CFG_MAX_LINK_CTS);
             continue;
         }
-        config_link_ct_t *c = &cfg->link_cts[cfg->nlink_cts++];
+        config_link_ct_t *c = &cfg->link_cts[cfg->nlink_cts];
+        if (!read_message_name(e->value, path, c->message))
+            continue;
         strcpy(c->name, e->key);
-        strcpy(c->message, e->value);
+        cfg->nlink_cts++;
     }
     ini_line = 0;
 }
@@ -614,10 +624,8 @@ static void read_external(const ini_t *es, config_t *cfg)
             ini_err("%s: after the lifetime, only one message name\n", path);
             continue;
         }
-        if (fallback && strlen(fallback) >= CFG_NAME_STR) {
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, fallback, CFG_NAME_STR - 1);
+        if (fallback && !name_fits(fallback, path))
             continue;
-        }
         p->lifetime_s = (int)secs;
         if (fallback)
             strcpy(p->fallback, fallback);
@@ -777,11 +785,8 @@ static void add_voice_clip(config_elem_t *elem, const char *path, const char *cl
     config_voice_word_t *w = new_voice_word(elem, path);
     if (!w)
         return;
-    if (strlen(clip) >= sizeof(w->clip)) {
-        ini_err("%s: clip name '%s' is too long (max %zu characters)\n", path, clip, sizeof(w->clip) - 1);
-        return;
-    }
-    strcpy(w->clip, clip);
+    if (name_fits(clip, path))
+        strcpy(w->clip, clip);
 }
 
 /* Spell the callsign the way it's spoken: letters are their own clips, digits
@@ -1098,10 +1103,8 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
 
         char path[64];
         snprintf(path, sizeof(path), "messages.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (!e->value[0]) {
             ini_err("%s: has no content\n", path);
             continue;
@@ -1577,9 +1580,9 @@ const config_macro_t *config_find_macro(const config_t *cfg, int id)
 
 static void read_announce(const char *name, const char *path, char out[CFG_NAME_STR])
 {
-    if (!name[0] || strlen(name) >= CFG_NAME_STR)
+    if (!name[0])
         ini_err("%s: announce= needs a message name\n", path);
-    else
+    else if (name_fits(name, path))
         strcpy(out, name);
 }
 
@@ -1599,10 +1602,8 @@ static void read_macros(const ini_t *es, config_t *cfg)
 
         char path[160];
         snprintf(path, sizeof(path), "macros.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (cfg->nmacros == CFG_MAX_MACROS) {
             ini_err("%s: too many macros (max %d)\n", path, CFG_MAX_MACROS);
             continue;
@@ -1676,10 +1677,8 @@ static void read_schedule(const ini_t *es, config_t *cfg)
 
         char path[160];
         snprintf(path, sizeof(path), "schedule.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (cfg->nschedule == CFG_MAX_SCHEDULE) {
             ini_err("%s: too many schedule entries (max %d)\n", path, CFG_MAX_SCHEDULE);
             continue;
