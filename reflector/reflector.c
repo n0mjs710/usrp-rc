@@ -357,12 +357,12 @@ static void codec_reset(void)
 
 static void enc_send(int from)
 {
-    uint8_t opus[OPUS_MAX_FRAME_BYTES];
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
     int len = opus_codec_encode(g_opus, enc_pcm, opus);
     enc_n = 0;
     if (len <= 0)
         return;
-    uint8_t buf[USRP_HEADER_LEN + OPUS_MAX_FRAME_BYTES];
+    uint8_t buf[USRP_HEADER_LEN + USRP_OPUS_MAX_BYTES];
     size_t n = usrp_build_opus_voice(buf, enc_seq, 1, opus, (size_t)len);
     send_codec(from, TO(CODEC_OPUS), buf, n);
 }

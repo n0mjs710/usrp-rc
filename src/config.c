@@ -1549,7 +1549,7 @@ static int name_position(char (*names)[CFG_NAME_STR], int count, const char *nam
     return -1;
 }
 
-void config_apply_override(config_t *cfg, const config_override_t *o)
+static void apply_override(config_t *cfg, const config_override_t *o)
 {
     char *dst = (char *)cfg + o->offset;
 
@@ -1623,7 +1623,7 @@ static void revert_override(config_t *cfg, const config_t *base, const config_ov
 void config_execute_macro(config_t *cfg, const config_macro_t *m)
 {
     for (int i = 0; i < m->nsets; i++)
-        config_apply_override(cfg, &m->sets[i]);
+        apply_override(cfg, &m->sets[i]);
 }
 
 void config_revert_macro(config_t *cfg, const config_t *base, const config_macro_t *m)
@@ -2364,8 +2364,7 @@ static void validate(const ini_t *es, const config_t *cfg)
             char where[64];
             for (int i = 0; i < cfg->nmacros; i++) {
                 *open = *cfg;
-                for (int j = 0; j < cfg->macros[i].nsets; j++)
-                    config_apply_override(open, &cfg->macros[i].sets[j]);
+                config_execute_macro(open, &cfg->macros[i]);
                 snprintf(where, sizeof(where), "macros.%s", cfg->macros[i].name);
                 s_where = where;
                 check_consistency(open);

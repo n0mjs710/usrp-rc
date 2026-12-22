@@ -2,8 +2,7 @@
 
 #include <stdint.h>
 
-/* Generous upper bound for any supported bitrate/frame combination. */
-#define OPUS_MAX_FRAME_BYTES 256u
+#include "usrp_protocol.h"   /* USRP_OPUS_MAX_BYTES: the encoder makes nothing the link can't carry */
 
 /* Largest frame decoded: 60 ms at 8 kHz, whatever this side sends. */
 #define OPUS_MAX_DECODE_SAMPLES 480
@@ -23,13 +22,13 @@ void opus_codec_destroy(opus_codec_t *c);
 /*
  * Encode one complete frame of 16-bit mono PCM at 8 kHz.
  * in_pcm must contain exactly frame_samples() samples.
- * out_opus must be at least OPUS_MAX_FRAME_BYTES.
+ * out_opus must be at least USRP_OPUS_MAX_BYTES.
  * Returns bytes written, or negative on error.
  */
 int opus_codec_encode(opus_codec_t *c, const int16_t *in_pcm, uint8_t *out_opus);
 
 /* Encode 20 ms of silence, the frame that keys an Opus stream.
- * out_opus must be at least OPUS_MAX_FRAME_BYTES. */
+ * out_opus must be at least USRP_OPUS_MAX_BYTES. */
 int opus_codec_encode_key(opus_codec_t *c, uint8_t *out_opus);
 
 /*

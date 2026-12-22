@@ -511,8 +511,6 @@ void config_prune_messages(config_t *cfg);
 
 void config_free(config_t *cfg);
 
-/* Apply one macro setting. */
-void config_apply_override(config_t *cfg, const config_override_t *o);
 
 /* Look up a message by name; returns NULL if not found or name is empty. */
 const config_message_t *config_find_message(const config_t *cfg, const char *name);

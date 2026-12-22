@@ -254,8 +254,7 @@ int message_check_macros(const config_t *cfg, vocab_cache_t *vocab)
         if (!audio)
             continue;
         *open = *cfg;
-        for (int j = 0; j < e->nsets; j++)
-            config_apply_override(open, &e->sets[j]);
+        config_execute_macro(open, e);
         char where[64];
         snprintf(where, sizeof(where), "macros.%s", e->name);
         for (int m = 0; m < open->nmessages; m++)

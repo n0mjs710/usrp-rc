@@ -59,7 +59,7 @@ void opus_codec_destroy(opus_codec_t *c)
 int opus_codec_encode(opus_codec_t *c, const int16_t *in_pcm, uint8_t *out_opus)
 {
     int n = opus_encode(c->enc, in_pcm, c->frame_samples,
-                        out_opus, (opus_int32)OPUS_MAX_FRAME_BYTES);
+                        out_opus, (opus_int32)USRP_OPUS_MAX_BYTES);
     if (n < 0)
         LOGE("opus: encode: %s\n", opus_strerror(n));
     return n;
@@ -68,7 +68,7 @@ int opus_codec_encode(opus_codec_t *c, const int16_t *in_pcm, uint8_t *out_opus)
 int opus_codec_encode_key(opus_codec_t *c, uint8_t *out_opus)
 {
     static const int16_t silence[160];
-    int n = opus_encode(c->enc, silence, 160, out_opus, (opus_int32)OPUS_MAX_FRAME_BYTES);
+    int n = opus_encode(c->enc, silence, 160, out_opus, (opus_int32)USRP_OPUS_MAX_BYTES);
     if (n < 0)
         LOGE("opus: encode: %s\n", opus_strerror(n));
     return n;

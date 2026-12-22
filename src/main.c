@@ -184,7 +184,7 @@ static void send_link_key(app_t *a, bool keyup)
         send(a->link_sock, buf, USRP_PKT_LEN, 0);
         return;
     }
-    uint8_t opus_buf[OPUS_MAX_FRAME_BYTES];
+    uint8_t opus_buf[USRP_OPUS_MAX_BYTES];
     int len = keyup ? opus_codec_encode_key(a->opus, opus_buf) : 0;
     if (len < 0)
         len = 0;
