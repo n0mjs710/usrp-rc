@@ -209,9 +209,10 @@ check` holds `usrp-rc.conf.full` and MANUAL.md section 13 to the table
 and nothing else.
 
 `tests/docs_check.py` holds the documents to their headings: each link finds its
-heading, a section number in a link agrees with it, and the MANUAL.md Contents lists each
-numbered heading in order. After a heading changes, the check prints the Contents to
-paste.
+heading, and a section number in a link agrees with it. Two parts of MANUAL.md are
+generated: the Contents, from the numbered headings, and the Appendix B tables, from
+`vocab_8k/`. After a heading or a clip changes, `python3 -I tests/docs_check.py --fix`
+writes them.
 
 ## Macros and schedule
 
@@ -314,7 +315,8 @@ In a side-by-side comparison with an ACC controller, the two voices cannot be to
 `vocab_8k/` is committed to the repo pre-built, converted from renders made with
 [TI LPC Speech Tools](https://github.com/n0mjs710/lpc) to the 8 kHz mono S16LE both
 audio paths use — a normal clone and build never needs `sox` or the 48 kHz source.
-MANUAL Appendix B lists every clip, so update it when the set changes.
+MANUAL Appendix B lists every clip: after a change to the set, run
+`python3 -I tests/docs_check.py --fix`.
 Only regenerate the clips if the reference vocabulary itself changes:
 
 ```bash

@@ -4,11 +4,13 @@
 - Where a link's text is a section number, [7.5](#75-variables), the heading has it.
 - So does [MANUAL.md](MANUAL.md#58-receive-level) 5.8, the number after the link.
 - "MANUAL.md N.N" in any file names a section that exists.
-- The Contents of MANUAL.md lists each numbered heading of levels 2 and 3, in order.
+- The Contents of MANUAL.md lists each numbered heading of levels 2 and 3, in order, and
+  Appendix B lists the clips in vocab_8k/. --fix writes both.
 
-Run from the repo root: python3 -I tests/docs_check.py
+Run from the repo root: python3 -I tests/docs_check.py [--fix]
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -41,30 +43,101 @@ def number(heading):
     return m.group(1) if m else None
 
 
-def contents(path):
-    """Problems with the Contents: the links between '## Contents' and the next '---'."""
-    lines = open(path, encoding="utf-8").read().split("\n")
+def contents(text):
+    """The Contents block as the headings give it, keeping the notes after each link."""
+    lines = text.split("\n")
     start = lines.index("## Contents")
     end = lines.index("---", start)
-    listed = [m.groups() for line in lines[start:end]
-              for m in re.finditer(r"\[((?:[^][]|\[[^]]*\])+)\]\(#([^)]+)\)", line)]
-    want, fence = [], False
+    notes = {}
+    for line in lines[start:end]:
+        m = re.match(r"^\s*- (\[.*?\]\(#[^)]+\))(.*)$", line)
+        if m:
+            notes[m.group(1)] = m.group(2)
+    out, fence = [], False
     for line in lines[end:]:
         if line.startswith("```"):
             fence = not fence
         m = None if fence else re.match(r"^#{2,3} (.*)$", line)
         if m and (number(m.group(1)) or m.group(1).startswith("Appendix ")):
-            want.append((m.group(1), slug(m.group(1))))
-    if listed == want:
+            head = m.group(1)
+            sub = re.match(r"^(\d+\.\d|[A-C]\.\d)", head)
+            link = f"[{head}](#{slug(head)})"
+            out.append(("  - " if sub else "- ") + link + notes.get(link, ""))
+    return "\n".join(lines[:start + 2] + out + [""] + lines[end:])
+
+
+CLIP_COLUMNS = 7
+
+
+def flow(groups):
+    """Cells for a table read down each column: the groups in order, a blank cell between
+    two groups. A column never starts with a blank or ends with a header; a column that
+    starts inside a group repeats its header, marked (cont.)."""
+    total = sum(len(g) for g in groups) + len(groups) - 1
+    height = -(-total // CLIP_COLUMNS)
+    while True:
+        cols, col = [], []
+        for g in groups:
+            if col:
+                col.append("")
+            for i, cell in enumerate(g):
+                if len(col) == height or (i == 0 and len(col) == height - 1 and len(g) > 1):
+                    cols.append(col[:-1] if col and col[-1] == "" else col)
+                    col = [] if i == 0 else [f"{g[0]} <i>(cont.)</i>"]
+                col.append(cell)
+        cols.append(col)
+        if len(cols) <= CLIP_COLUMNS:
+            return cols
+        height += 1
+
+
+def table(cols):
+    rows = max(len(c) for c in cols)
+    cols = cols + [[]] * (CLIP_COLUMNS - len(cols))
+    out = ["<table>"]
+    for r in range(rows):
+        out.append("<tr>" + "".join(f"<td>{c[r] if r < len(c) else ''}</td>" for c in cols) + "</tr>")
+    return "\n".join(out + ["</table>"])
+
+
+def clip_tables(text):
+    """Appendix B as vocab_8k/ gives it: the standard voice by letter, the female voice
+    and the word endings, each read down the columns."""
+    names = sorted(f[:-4].lower() for f in os.listdir("vocab_8k") if f.endswith(".wav"))
+    female = [n for n in names if n.startswith("f_")]
+    endings = [n for n in names if n.startswith("_")]
+    groups = {}
+    for n in names:
+        if n not in female and n not in endings:
+            groups.setdefault(n[0], []).append(n)
+    standard = []
+    for letter, words in groups.items():
+        standard.append([f"<b>{letter.upper()}</b>"] + [w for w in words if w != letter])
+    per_column = lambda cells: [cells[i:i + -(-len(cells) // CLIP_COLUMNS)]
+                                for i in range(0, len(cells), -(-len(cells) // CLIP_COLUMNS))]
+    for heading, cols in (("### Standard voice", flow(standard)),
+                          ("### Female voice", per_column(female)),
+                          ("### Word endings", per_column(endings))):
+        a = text.index("<table>", text.index(heading))
+        b = text.index("</table>", a) + len("</table>")
+        text = text[:a] + table(cols) + text[b:]
+    return text
+
+
+def manual_generated(path, fix):
+    """Problems with the parts of MANUAL.md that are generated: the Contents and Appendix B."""
+    text = open(path, encoding="utf-8").read()
+    want = clip_tables(contents(text))
+    if want == text:
         return []
-    out = [f"{path}: Contents does not list the headings. It must be:"]
-    for text, anchor in want:
-        indent = "" if re.match(r"^(\d+\.|Appendix)", text) and not re.match(r"^\d+\.\d", text) else "  "
-        out.append(f"{indent}- [{text}](#{anchor})")
-    return ["\n".join(out)]
+    if fix:
+        open(path, "w", encoding="utf-8").write(want)
+        return []
+    return [f"{path}: the Contents or the Appendix B tables are out of date. "
+            "Run: python3 -I tests/docs_check.py --fix"]
 
 
-def main():
+def main(fix=False):
     files = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split()
     docs = [f for f in files if f.endswith(".md")]
     heads = {f: headings(f) for f in docs}
@@ -102,7 +175,7 @@ def main():
             if m.group(1) not in manual_numbers:
                 line = text.count("\n", 0, m.start()) + 1
                 errors.append(f"{f}:{line}: MANUAL.md has no section {m.group(1)}")
-    errors += contents("MANUAL.md")
+    errors += manual_generated("MANUAL.md", fix)
     for e in errors:
         print(e)
     print("docs: links and section numbers agree" if not errors else f"docs: {len(errors)} problem(s)")
@@ -110,4 +183,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(fix="--fix" in sys.argv[1:]))
