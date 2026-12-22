@@ -113,8 +113,7 @@ typedef struct {
     uint64_t radio_deadline;  /* the radio's next_deadline(), for the timer table */
     uint64_t ptt_start_ms;    /* set on each PTT-on edge; used to log PTT-off duration */
 
-    int16_t opus_accum[OPUS_MAX_DECODE_SAMPLES];
-    int     opus_accum_n;
+    opus_framer_t framer;   /* local audio to an Opus link */
 
     uint64_t link_recv_err_logged_ms;
 } app_t;
@@ -132,20 +131,13 @@ static void send_radio_voice(app_t *a, const int16_t frame[AUDIO_FRAME])
     a->radio_ops->send(a->radio, frame);
 }
 
-static void flush_opus_uplink(app_t *a)
+static void send_opus(app_t *a, const uint8_t *opus, int len, uint32_t seq)
 {
-    uint8_t pkt[USRP_PKT_LEN];
-    uint8_t opus_buf[USRP_OPUS_MAX_BYTES];
-    int opus_len = opus_codec_encode(a->opus, a->opus_accum, opus_buf);
-    if (opus_len > 0) {
-        int frame_samples = opus_codec_frame_samples(a->opus);
-        int sub_frames    = frame_samples / AUDIO_FRAME;
-        uint32_t seq = a->link_tx_seq;
-        a->link_tx_seq += (uint32_t)sub_frames;
-        size_t pkt_len = usrp_build_opus_voice(pkt, seq, 1, opus_buf, (size_t)opus_len);
-        send(a->link_sock, pkt, pkt_len, 0);
-    }
-    a->opus_accum_n = 0;
+    if (len <= 0)
+        return;
+    uint8_t pkt[USRP_HEADER_LEN + USRP_OPUS_MAX_BYTES];
+    size_t n = usrp_build_opus_voice(pkt, seq, 1, opus, (size_t)len);
+    send(a->link_sock, pkt, n, 0);
 }
 
 static void link_traffic(app_t *a);
@@ -164,11 +156,10 @@ static void send_link_voice(app_t *a, const int16_t frame[AUDIO_FRAME])
         send(a->link_sock, buf, USRP_PKT_LEN, 0);
         return;
     }
-    int frame_samples = opus_codec_frame_samples(a->opus);
-    memcpy(a->opus_accum + a->opus_accum_n, frame, AUDIO_FRAME * sizeof(int16_t));
-    a->opus_accum_n += AUDIO_FRAME;
-    if (a->opus_accum_n >= frame_samples)
-        flush_opus_uplink(a);
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
+    uint32_t first;
+    int len = opus_framer_push(&a->framer, frame, a->link_tx_seq++, opus, &first);
+    send_opus(a, opus, len, first);
 }
 
 /* An Opus stream stays all Opus: it keys with 20 ms of encoded silence and unkeys
@@ -254,12 +245,11 @@ static void update_link_tx(app_t *a)
         LOGI("link: KEY -> peer%s\n", a->regen ? " (DTMF)" : "");
         return;
     }
-    if (a->cfg.link.codec == LINK_CODEC_OPUS && a->opus_accum_n > 0) {
-        int frame_samples = opus_codec_frame_samples(a->opus);
-        memset(a->opus_accum + a->opus_accum_n, 0,
-               (size_t)(frame_samples - a->opus_accum_n) * sizeof(int16_t));
-        a->opus_accum_n = frame_samples;
-        flush_opus_uplink(a);
+    if (a->cfg.link.codec == LINK_CODEC_OPUS) {
+        uint8_t opus[USRP_OPUS_MAX_BYTES];
+        uint32_t first;
+        int len = opus_framer_flush(&a->framer, &a->link_tx_seq, opus, &first);
+        send_opus(a, opus, len, first);
     }
     send_link_key(a, false);
     LOGI("link: UNKEY -> peer\n");
@@ -1148,6 +1138,7 @@ int main(int argc, char *argv[])
             LOGE("usrp-rc: failed to init opus codec\n");
             return 1;
         }
+        opus_framer_init(&a->framer, a->opus);
     }
 
     struct sigaction sa = { .sa_handler = sig_handler };

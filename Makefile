@@ -131,8 +131,9 @@ $(SETTINGS_LIST): $(BUILDDIR)/tests/settings_list.o $(CONFIG_TEST_OBJS)
 
 FRAME_TEST = $(BUILDDIR)/tests/frame_test
 
-$(FRAME_TEST): $(BUILDDIR)/tests/frame_test.o $(BUILDDIR)/src/ste.o $(BUILDDIR)/src/fm_protocol.o
-	$(CC) $(LDFLAGS) -o $@ $^
+$(FRAME_TEST): $(BUILDDIR)/tests/frame_test.o $(BUILDDIR)/src/ste.o $(BUILDDIR)/src/fm_protocol.o \
+               $(BUILDDIR)/src/opus_codec.o $(BUILDDIR)/src/log.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
 

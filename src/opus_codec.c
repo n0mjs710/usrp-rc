@@ -2,6 +2,7 @@
 
 #include <opus/opus.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "log.h"
 
@@ -100,4 +101,40 @@ void opus_codec_reset(opus_codec_t *c)
 {
     opus_encoder_ctl(c->enc, OPUS_RESET_STATE);
     opus_decoder_ctl(c->dec, OPUS_RESET_STATE);
+}
+
+void opus_framer_init(opus_framer_t *f, opus_codec_t *c)
+{
+    f->codec = c;
+    f->n = 0;
+}
+
+void opus_framer_reset(opus_framer_t *f)
+{
+    f->n = 0;
+}
+
+int opus_framer_push(opus_framer_t *f, const int16_t *frame, uint32_t seq,
+                     uint8_t *out, uint32_t *first)
+{
+    if (f->n == 0)
+        f->first = seq;
+    if (frame)
+        memcpy(f->pcm + f->n, frame, AUDIO_FRAME * sizeof(int16_t));
+    else
+        memset(f->pcm + f->n, 0, AUDIO_FRAME * sizeof(int16_t));
+    f->n += AUDIO_FRAME;
+    if (f->n < f->codec->frame_samples)
+        return 0;
+    f->n = 0;
+    *first = f->first;
+    return opus_codec_encode(f->codec, f->pcm, out);
+}
+
+int opus_framer_flush(opus_framer_t *f, uint32_t *seq, uint8_t *out, uint32_t *first)
+{
+    int len = 0;
+    while (f->n > 0 && len == 0)
+        len = opus_framer_push(f, NULL, (*seq)++, out, first);
+    return len;
 }

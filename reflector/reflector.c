@@ -341,9 +341,7 @@ _Static_assert(USRP_AUDIO_FRAMES == AUDIO_FRAME, "a USRP voice packet is one aud
 #define MAX_GAP     6                    /* frames of loss filled in; more resyncs */
 
 static opus_codec_t *g_opus;
-static int16_t  enc_pcm[OPUS_MAX_DECODE_SAMPLES];
-static int      enc_n;                   /* samples accumulated */
-static uint32_t enc_seq;                 /* seq of the first accumulated frame */
+static opus_framer_t g_framer;           /* PCM in, Opus out */
 static uint32_t pcm_next;                /* next PCM seq expected */
 static bool     pcm_synced;
 static uint32_t opus_next;               /* next Opus seq expected */
@@ -353,43 +351,34 @@ static bool     stream_opus;             /* the talker has sent Opus audio */
 static void codec_reset(void)
 {
     opus_codec_reset(g_opus);
-    enc_n = 0;
+    opus_framer_reset(&g_framer);
     pcm_synced = opus_synced = stream_opus = false;
 }
 
-static void enc_send(int from)
+static void enc_send(int from, const uint8_t *opus, int len, uint32_t seq)
 {
-    uint8_t opus[USRP_OPUS_MAX_BYTES];
-    int len = opus_codec_encode(g_opus, enc_pcm, opus);
-    enc_n = 0;
     if (len <= 0)
         return;
     uint8_t buf[USRP_HEADER_LEN + USRP_OPUS_MAX_BYTES];
-    size_t n = usrp_build_opus_voice(buf, enc_seq, 1, opus, (size_t)len);
+    size_t n = usrp_build_opus_voice(buf, seq, 1, opus, (size_t)len);
     send_codec(from, TO(CODEC_OPUS), buf, n);
 }
 
 static void enc_add(int from, const int16_t *frame, uint32_t seq)
 {
-    if (enc_n == 0)
-        enc_seq = seq;
-    if (frame)
-        memcpy(enc_pcm + enc_n, frame, FRAME * sizeof(int16_t));
-    else
-        memset(enc_pcm + enc_n, 0, FRAME * sizeof(int16_t));
-    enc_n += FRAME;
-    if (enc_n >= opus_codec_frame_samples(g_opus))
-        enc_send(from);
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
+    uint32_t first;
+    int len = opus_framer_push(&g_framer, frame, seq, opus, &first);
+    enc_send(from, opus, len, first);
 }
 
 /* Pads out and sends a partial frame. */
 static void enc_flush(int from)
 {
-    if (enc_n == 0)
-        return;
-    int fs = opus_codec_frame_samples(g_opus);
-    memset(enc_pcm + enc_n, 0, (size_t)(fs - enc_n) * sizeof(int16_t));
-    enc_send(from);
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
+    uint32_t seq = pcm_next, first;
+    int len = opus_framer_flush(&g_framer, &seq, opus, &first);
+    enc_send(from, opus, len, first);
 }
 
 /* PCM in, Opus out. Lost frames are filled with silence so timing holds. */
@@ -480,7 +469,7 @@ static void relay(int from, const usrp_packet_t *p, const uint8_t *buf, size_t n
     } else if (p->type == USRP_TYPE_OPUS && p->opus_len > 0) {
         if (!stream_opus) {
             stream_opus = true;
-            enc_n = 0;
+            opus_framer_reset(&g_framer);
         }
         send_codec(from, TO(CODEC_OPUS) | TO(CODEC_MULTI), buf, n);
         if (has_target(from, CODEC_PCM))
@@ -753,6 +742,7 @@ int main(int argc, char *argv[])
         LOGE("usrp-reflector: cannot create Opus codec\n");
         return 1;
     }
+    opus_framer_init(&g_framer, g_opus);
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGTERM, &sa, NULL);

@@ -49,3 +49,24 @@ int opus_codec_conceal(opus_codec_t *c, int16_t *out_pcm, int samples);
 
 /* Clear encoder and decoder history, e.g. between talkers. */
 void opus_codec_reset(opus_codec_t *c);
+
+/* Opus packets built from audio frames: each 20 ms frame has a sequence number, and a
+ * packet carries the number of its first frame. */
+typedef struct {
+    opus_codec_t *codec;
+    int16_t       pcm[OPUS_MAX_DECODE_SAMPLES];
+    int           n;       /* samples held */
+    uint32_t      first;   /* the sequence number of the first frame held */
+} opus_framer_t;
+
+void opus_framer_init(opus_framer_t *f, opus_codec_t *c);
+/* Drops what is held. */
+void opus_framer_reset(opus_framer_t *f);
+/* Adds one frame, numbered seq; NULL is silence. When that makes a whole Opus frame,
+ * encodes it into out (USRP_OPUS_MAX_BYTES) and returns its length, with its first
+ * frame's number in *first. Else returns 0, or < 0 on an encoder error. */
+int  opus_framer_push(opus_framer_t *f, const int16_t *frame, uint32_t seq,
+                      uint8_t *out, uint32_t *first);
+/* Pads what is held with silence frames, numbered on from *seq, and encodes it as
+ * opus_framer_push() does. 0 if nothing is held. */
+int  opus_framer_flush(opus_framer_t *f, uint32_t *seq, uint8_t *out, uint32_t *first);
