@@ -66,7 +66,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | --- | --- |
 | COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Key-up | The start of a transmission into the repeater |
-| Kerchunk | A key-up shorter than `timers.kerchunk` |
+| Kerchunk | A key-up shorter than `timers.kerchunk`, with the transmitter off |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
 | Hang | The time that the transmitter stays on after the courtesy tone |
 | Tail | The period from the end of a transmission to the end of the hang |
@@ -830,6 +830,11 @@ command reply that is due still plays before the transmitter stops. You can't he
 
 ### 6.2 Kerchunk
 
+A kerchunk is a transmission shorter than `timers.kerchunk` that starts with the
+transmitter off. A short transmission that starts with the transmitter on (in the tail, or
+a weak signal that drops out for a moment) is not a kerchunk: it gets the courtesy tone
+and the tail.
+
 A local kerchunk follows one of these rules. The first rule that applies is used:
 
 | Condition | Result |
@@ -844,7 +849,7 @@ transmission: an anxious ID or a tail message plays if it is due. The kerchunk d
 count in the usage statistics.
 
 A link kerchunk and a kerchunk that stops a test tone always have no courtesy tone and no
-tail.
+tail. A keyup that stops a test tone can be a kerchunk, although the transmitter is on.
 
 If a message every kerchunk is too frequent, messages that are only a pause may be added
 to the `kerchunk_messages` list:

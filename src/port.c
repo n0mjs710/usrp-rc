@@ -52,6 +52,7 @@ struct port {
     bool          mmdvm_active;
     bool          link_active;
     uint64_t      cos_up_ms;
+    bool          keyup_ptt;     /* the transmitter was up at the keyup (not for a test tone): never a kerchunk */
     port_source_t last_source;
 
     /* Time-out timers, one for each source. The local timer resets at the courtesy
@@ -821,6 +822,7 @@ static void on_id(port_t *p, uint64_t now)
 static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
 {
     p->cos_up_ms         = now;
+    p->keyup_ptt         = p->ptt && !p->test.on;
     p->hang_deadline     = 0;
     p->ct_delay_deadline = 0;
 
@@ -847,9 +849,10 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
 
     if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
         /* A valid command is never a kerchunk, however quickly it was entered, and an ID
-         * under the keyup finishes in a tail like any other. */
+         * under the keyup finishes in a tail like any other. Only a keyup with the
+         * transmitter down can be a kerchunk. */
         bool kerchunk = p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk
-                     && !p->reply && !mix_playing(p);
+                     && !p->keyup_ptt && !p->reply && !mix_playing(p);
         if (kerchunk && !kerchunk_answered(p, source)) {
             LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
                     duration_s, p->cfg->timers.kerchunk);
