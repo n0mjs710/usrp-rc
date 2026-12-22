@@ -23,6 +23,10 @@ These changes apply when you update from 2.0.
 
    The reflector does not start with an old line, and shows how to write it. Stop and
    disable the rusrp `usrp-reflector` service before you install the new one.
+3. `link.opus_frame_ms` must be 20, 40 or 60 also with `codec = pcm`. Before, `--check`
+   accepted any value from 20 to 60 with PCM.
+4. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
+   `debug` is an error. Before, the reflector used `info` and started.
 
 ### New functions
 
@@ -34,6 +38,15 @@ These changes apply when you update from 2.0.
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.3 |
 | `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
+
+### Other changes
+
+- A transmission shorter than `timers.kerchunk` that starts with the transmitter on (in
+  the tail, or a weak signal that drops out for a moment) is not a kerchunk: it gets the
+  courtesy tone and the tail. Before, the transmitter dropped at once (MANUAL.md 6.2).
+- The startup lines (messages defined, the radio and link, `ready`) and `stopping` go
+  to the log at `info`, as all other lines. Before, they went to standard output, which
+  the journal shows only at a clean stop.
 
 ## 2.0 (December 2026)
 

@@ -670,9 +670,8 @@ void port_start(port_t *p, uint64_t now)
 
 /* ── courtesy tone / hang timer callbacks ─────────────────────────────────── */
 
-/* Deferred continuation for the CT audio queued in on_ct_delay() and
- * impolite_id_after_mix() -- hang must not start counting until the CT
- * has actually finished playing, or it can overlap/cut off the CT. */
+/* The continuation for the CT audio queued by play_courtesy_tone(): the hang
+ * starts once the CT has finished playing, or it could cut the CT off. */
 static void ct_after_drain(port_t *p, uint64_t now)
 {
     if (p->state == PORT_TAIL)

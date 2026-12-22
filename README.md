@@ -75,8 +75,8 @@ The controller functions are:
   keys the repeater with an announcement
 - DTMF commands, DTMF regen to send commands over the link, and an echo test
 - Messages with words from separate programs (producers), for example a weather report
-  read by DTMF. Producers are third-party extensions. A sample METAR weather producer is
-  in `producers/metar/`.
+  read by DTMF. Producers are third-party extensions. Sample producers are in
+  `producers/`: METAR weather (`metar/`) and NWS alerts (`nws/`).
 - Usage statistics
 
 All controller functions operate locally. They do not need a network connection or a
@@ -190,7 +190,8 @@ muted audio goes out as silence, so the trim adds no delay.
 
 > **Note:** `make install` replaces all stock voice clips in `vocab_8k/`. It removes
 > stock clips that are no longer in the repository. Put site clips in `user_8k/` only.
-> `make install` does not change `user_8k/`.
+> `make install` does not change site clips in `user_8k/`. It installs the example clips
+> `chime_high` and `chime_low` only if they are not there.
 
 ### Remove the program
 
@@ -424,7 +425,7 @@ This version does not include:
 | --- | --- |
 | [MANUAL.md](MANUAL.md) | Operation and settings reference: DTMF commands, messages, events, macros, schedule and all settings |
 | [UPGRADE.md](UPGRADE.md) | Changes between versions |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Program internals, project origin and the rebuild of the stock vocabulary |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Program internals and the rebuild of the stock vocabulary |
 | [user_8k/README.md](user_8k/README.md) | Preparation of voice clips |
 | [usrp-rc.conf.sample](usrp-rc.conf.sample) | Basic configuration for a typical repeater |
 | [usrp-rc.conf.full](usrp-rc.conf.full) | Every setting, at its default |

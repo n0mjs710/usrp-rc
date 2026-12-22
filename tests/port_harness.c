@@ -2,7 +2,7 @@
  * Deterministic, fast harness for src/port.c's repeater-controller state
  * machine. Drives it with a fake clock (no real sleeping) through
  * scripted COS timelines and inspects the resulting stderr event log
- * (port.c already fprintf()s every state-machine-relevant event) plus
+ * (port.c logs every state-machine-relevant event) plus
  * PTT-callback timing and raw ctrl-buffer audio presence, to confirm the
  * interrupt-handling fixes without waiting hours/days to hit these
  * corner cases on the air.
@@ -115,7 +115,7 @@ static int count_occurrences(const char *hay, const char *needle)
 /* ── fake-clock tick / COS helpers ────────────────────────────────────── */
 
 /* Advances the fake clock by one 20ms frame, runs the timer checks, and --
- * mirroring main.c's handle_mmdvm()/pace_tick() -- pulls one ctrl-buffer
+ * mirroring main.c's radio_rx_frame()/radio_tx_tick() -- pulls one ctrl-buffer
  * frame only when neither real-audio gate is open, then applies any
  * in-flight impolite-ID mix to whatever frame resulted (real repeat audio
  * in production; the harness has none, so a zeroed frame -- but the mix

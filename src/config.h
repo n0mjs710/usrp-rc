@@ -27,10 +27,6 @@ typedef enum {
     ELEM_DTMF,   /* a group of keys: cw_text holds them, ms and off_ms the timing */
 } elem_type_t;
 
-/* One word in a voice element's space-separated clip list: either a real
- * clip name, or a pause ("_" = cfg->audio.voice_gap_ms default, "_NNN" =
- * NNN ms explicit — recognized only when '_' is followed solely by digits
- * or nothing, so clip names like "_TEEN" are unaffected). */
 typedef enum {
     VOICE_VAR_NONE = 0,
     VOICE_VAR_TIME,       /* {time}: the current time, in 12-hour form */
@@ -51,6 +47,10 @@ typedef enum {
                            * the word's clip holds the name */
 } voice_var_t;
 
+/* One word in a voice element's space-separated clip list: either a real
+ * clip name, or a pause ("_" = cfg->audio.voice_gap_ms default, "_NNN" =
+ * NNN ms explicit — recognized only when '_' is followed solely by digits
+ * or nothing, so clip names like "_TEEN" are unaffected). */
 typedef struct {
     bool        is_gap;
     int         gap_ms;             /* valid when is_gap; -1 = use configured default */
@@ -484,7 +484,7 @@ void config_prune_messages(config_t *cfg);
 
 void config_free(config_t *cfg);
 
-/* Apply one schedule setting. */
+/* Apply one macro setting. */
 void config_apply_override(config_t *cfg, const config_override_t *o);
 
 /* Look up a message by name; returns NULL if not found or name is empty. */

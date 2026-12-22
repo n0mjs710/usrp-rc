@@ -1,8 +1,7 @@
 /* Standalone test for the arrival-order FIFO jitter buffer (jitter_buffer.c).
  * Covers the behavior that replaced the seq-windowed design after the
  * 2026-08-05 incident: no sequence-number filtering, a small prefill ramp,
- * and bounded overflow that drops oldest-not-newest. Run via `make
- * check-jitter`. */
+ * and bounded overflow that drops oldest-not-newest. Run by `make check`. */
 
 #include "../src/jitter_buffer.h"
 #include "../src/usrp_protocol.h"

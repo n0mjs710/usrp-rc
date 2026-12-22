@@ -1590,7 +1590,7 @@ macro: 'net' EXECUTED by schedule 'net'
 link: turned OFF by macro 'net'
 schedule: 'net' closed
 macro: 'net' REVERTED by schedule 'net'
-link: turned ON by macro 'net' revert
+link: turned ON (TX) by macro 'net' revert
 ```
 
 This is the window in [9.1](#91-function). For a one-shot, the first line is
@@ -1598,7 +1598,7 @@ This is the window in [9.1](#91-function). For a one-shot, the first line is
 
 ### 9.13 Functions not available
 
-- A macro cannot change `[link]` settings. To change the link mode, use `link=`.
+- A macro cannot change `[link]` settings other than `ct_by_name`. To change the link mode, use `link=`.
 - A one-shot cannot revert a macro. Use a second macro that sets the values.
 - "Last Friday" and one-time dates are not available.
 

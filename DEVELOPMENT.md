@@ -5,13 +5,19 @@ End-user setup and configuration are in [README.md](README.md).
 
 ## Design
 
-`usrp-rc` is a single-threaded epoll daemon. `src/port.c` is the repeater state
-machine; `src/main.c` owns the sockets and timers and feeds it.
+`usrp-rc` is an epoll daemon with one main loop. `src/port.c` is the repeater state
+machine. `src/main.c` feeds it: the link socket, the timers, the commands and the
+schedule. The radio is behind `src/radio.h`, two interfaces with one set of
+operations: `radio_mmdvm.c` (MMDVM-Host's FM Network protocol over UDP) and
+`radio_rbnano.c` (the rb-nano board: the H3 codec through `pcm.c` and `mixer.c`, GPIO
+through `gpio.c`, the audio processing in `fm_dsp.c`). `main.c` does not know which
+one it has.
 
 Controller audio (tones, CW, voice clips) is rendered into a buffer when the state
 machine decides to play it, then drained as 20 ms / 160-sample frames. Rendering
-happens in the main loop and takes a few milliseconds at most; there are no
-threads.
+happens in the main loop and takes a few milliseconds at most. The only other thread
+is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
+audio.
 
 Nothing in `port.c` keys or drops PTT directly. `update_ptt()` works it out after
 each event: the transmitter is up while a source is repeated, controller audio plays
@@ -25,10 +31,9 @@ echo recording and a time-out just leave nothing to send.
 
 ## Protocols
 
-Two different protocols, one on each port — see [README.md](README.md) for
-the operator-facing view.
+A protocol on each side — see [README.md](README.md) for the operator-facing view.
 
-- **mmdvm side** — MMDVM-Host's native FM Network protocol
+- **mmdvm side** (`[radio] interface = mmdvm`) — MMDVM-Host's native FM Network protocol
   (`src/fm_protocol.{c,h}`): three-byte ASCII tags, `FMS` (start, carries
   the callsign), `FMD` (audio, S16LE), `FME` (end), `FMP` (5 s keepalive).
   Implemented against **MMDVM-Host's own `FMNetwork.cpp` / `FMControl.cpp`
@@ -69,8 +74,9 @@ UDP sockets on localhost (`reflector/tests/reflector_test.py`).
 A change to any of those shared files affects both programs: run `make check`
 in both directories.
 
-Audio is 8 kHz throughout. Note the ceiling is set by the modem, not by
-either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
+The controller's audio is 8 kHz, 160-sample frames, on both interfaces. The rb-nano
+codec runs at 24 kHz; `fm_dsp.c` converts at the interface. With MMDVM, the ceiling
+is set by the modem, not by either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
 samples per three bytes) and band-limited to 300–2700 Hz, so there is no
 audio-quality headroom to be won on the mmdvm side by changing framing.
 
@@ -82,20 +88,20 @@ are fed, so `tests/dtmf_test.c` runs them on synthesized audio with no sockets.
 That test also feeds the whole of `vocab_8k/` through the decoder as a
 false-detection check on real speech.
 
-The detector taps received audio ahead of the STE delay in `mmdvm_rx_frame()`.
+The detector taps received audio ahead of the STE delay in `radio_rx_frame()`.
 Replies go through `port_queue_reply()` and play from the courtesy tone delay,
 the same slot the anxious ID uses.
 
 Every code is a row in `CONFIG_DTMF_CODES` in `src/config.c`: its setting, its kind
-(whole code, code + 0/1, capture, or index: code + exactly two digits 0-9) and its
-command. `--check` validates from that
+(`CODE_WHOLE`, `CODE_CAPTURE`, or `CODE_KEYS`: the code + a fixed number of keys 0-9)
+and its command. `--check` validates from that
 list and `command.c` matches against it, so a new command is a new row. Whether a
 command may run right now is one rule, `command_allowed()` in `main.c`.
 
 The capture codes (pad test, regen) switch `command.c` into capturing: every key after
 them, `#` and `D` included, goes into the entry until the unkey, which is why
-`check_consistency()` won't let another code start with one. The read prefix is an
-index code, held to the same rule: its two digits pick a `read_NN` message, and an
+`check_consistency()` won't let another code start with one. The read prefix is a
+code + keys, held to the same rule: its two digits pick a `read_NN` message, and an
 empty slot is an `ERROR` with no reply. Otherwise an entry
 that no code starts with is dropped at the digit that kills it. The mute doesn't
 care: any valid tone mutes both paths, so no DTMF leaks. Regen's link copy
@@ -149,15 +155,15 @@ The stateful pieces, and where their state lives:
 | Controller audio | `ctrl` buffer, its one continuation `on_drain`, the ID in it, `last_audio` for the gaps | The pacing tick |
 | ID under repeat audio | `mix_*` | Each frame sent |
 | PTT | Derived: `update_ptt()` | Every port event |
-| ID owed | `id_owed`, `id_deadline`, the two rotations | PTT rising, repeated keyups, IDs starting |
+| ID owed | `id_owed`, `id_deadline`, a rotation for each ID list | PTT rising, repeated keyups, IDs starting |
 | Time-outs | Per source: the flag, the deadline; local `tot_used`/`start` | Keyups, the courtesy tone |
 | Tail messages | `tails_since_message`, `tail_last_ms`, `tail_rot` | Each hang's end |
 | Reply | `reply`, one deep | Commands and `announce=`; played at `ct_delay`, or at once when idle |
 | Echo test | Port `echo_armed`, then `main.c` `echo_recording` | Command, next local keyup, unkey or hang's end |
 | Repeater down | `down`, and the state file | Repeater command |
-| Link on/off | `link_up` (the port's copy picks the courtesy tone) | Link commands |
+| Link mode | `link_mode`: off, rx or tx (the port's copy picks the courtesy tone) | Link commands, macros, auto-off |
 | Link uplink | Derived: `update_link_tx()`; `local_to_link` per transmission | Keyups, regen, link and down commands |
-| Receive, both sides | `prev_*_keyup`, the watchdogs; the reframer, the jitter buffer | Packets, watchdog timers |
+| Receive, both sides | Radio: `rx_keyed`, and in the interface its key state and watchdog. Link: `prev_link_keyup`, its watchdog, the jitter buffer | Packets or capture blocks, watchdog timers |
 | Regen | `regen` buffer, position, deadline | Its own 20 ms row in `TIMERS` |
 | DTMF | Decoder debounce; entry digits, capture, mute | Received frames |
 | STE | Delay line, lead trim | Received frames |
@@ -191,7 +197,7 @@ DTMF reply path, `port_queue_reply()`. The windows open at startup announce afte
 
 A producer is a separate program that writes clip words to files; `{producer.field}`
 in a voice part speaks the file `<external.dir>/<producer>/<field>`. The contract is in
-MANUAL Appendix C, and `producers/metar/` is a sample.
+MANUAL Appendix C. `producers/metar/` and `producers/nws/` are samples.
 
 `usrp-rc` reads the file when the message renders, in the main loop. That is safe
 because the read is bounded (1024 bytes, 32 words) and the default directory is on
@@ -217,8 +223,9 @@ dead or never installed just leaves its files stale.
 ## Usage statistics
 
 `src/stats.c` keeps key-ups and seconds since the last reset, for local and for link
-traffic. Anything with history belongs to a producer or the log. It's the only thing
-that writes to disk during normal running. It saves on a timer rather than per key-up to
+traffic. Anything with history belongs to a producer or the log. With the repeater
+state file (written only by the repeater up and down commands), it is the only thing that
+writes to disk during normal running. It saves on a timer rather than per key-up to
 go easy on SD cards, plus once at a reset so a power failure can't bring the old figures
 back, and uses a temp file and rename so a power failure can't corrupt it.
 
@@ -233,7 +240,8 @@ Developed on a Raspberry Pi 3B+ (similar architecture/OS to the production
 target, a NanoPi NEO, which can't run a remote VS Code session). Code is
 pushed to GitHub from this dev box and pulled/built on the NanoPi NEO —
 there's nothing Pi-specific in the source; it's plain C11 against
-`libopus`.
+`libopus`. The rb-nano interface is specific to the NanoPi NEO's Allwinner H3 (its
+GPIO bank names and its codec).
 
 The NanoPi NEO stays the target on purpose: it has fewer resources than a typical
 Raspberry Pi, so a controller that runs well there also runs on older and simpler

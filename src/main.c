@@ -69,7 +69,7 @@ typedef struct {
     command_session_t *cmd;   /* NULL = dtmf.enabled is false */
     crx_t          *crx;      /* the control terminal; NULL = none */
     jitter_buffer_t *jb;
-    opus_codec_t   *opus;   /* always created: either codec is accepted on receive */
+    opus_codec_t   *opus;   /* with the link, whatever its codec: either is accepted on receive */
 
     const radio_ops_t *radio_ops;
     radio_t *radio;
