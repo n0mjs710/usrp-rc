@@ -44,21 +44,17 @@ int ste_create(ste_t **out, int delay_ms, int lead_trim_ms)
 
 bool ste_push(ste_t *s, const int16_t *in, int16_t *out)
 {
-    int16_t frame[AUDIO_FRAME];
-    memcpy(frame, in, sizeof(frame));
-
+    /* Off, the frame goes straight out; on, into the delay line. */
+    int16_t *dst = s->enabled ? s->frames[s->tail] : out;
+    memcpy(dst, in, AUDIO_FRAME * sizeof(int16_t));
     if (s->lead_left > 0) {
         int n = s->lead_left < AUDIO_FRAME ? s->lead_left : AUDIO_FRAME;
-        memset(frame, 0, (size_t)n * sizeof(int16_t));
+        memset(dst, 0, (size_t)n * sizeof(int16_t));
         s->lead_left -= n;
     }
-
-    if (!s->enabled) {
-        memcpy(out, frame, sizeof(frame));
+    if (!s->enabled)
         return true;
-    }
 
-    memcpy(s->frames[s->tail], frame, sizeof(frame));
     s->tail = (s->tail + 1) % s->cap;
     s->count++;
 

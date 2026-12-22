@@ -108,12 +108,18 @@ static int load_wav(const char *path, int16_t **out, size_t *out_n)
     return 0;
 }
 
-static int has_clip(struct vocab_cache *vc, const char *name)
+/* The clips are kept sorted by name, so a lookup is a binary search. */
+static int by_name(const void *a, const void *b)
 {
-    for (int i = 0; i < vc->n; i++)
-        if (strcmp(vc->clips[i].name, name) == 0)
-            return 1;
-    return 0;
+    return strcmp(((const vocab_clip_t *)a)->name, ((const vocab_clip_t *)b)->name);
+}
+
+/* The clip named `name` (upper case) among the first n, or NULL. */
+static vocab_clip_t *find(const struct vocab_cache *vc, int n, const char *name)
+{
+    vocab_clip_t key;
+    snprintf(key.name, sizeof(key.name), "%s", name);
+    return bsearch(&key, vc->clips, (size_t)n, sizeof(vocab_clip_t), by_name);
 }
 
 static void load_dir(struct vocab_cache *vc, const char *dir)
@@ -121,6 +127,7 @@ static void load_dir(struct vocab_cache *vc, const char *dir)
     DIR *d = opendir(dir);
     if (!d)
         return;
+    int earlier = vc->n;   /* the clips of earlier directories, sorted */
 
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
@@ -135,7 +142,7 @@ static void load_dir(struct vocab_cache *vc, const char *dir)
         for (size_t i = 0; i < namelen; i++)
             name[i] = (char)toupper((unsigned char)ent->d_name[i]);
 
-        if (has_clip(vc, name))
+        if (find(vc, earlier, name))
             continue;   /* earlier directory already provided this clip */
 
         char path[768];
@@ -163,6 +170,19 @@ static void load_dir(struct vocab_cache *vc, const char *dir)
         c->n       = n;
     }
     closedir(d);
+
+    /* Two files of one name in one directory differ only in case: one is kept. */
+    qsort(vc->clips, (size_t)vc->n, sizeof(vocab_clip_t), by_name);
+    int kept = 0;
+    for (int i = 0; i < vc->n; i++) {
+        if (kept && strcmp(vc->clips[kept - 1].name, vc->clips[i].name) == 0) {
+            LOGW("vocab: %s: two clips named %s, one kept\n", dir, vc->clips[i].name);
+            free(vc->clips[i].samples);
+            continue;
+        }
+        vc->clips[kept++] = vc->clips[i];
+    }
+    vc->n = kept;
 }
 
 int vocab_cache_create(vocab_cache_t **out, const char *const *dirs, int ndirs)
@@ -189,13 +209,11 @@ const int16_t *vocab_get(vocab_cache_t *vc, const char *name, size_t *out_n)
         key[i] = (char)toupper((unsigned char)name[i]);
     key[i] = '\0';
 
-    for (int j = 0; j < vc->n; j++) {
-        if (strcmp(vc->clips[j].name, key) == 0) {
-            *out_n = vc->clips[j].n;
-            return vc->clips[j].samples;
-        }
-    }
-    return NULL;
+    const vocab_clip_t *c = find(vc, vc->n, key);
+    if (!c)
+        return NULL;
+    *out_n = c->n;
+    return c->samples;
 }
 
 void vocab_cache_destroy(vocab_cache_t *vc)

@@ -64,6 +64,7 @@ typedef struct {
     int    phase;           /* decimation phase, 0..2 */
     /* noise squelch */
     double nenv;            /* noise envelope: rectified, then smoothed */
+    double noise_a, tone_a; /* the smoothing coefficients of the envelope and the decode */
     int    step_n;
     fm_sq_state_t sq;
     int    tail_left_ms;

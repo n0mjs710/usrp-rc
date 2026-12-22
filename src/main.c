@@ -701,7 +701,8 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[AUDIO_FRAME], uint6
 
     /* During a DTMF mute the repeater carries dtmf.cover_message and the link silence:
      * a cover tone from here must not pass for one at the far end. */
-    int16_t cover[AUDIO_FRAME], silence[AUDIO_FRAME] = {0};
+    static const int16_t silence[AUDIO_FRAME];
+    int16_t cover[AUDIO_FRAME];
     const int16_t *local = ste_out, *link = ste_out;
     if (muted) {
         command_session_fill_mute(a->cmd, cover);
@@ -725,9 +726,12 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[AUDIO_FRAME], uint6
     /* Flow 2: radio RX -> link TX. */
     if (a->link_keyed && a->local_to_link) {
         int16_t up[AUDIO_FRAME];
-        memcpy(up, link, sizeof(up));
-        pcm_scale(up, AUDIO_FRAME, a->cfg.link.send_gain);
-        send_link_voice(a, up);
+        if (a->cfg.link.send_gain != 1.0) {
+            memcpy(up, link, sizeof(up));
+            pcm_scale(up, AUDIO_FRAME, a->cfg.link.send_gain);
+            link = up;
+        }
+        send_link_voice(a, link);
     }
 }
 

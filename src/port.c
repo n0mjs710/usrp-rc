@@ -237,13 +237,13 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[AUDIO_FRAME], uint64_t no
 
         /* The test tone goes on before anything that waits for the buffer to drain. */
         if (p->test.on && p->test.done < p->test.total) {
-            int16_t chunk[TEST_CHUNK];
             size_t left = p->test.total - p->test.done;
             size_t m = left < TEST_CHUNK ? left : TEST_CHUNK;
-            test_fill(p, chunk, m);
             c->buf.len = 0;
             c->pos     = 0;
-            sbuf_append(&c->buf, chunk, m);
+            sbuf_reserve(&c->buf, m);
+            test_fill(p, c->buf.data, m);
+            c->buf.len = m;
             continue;
         }
         test_stop(p, "DONE");
