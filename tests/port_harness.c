@@ -13,6 +13,7 @@
  * relative); `make check` does this for you.
  */
 
+#include "test.h"
 #include "../src/config.h"
 #include "../src/port.h"
 #include "../src/vocab.h"
@@ -197,10 +198,8 @@ static void key_local(port_t *p, bool active) { port_on_mmdvm_keyup(p, active, g
 
 /* ── scenario scaffolding ─────────────────────────────────────────────── */
 
-#define CHECK(cond, ...) do { \
-        if (cond) { printf("  ok   - " __VA_ARGS__); printf("\n"); } \
-        else      { printf("  FAIL - " __VA_ARGS__); printf("\n"); ok = false; } \
-    } while (0)
+/* A check of the scenario: a failed one fails it. */
+#define CHECK(cond, ...) do { if (!check((cond), __VA_ARGS__)) ok = false; } while (0)
 
 static port_t *fresh_port(config_t *cfg, vocab_cache_t *vocab)
 {

@@ -1,6 +1,7 @@
 /* Measures src/fm_dsp.c: filter responses with sine waves, the noise squelch with
  * synthetic discriminator noise, CTCSS decode and generation, and the reverse burst. */
 
+#include "test.h"
 #include "../src/fm_dsp.h"
 #include <math.h>
 #include <stdio.h>
@@ -8,14 +9,7 @@
 #include <stdlib.h>
 #include <time.h>
 
-static int failures;
 
-static void check(bool ok, const char *what)
-{
-    printf("  %s - %s\n", ok ? "ok  " : "FAIL", what);
-    if (!ok)
-        failures++;
-}
 
 static uint32_t rng = 12345;
 static double noise(void)   /* uniform, -1..1 */
@@ -521,9 +515,9 @@ static void test_decode(void)
     check(t < 0, "ignores the next tone up from the lowest (69.3 Hz on 67.0 Hz)");
     t = run_decode(100.0, 100.5, 0.05, &f);
     printf("    100.5 Hz on 100.0 Hz (0.5%% high): detected at %d ms\n", t);
-    check(t > 0 && t <= 200, "decodes a tone 0.5% off frequency");
+    check(t > 0 && t <= 200, "decodes a tone 0.5%% off frequency");
     t = run_decode(151.4, 151.4 * 1.005, 0.05, &f);
-    check(t > 0 && t <= 200, "decodes 151.4 Hz 0.5% high: the gate is wider on the far side");
+    check(t > 0 && t <= 200, "decodes 151.4 Hz 0.5%% high: the gate is wider on the far side");
     t = run_decode(100.0, 100.0, 0.0, &f);
     printf("    no tone: fraction %.2f\n", f);
     check(t < 0, "no tone: not detected");
@@ -591,10 +585,5 @@ int main(void)
     test_noise_squelch();
     test_decode();
     test_cpu();
-    if (failures) {
-        printf("==== %d FAILED ====\n", failures);
-        return 1;
-    }
-    printf("==== all fm_dsp checks passed ====\n");
-    return 0;
+    return test_done("fm_dsp_test");
 }

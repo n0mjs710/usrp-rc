@@ -3,6 +3,7 @@
  * 2026-08-05 incident: no sequence-number filtering, a small prefill ramp,
  * and bounded overflow that drops oldest-not-newest. Run by `make check`. */
 
+#include "test.h"
 #include "../src/jitter_buffer.h"
 #include "../src/usrp_protocol.h"
 
@@ -10,16 +11,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-static int failures = 0;
 
-#define CHECK(cond, msg) do { \
-    if (!(cond)) { \
-        printf("  FAIL - %s\n", msg); \
-        failures++; \
-    } else { \
-        printf("  ok   - %s\n", msg); \
-    } \
-} while (0)
 
 static void make_frame(int16_t *out, int16_t fill)
 {
@@ -39,12 +31,12 @@ static void test_priming_then_flows(void)
 
     jitter_buffer_push(jb, f1);
     bool real = jitter_buffer_pull(jb, out);
-    CHECK(!real, "pull with only 1/2 prefill frames buffered returns silence (still priming)");
+    check(!real, "pull with only 1/2 prefill frames buffered returns silence (still priming)");
 
     jitter_buffer_push(jb, f2);
     real = jitter_buffer_pull(jb, out);
-    CHECK(real, "pull once prefill target reached returns a real frame");
-    CHECK(out[0] == 111, "first real frame out is the first one pushed (arrival order, not seq order)");
+    check(real, "pull once prefill target reached returns a real frame");
+    check(out[0] == 111, "first real frame out is the first one pushed (arrival order, not seq order)");
 
     jitter_buffer_destroy(jb);
 }
@@ -67,7 +59,7 @@ static void test_steady_state_order(void)
         bool real = jitter_buffer_pull(jb, out);
         if (!real || out[0] != v) ok = 0;
     }
-    CHECK(ok, "5 pushed frames drain in the exact order pushed");
+    check(ok, "5 pushed frames drain in the exact order pushed");
 
     jitter_buffer_destroy(jb);
 }
@@ -86,11 +78,11 @@ static void test_overflow_drops_oldest(void)
     }
 
     uint64_t overflow = jitter_buffer_overflow_count(jb);
-    CHECK(overflow == 4, "4 pushes beyond the 16-frame capacity were counted as overflow");
+    check(overflow == 4, "4 pushes beyond the 16-frame capacity were counted as overflow");
 
     int16_t out[USRP_AUDIO_FRAMES];
     bool real = jitter_buffer_pull(jb, out);
-    CHECK(real && out[0] == 4, "oldest surviving frame is #4 (0..3 were dropped to make room)");
+    check(real && out[0] == 4, "oldest surviving frame is #4 (0..3 were dropped to make room)");
 
     jitter_buffer_destroy(jb);
 }
@@ -106,16 +98,16 @@ static void test_genuine_underrun(void)
     jitter_buffer_push(jb, f);
 
     bool real = jitter_buffer_pull(jb, out);
-    CHECK(real, "prefill satisfied, first pull is real");
+    check(real, "prefill satisfied, first pull is real");
 
     real = jitter_buffer_pull(jb, out);
-    CHECK(!real, "pull with nothing buffered (post-priming) returns silence");
+    check(!real, "pull with nothing buffered (post-priming) returns silence");
     int16_t all_zero = 0;
     for (unsigned i = 0; i < USRP_AUDIO_FRAMES; i++) all_zero |= out[i];
-    CHECK(all_zero == 0, "underrun silence is actually zeroed, not stale data");
+    check(all_zero == 0, "underrun silence is actually zeroed, not stale data");
 
     uint64_t silence = jitter_buffer_silence_count(jb);
-    CHECK(silence == 1, "genuine underrun is counted as silence (unlike priming silence)");
+    check(silence == 1, "genuine underrun is counted as silence (unlike priming silence)");
 
     jitter_buffer_destroy(jb);
 }
@@ -137,11 +129,11 @@ static void test_flush_rearms_priming(void)
     make_frame(f, 9);
     jitter_buffer_push(jb, f);
     bool real = jitter_buffer_pull(jb, out);
-    CHECK(!real, "after flush, a single push is not enough -- priming ramp restarted");
+    check(!real, "after flush, a single push is not enough -- priming ramp restarted");
 
     jitter_buffer_push(jb, f);
     real = jitter_buffer_pull(jb, out);
-    CHECK(real, "second push after flush satisfies the re-armed prefill target");
+    check(real, "second push after flush satisfies the re-armed prefill target");
 
     jitter_buffer_destroy(jb);
 }
@@ -164,12 +156,12 @@ static void test_no_sequence_gating(void)
     jitter_buffer_push(jb, f); /* would have been e.g. "seq 999999" -- huge jump, doesn't matter */
 
     bool real = jitter_buffer_pull(jb, out);
-    CHECK(real && out[0] == 1, "first frame accepted regardless of any notion of sequence continuity");
+    check(real && out[0] == 1, "first frame accepted regardless of any notion of sequence continuity");
     real = jitter_buffer_pull(jb, out);
-    CHECK(real && out[0] == 2, "second frame accepted too -- arrival order is the only order that exists");
+    check(real && out[0] == 2, "second frame accepted too -- arrival order is the only order that exists");
 
     uint64_t overflow = jitter_buffer_overflow_count(jb);
-    CHECK(overflow == 0, "no overflow/discard occurred -- a seq discontinuity is not a buffer event here");
+    check(overflow == 0, "no overflow/discard occurred -- a seq discontinuity is not a buffer event here");
 
     jitter_buffer_destroy(jb);
 }
@@ -184,14 +176,14 @@ static void test_usrp_parse(void)
     int16_t audio[USRP_AUDIO_FRAMES] = {1, 2, 3};
 
     usrp_build_voice(buf, 1, 1, audio);
-    CHECK(usrp_parse(buf, USRP_PKT_LEN, &pkt) == 0 && pkt.keyup && pkt.has_audio && pkt.audio[2] == 3,
+    check(usrp_parse(buf, USRP_PKT_LEN, &pkt) == 0 && pkt.keyup && pkt.has_audio && pkt.audio[2] == 3,
           "a full voice packet parses, with its audio");
     usrp_build_key(buf, 2, 0);
-    CHECK(usrp_parse(buf, USRP_HEADER_LEN, &pkt) == 0 && !pkt.keyup && !pkt.has_audio,
+    check(usrp_parse(buf, USRP_HEADER_LEN, &pkt) == 0 && !pkt.keyup && !pkt.has_audio,
           "a bare header is a key/unkey with no audio");
-    CHECK(usrp_parse(buf, USRP_HEADER_LEN + 100, &pkt) != 0, "a truncated voice packet is refused");
+    check(usrp_parse(buf, USRP_HEADER_LEN + 100, &pkt) != 0, "a truncated voice packet is refused");
     buf[23] = (uint8_t)USRP_TYPE_TEXT;
-    CHECK(usrp_parse(buf, USRP_PKT_LEN, &pkt) != 0, "a TEXT packet is ignored: it can't key or unkey the link");
+    check(usrp_parse(buf, USRP_PKT_LEN, &pkt) != 0, "a TEXT packet is ignored: it can't key or unkey the link");
 }
 
 static void test_usrp_source(void)
@@ -202,19 +194,19 @@ static void test_usrp_source(void)
     char name[USRP_NAME_MAX + 1];
 
     size_t n = usrp_build_source(buf, "lawrence");
-    CHECK(n == USRP_HEADER_LEN + 4 + 8 + 1 && memcmp(buf + USRP_HEADER_LEN, "SRC lawrence", 13) == 0,
+    check(n == USRP_HEADER_LEN + 4 + 8 + 1 && memcmp(buf + USRP_HEADER_LEN, "SRC lawrence", 13) == 0,
           "\"SRC name\" and a NUL follow the header");
-    CHECK(usrp_source(buf, n, name) && strcmp(name, "lawrence") == 0, "the name comes back");
-    CHECK(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
-    CHECK(usrp_source(buf, n - 1, name) && strcmp(name, "lawrence") == 0, "a NUL is not required");
+    check(usrp_source(buf, n, name) && strcmp(name, "lawrence") == 0, "the name comes back");
+    check(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
+    check(usrp_source(buf, n - 1, name) && strcmp(name, "lawrence") == 0, "a NUL is not required");
     n = usrp_build_source(buf, "abcdefghijklmnop");
-    CHECK(usrp_source(buf, n, name) && strcmp(name, "abcdefghijklmnop") == 0, "a 16-character name");
+    check(usrp_source(buf, n, name) && strcmp(name, "abcdefghijklmnop") == 0, "a 16-character name");
     memcpy(buf + USRP_HEADER_LEN, "SRC bad name", 13);
-    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a name that isn't valid is refused");
+    check(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a name that isn't valid is refused");
     memcpy(buf + USRP_HEADER_LEN, "CALL lawrence", 14);
-    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 14, name), "other TEXT is not a source");
+    check(!usrp_source(buf, USRP_HEADER_LEN + 14, name), "other TEXT is not a source");
     usrp_build_ping(buf, "SRC lawrence", NULL);
-    CHECK(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a PING is not a source");
+    check(!usrp_source(buf, USRP_HEADER_LEN + 13, name), "a PING is not a source");
 }
 
 static void test_usrp_ping(void)
@@ -225,20 +217,20 @@ static void test_usrp_ping(void)
     const char *s[3];
 
     size_t n = usrp_build_ping(buf, "k0usy-lawrence", "sunflower");
-    CHECK(n == USRP_HEADER_LEN + 15 + 10, "name and passphrase follow the header, each with its NUL");
-    CHECK(usrp_ping_strings(buf, n, s, 3) == 2 && strcmp(s[0], "k0usy-lawrence") == 0
+    check(n == USRP_HEADER_LEN + 15 + 10, "name and passphrase follow the header, each with its NUL");
+    check(usrp_ping_strings(buf, n, s, 3) == 2 && strcmp(s[0], "k0usy-lawrence") == 0
           && strcmp(s[1], "sunflower") == 0, "both strings come back");
-    CHECK(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
+    check(usrp_parse(buf, n, &pkt) != 0, "it is not audio: it can't key or unkey the link");
     n = usrp_build_ping(buf, "REGISTERED", NULL);
-    CHECK(usrp_ping_strings(buf, n, s, 3) == 1 && strcmp(s[0], "REGISTERED") == 0, "a one-word reply");
-    CHECK(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) == 0, "a bare PING has no strings");
-    CHECK(usrp_ping_strings(buf, n - 1, s, 3) == 0, "a string with no NUL in the packet is not read");
+    check(usrp_ping_strings(buf, n, s, 3) == 1 && strcmp(s[0], "REGISTERED") == 0, "a one-word reply");
+    check(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) == 0, "a bare PING has no strings");
+    check(usrp_ping_strings(buf, n - 1, s, 3) == 0, "a string with no NUL in the packet is not read");
     usrp_build_key(buf, 0, 1);
-    CHECK(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) < 0, "a voice packet is not a PING");
+    check(usrp_ping_strings(buf, USRP_HEADER_LEN, s, 3) < 0, "a voice packet is not a PING");
 
-    CHECK(usrp_valid_name("k0usy-lawrence") && usrp_valid_name("W1ABC/R") && usrp_valid_name("a_b"),
+    check(usrp_valid_name("k0usy-lawrence") && usrp_valid_name("W1ABC/R") && usrp_valid_name("a_b"),
           "names: letters, digits, '-', '_' and '/'");
-    CHECK(!usrp_valid_name("") && !usrp_valid_name("bad name") && !usrp_valid_name("seventeen-chars-x"),
+    check(!usrp_valid_name("") && !usrp_valid_name("bad name") && !usrp_valid_name("seventeen-chars-x"),
           "not empty, no spaces, at most 16 characters");
 }
 
@@ -254,6 +246,5 @@ int main(void)
     test_usrp_source();
     test_usrp_ping();
 
-    printf("\n==== %s ====\n", failures == 0 ? "all checks passed" : "FAILURES PRESENT");
-    return failures == 0 ? 0 : 1;
+    return test_done("jitter_buffer_test");
 }
