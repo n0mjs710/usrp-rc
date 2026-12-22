@@ -88,7 +88,7 @@ journalctl -u usrp-rc-metar -n 5 --no-pager
 namei -l /run/usrp-rc/ext/wx/temp && cat /run/usrp-rc/ext/wx/temp
 ```
 
-- The journal shows `metar: KXYZ WRITTEN`. A `DROPPED` line names a field with a word
+- The journal shows `metar: KXYZ WRITTEN`. A `NO CLIP` line names a field with a word
   that has no clip. That field stays silent.
 - `namei` shows `drwxr-xr-x` directories down to the file. Each user must be able to read
   the files, also when `usrp-rc` does not run as root.

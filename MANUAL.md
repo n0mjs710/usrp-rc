@@ -538,7 +538,7 @@ CTCSS tone on MAIN requires `tx_audio = flat` and a flat modulator input, and us
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
 | `none` | `flat`, `processed` | `none` | Valid |
-| `none` | any | `chicken`, `reverse` | **Error**. There is no CTCSS tone to change. |
+| `none` | any | not `none` | **Error**. There is no CTCSS tone to change. |
 | `main` | `flat` | any | Valid |
 | `main` | `processed` | any | **Error** |
 | `aux` | `flat`, `processed` | any | Valid |
@@ -811,7 +811,7 @@ advent of courtesy tones. See [14.8](#148-no-courtesy-tone-short-tail).
 
 ### 6.1 No tail
 
-For no tail ("true zero hang time"), set all three:
+For no tail ("true zero hang time"):
 
 ```ini
 [timers]
@@ -974,7 +974,7 @@ separate word in a `voice:` segment.
 ### 7.6 Message references
 
 `{msg:name}` in a `voice:` segment plays the message `name` in that location. The message
-can contain voice, CW and tone segments.
+can contain any segments.
 
 ```ini
 [messages]
@@ -1129,7 +1129,7 @@ IDs. For an ID closer to the end of each conversation, set `initial_ids` and `an
 | `ct_link_message` | Link traffic |
 
 A courtesy tone can be any message, voice included. For one tone for all traffic, set the
-same message in all three. An empty setting plays no tone; it does not borrow one of the
+same message in all four. An empty setting plays no tone; it does not borrow one of the
 others.
 
 #### Courtesy tone by link source
@@ -1185,8 +1185,6 @@ The reply keys the transmitter without repeating the receiver.
 | `timeout_warning_message` | Near a time-out, again and again. See [8.3.1](#831-time-out-warning). |
 | `timeout_message` | When a time-out stops the transmission |
 | `timeout_cancel_message` | When the timed-out source unkeys |
-
-The sample configuration sets these to "time out" and "time out end".
 
 #### 8.3.1 Time-out warning
 
@@ -1383,7 +1381,8 @@ value until it starts again.
 
 ### 9.4 List operators
 
-These operators apply to `initial_ids`, `mandatory_ids` and `tail_messages`:
+These operators apply to each list setting: the `_ids` settings, `tail_messages` and
+`kerchunk_messages`.
 
 | Item | Result |
 | --- | --- |
@@ -1534,14 +1533,14 @@ window is open while the field has current words. For producers, see
 ```ini
 [messages]
 site_alarm = voice: {site.alarm} | dtmf: 123#
-wx_alert   = voice: {nws.alert}
+wx_alert   = voice: {nws.alerts}
 
 [macros]
 alert_tail = tail_messages+=wx_alert
 
 [schedule]
 alarm = {site.alarm} announce=site_alarm
-nws   = daily 07:00-22:00 {nws.alert} alert_tail announce=wx_alert
+nws   = daily 07:00-22:00 {nws.alerts} alert_tail announce=wx_alert
 ```
 
 - `alarm` keys the repeater when the alarm starts. The message includes DTMF tones, for
@@ -1624,8 +1623,7 @@ The link has three modes:
 - With `enabled = false`, the repeater has no link, and `70` to `73` reply with
   `link_none_message`: "No link service".
 - `usrp-rc` receives PCM and Opus at any Opus frame size. `codec` and `opus_frame_ms` set
-  only what it sends. At this time, `codec = opus` works only with other tools from the
-  same author.
+  only what it sends. Opus peers: `usrp-reflector` and rusrp.
 - An Opus transmission is all Opus: 20 ms of encoded silence keys it, and a packet with no
   audio unkeys it. A PCM-only peer such as ASL ignores it.
 - The log line `link: RX ended` shows the codec of each received transmission.
@@ -1899,7 +1897,7 @@ restarts the ID timer ([8.1](#81-identification)).
 
 - The impolite ID plays in the tail at `audio.impolite_morse_level`, not mixed with a
   conversation.
-- If `initial_ids` or `anxious_ids` is empty, that command does nothing. If
+- If `initial_ids`, `anxious_ids` or `kerchunk_ids` is empty, that command does nothing. If
   `mandatory_ids` is empty, the impolite ID plays in its place.
 
 #### Test tone
@@ -1974,7 +1972,7 @@ the repeater state live, with no radio needed.
 14:06:02 port: repeater DOWN
 14:06:02 ptt: ON   reason=controller
 ──────────────────────────────────────────────────────────────────────────────
- W0XYZ  DOWN   link OFF   TX ON   RX —   no ID pending
+ W1XYZ  DOWN   link OFF   TX ON   RX —   no ID pending
 ──────────────────────────────────────────────────────────────────────────────
 crx> 123 00
 ```
@@ -2352,6 +2350,7 @@ id_voice = voice: THISIS {call} REPEATER
 ```ini
 [events]
 ct_link_off_message = comet
+ct_link_rx_message  = comet
 ct_link_on_message  = yellow_jacket
 ct_link_message     = bumble_bee
 ```
@@ -2497,7 +2496,7 @@ find the cause of a problem.
 | `events.ct_message: renamed` | Old setting name | Change it to `ct_link_on_message`. |
 | `needs commas between names` | Spaces separate list names. | Change `id1 id2` to `id1,id2`. |
 | `a variable needs the voice clip` | A stock clip is missing. | Do `sudo make install`. It replaces all stock clips. |
-| No courtesy tone in one link state | The `ct_` setting for that state is empty. An empty setting plays no tone. | Set all three `ct_` settings. See [8.2](#82-courtesy-tones). |
+| No courtesy tone in one link state | The `ct_` setting for that state is empty. An empty setting plays no tone. | Set all four `ct_` settings. See [8.2](#82-courtesy-tones). |
 | A tail message does not play | `tail_every` is 0, or the conditions are not true. | Look for the `tail_every` warning. On a quiet repeater, the `tail_every` count can be not yet reached. `tail_min_interval` can also prevent the message. |
 | A read number plays nothing | The number has no message, or the producer data is not current and there is no fallback. | Look for `ERROR no message` or `external:` lines in the log. |
 | A producer variable plays nothing or the fallback | The file is empty, stale, missing or dropped. | Read the `external:` line for that variable. See [Appendix C](#appendix-c-producer-interface). |
@@ -2827,7 +2826,8 @@ or a clip that the producer supplies for `user_8k/` ([7.8](#78-site-voice-clips)
 
 - One file for each field, at `<dir>/<producer>/<field>`. The default `dir` is
   `/run/usrp-rc/ext`. The producer name is its name in `[external]`.
-- The `usrp-rc` user must be able to read the directories and the files.
+- The user that runs `usrp-rc` (root, with the installed service) must be able to read the
+  directories and the files.
 - The modification time of the file is the time of the data, not the time of the write.
 - Write a temporary file in the same directory, then rename it, so `usrp-rc` never reads a
   half-written file.

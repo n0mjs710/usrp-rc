@@ -55,7 +55,7 @@ Version: 2.0. To update from 1.2 or an earlier version, see [UPGRADE.md](UPGRADE
 | Port | Protocol | Connects to |
 | --- | --- | --- |
 | radio | MMDVM-Host FM Network protocol, or the codec and GPIO lines of the rb-nano interface board | MMDVM-Host, usually on the same computer, or the radio through the interface board |
-| link | USRP, with PCM or Opus audio (Opus works only with other tools from the same author, for now) | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
+| link | USRP, with PCM or Opus audio. Opus works with `usrp-reflector` and rusrp. | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
 
 `reflector/` holds `usrp-reflector`, a USRP conference bridge for usrp-rc repeaters. A
 repeater registers with it by name and passphrase, so the reflector needs no repeater

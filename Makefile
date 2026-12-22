@@ -185,6 +185,7 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_T
 	./$(TARGET) --check usrp-rc.conf.sample
 	./$(TARGET) --check usrp-rc.conf.full
 	python3 -I tests/settings_check.py ./$(SETTINGS_LIST)
+	python3 -I tests/docs_check.py
 	$(MAKE) -C reflector check
 	cd producers/metar && python3 -m unittest -q test_metar
 	cd producers/nws && python3 -m unittest -q test_nws
