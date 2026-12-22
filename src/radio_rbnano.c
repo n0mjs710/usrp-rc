@@ -48,7 +48,6 @@
 #include <termios.h>
 #include <unistd.h>
 
-#define CARD_NAME        "H3 Audio Codec"   /* found by name: a USB card may come first */
 #define PIN_PTT          "PA6"
 #define PIN_COS          "PG11"
 #define PIN_CTCSS        "PG6"
@@ -147,7 +146,7 @@ static int setup_codec(int card, const config_rbnano_t *c)
 /* The codec found and set up as at start: its card, and the device in `device`, or -1. */
 static int open_codec(const config_rbnano_t *c, char device[16])
 {
-    int card = mixer_find_card(CARD_NAME);
+    int card = mixer_find_card(RBNANO_CARD);
     if (card < 0 || setup_codec(card, c) < 0)
         return -1;
     snprintf(device, 16, "hw:%d,0", card);

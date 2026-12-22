@@ -76,7 +76,7 @@ HARNESS      = $(BUILDDIR)/tests/port_harness
 # only — not part of the normal build).
 VOCAB_SRC ?= /home/cort/rc/vocab_pcm
 
-.PHONY: all clean install uninstall vocab check rbnano-loop
+.PHONY: all clean install uninstall vocab check rbnano-loop bench
 
 all: $(TARGET) $(CRX)
 
@@ -151,11 +151,19 @@ $(RBNANO_LOOP): $(BUILDDIR)/tests/rbnano_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILD
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 rbnano-loop: $(RBNANO_LOOP)
 
+# The bench tools (tests/bench/README.md): built, not run, so a change to fm_dsp.h that
+# breaks one shows in make check.
+BENCH = $(patsubst tests/bench/%.c,$(BUILDDIR)/bench/%,$(wildcard tests/bench/*.c))
+$(BUILDDIR)/bench/%: tests/bench/%.c $(BUILDDIR)/src/fm_dsp.o
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Isrc $(LDFLAGS) -o $@ $^ -lm
+bench: $(BENCH) $(RBNANO_LOOP)
+
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
 check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) \
-       $(SETTINGS_LIST)
+       $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(USRP_TEST)

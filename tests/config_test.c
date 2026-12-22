@@ -584,7 +584,7 @@ int main(void)
           "same name replaces the catalog tone");
     check(s_cfg.nmessages == 43, "replacing doesn't add a message, a new tone does");
 
-    printf("[5b] schedule settings and warnings\n");
+    printf("[6] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
     check(rc == 0 && strstr(s_log, "macros.net: timers.timeout is 0") != NULL,
           "a window that turns the time-out off warns, naming it");
@@ -627,11 +627,11 @@ int main(void)
     rc = load_text(BASE "[audio]\ncontroller_gain = 0\n");
     check(rc == 0 && strstr(s_log, "controller_gain is 0"), "a controller gain of 0 warns");
 
-    printf("[6] shipped configs load\n");
+    printf("[7] shipped configs load\n");
     check(capture_load("usrp-rc.conf.sample") == 0, "usrp-rc.conf.sample");
     check(capture_load("tests/harness.conf") == 0, "tests/harness.conf");
 
-    printf("[7] message content is checked against the vocabulary\n");
+    printf("[8] message content is checked against the vocabulary\n");
     vocab_cache_t *vocab;
     const char *dirs[] = { "vocab_8k" };
     if (vocab_cache_create(&vocab, dirs, 1) != 0)
@@ -742,7 +742,7 @@ int main(void)
 
     vocab_cache_destroy(vocab);
 
-    printf("[8] schedule\n");
+    printf("[9] schedule\n");
     load_text(BASE "[messages]\nm = cw: A\nn = cw: B\nq = cw: C\n[events]\nct_link_on_message = m\nmandatory_ids = m\n"
               "[macros]\n"
               "net = tail_messages=n ct_link_on_message=n\n"

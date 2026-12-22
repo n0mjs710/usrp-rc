@@ -44,6 +44,9 @@ typedef struct {
 extern const radio_ops_t radio_mmdvm_ops;
 extern const radio_ops_t radio_rbnano_ops;
 
+/* The rb-nano's codec, found by name: a USB card may come first. */
+#define RBNANO_CARD "H3 Audio Codec"
+
 /* The rb-nano PTT line off, for a stop after a crash; -1 on error, logged. */
 int radio_rbnano_ptt_off(void);
 /* --rx-level: prints rx_boost_db, the codec input peak, clipped samples and the noise

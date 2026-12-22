@@ -12,6 +12,7 @@
 #include "../src/fm_dsp.h"
 #include "../src/pcm.h"
 #include "../src/mixer.h"
+#include "../src/radio.h"
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -40,11 +41,14 @@ static const mixer_setting_t MIC1[] = {
 
 int main(void)
 {
-    if (mixer_apply(0, LOOP, (int)(sizeof(LOOP) / sizeof(LOOP[0]))) < 0)
+    int card = mixer_find_card(RBNANO_CARD);
+    char device[16];
+    snprintf(device, sizeof(device), "hw:%d,0", card);
+    if (card < 0 || mixer_apply(card, LOOP, (int)(sizeof(LOOP) / sizeof(LOOP[0]))) < 0)
         return 1;
     pcm_t cap, play;
-    if (pcm_open(&cap, "hw:0,0", true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
-        pcm_open(&play, "hw:0,0", false, FM_RATE, 2, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
+    if (pcm_open(&cap, device, true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
+        pcm_open(&play, device, false, FM_RATE, 2, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
         return 1;
 
     fm_tx_config_t tc = {.preemphasis = true, .tone_hz = 100.0,
@@ -103,6 +107,6 @@ int main(void)
     printf("xruns: capture %u, playback %u\n", cap.xruns, play.xruns);
     pcm_close(&cap);
     pcm_close(&play);
-    mixer_apply(0, MIC1, (int)(sizeof(MIC1) / sizeof(MIC1[0])));
+    mixer_apply(card, MIC1, (int)(sizeof(MIC1) / sizeof(MIC1[0])));
     return 0;
 }
