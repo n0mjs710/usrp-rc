@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-VOICE, TEXT, PING = 0, 2, 3
+VOICE, TEXT, PING, OPUS = 0, 2, 3, 7
 FAILS = 0
 
 
@@ -86,6 +86,16 @@ def kinds(pkts):
     return out
 
 
+def audio(pkts):
+    """(type, seq, keyup, payload bytes) of each audio packet, in order."""
+    out = []
+    for p in pkts:
+        t = struct.unpack(">I", p[20:24])[0]
+        if t in (VOICE, OPUS):
+            out.append((t, struct.unpack(">I", p[4:8])[0], struct.unpack(">I", p[12:16])[0], len(p) - 32))
+    return out
+
+
 def keyups(pkts):
     """The keyup field of each audio packet, in order."""
     return [struct.unpack(">I", p[12:16])[0] for p in pkts
@@ -106,6 +116,7 @@ port = {port}
 [groups]
 k0usy = sunflower
 other = tornado pcm
+lilac = lilac opus
 
 [repeaters]
 asl1 = 127.0.0.1:{static.getsockname()[1]}
@@ -191,6 +202,48 @@ asl1 = 127.0.0.1:{static.getsockname()[1]}
         a2.send(voice(0, 1))
         a2.send(voice(1, 0))
         check(keyups(b.recv_all()) == [1, 0], "it gets one copy of the audio, not two")
+
+        print("\n[5] codec conversion")
+        o1, o2 = Rpt(refl), Rpt(refl)
+        check(o1.register("op1", "lilac") == "REGISTERED" and o2.register("op2", "lilac") == "REGISTERED",
+              "two repeaters in an opus group are REGISTERED")
+        for r in (a, a2, b, c, o1, o2):
+            r.recv_all(0.1)
+
+        for k in range(7):
+            a2.send(voice(k, 1, 1000 + k))
+        a2.send(voice(7, 0))
+        made = [p for p in o1.recv_all() if struct.unpack(">I", p[20:24])[0] == OPUS]
+        got = [(t, s, k) for t, s, k, n in audio(made)]
+        check(got == [(OPUS, 0, 1), (OPUS, 3, 1), (OPUS, 6, 1), (OPUS, 7, 0)],
+              "PCM to an opus repeater: Opus, numbered by the first frame, the last padded (%s)" % got)
+        check(audio(made)[-1][3] == 0, "... and the unkey is a bare Opus header")
+        check(all(t == VOICE for t, *_ in audio(c.recv_all())), "a pcm repeater gets the PCM as it came")
+        for r in (b, o2):
+            r.recv_all(0.1)
+
+        for k in (0, 1, 2, 4, 5):
+            a2.send(voice(k, 1))
+        a2.send(voice(6, 0))
+        got = [(s, k) for t, s, k, n in audio(o1.recv_all())]
+        check(got == [(0, 1), (3, 1), (6, 0)], "a lost PCM frame is filled with silence, and the timing holds (%s)" % got)
+        for r in (b, c, o2):
+            r.recv_all(0.1)
+
+        for p in made:
+            o2.send(p)
+        got = [(t, s, k) for t, s, k, n in audio(c.recv_all())]
+        check(got == [(VOICE, s, 1) for s in range(9)] + [(VOICE, 7, 0)],
+              "Opus to a pcm repeater: three PCM frames a packet (%s)" % got)
+        got = audio(b.recv_all())
+        check([t for t, *_ in got] == [OPUS] * 4, "a multi repeater gets the Opus as it came")
+        for r in (a2, o1):
+            r.recv_all(0.1)
+
+        for p in made[:1] + made[2:]:
+            o2.send(p)
+        got = [s for t, s, k, n in audio(c.recv_all()) if k]
+        check(got == list(range(9)), "a lost Opus packet is covered by loss concealment (%s)" % got)
     finally:
         proc.terminate()
         proc.wait(timeout=5)
@@ -198,7 +251,7 @@ asl1 = 127.0.0.1:{static.getsockname()[1]}
 
     log.seek(0)
     text = log.read()
-    print("\n[5] log")
+    print("\n[6] log")
     check("REGISTERED k0usy-a (k0usy)" in text, "REGISTERED is logged")
     check("REJECTED 'intruder'" in text and "unknown passphrase" in text, "REJECTED is logged, with why")
     check("MOVED k0usy-a (k0usy)" in text, "MOVED is logged")
