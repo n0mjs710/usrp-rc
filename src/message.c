@@ -1,4 +1,5 @@
 #include "message.h"
+#include "clips.h"
 #include "tone.h"
 #include "morse.h"
 #include "sbuf.h"
@@ -20,11 +21,6 @@ static const char *const F_NUMBERS[] = {
 };
 static const char *const F_TENS[] = {"F_TWENTY", "F_THIRTY", "F_FORTY", "F_FIFTY"};
 
-static const char *const NUMBERS[] = {
-    "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
-    "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN",
-    "SEVENTEEN", "EIGHTEEN", "NINETEEN",
-};
 static const char *const TENS[] = {
     "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
 };
@@ -50,11 +46,11 @@ static int small_number(int v, const char **out)
 {
     int n = 0;
     if (v < 20) {
-        out[n++] = NUMBERS[v];
+        out[n++] = NUMBER_CLIPS[v];
     } else {
         out[n++] = TENS[v / 10 - 2];
         if (v % 10)
-            out[n++] = NUMBERS[v % 10];
+            out[n++] = NUMBER_CLIPS[v % 10];
     }
     return n;
 }
@@ -67,7 +63,7 @@ static int number_clips(long v, const char **out)
     if (v > 99999)
         v = 99999;
     if (v == 0) {
-        out[0] = NUMBERS[0];
+        out[0] = NUMBER_CLIPS[0];
         return 1;
     }
     int n = 0;
@@ -77,7 +73,7 @@ static int number_clips(long v, const char **out)
         v %= 1000;
     }
     if (v >= 100) {
-        out[n++] = NUMBERS[v / 100];
+        out[n++] = NUMBER_CLIPS[v / 100];
         out[n++] = "HUNDRED";
         v %= 100;
     }
@@ -373,7 +369,7 @@ static int ext_number(const char *tok, const char **out, int room)
     if (*frac) {
         out[k++] = "POINT";
         for (const char *d = frac + 1; *d; d++)
-            out[k++] = NUMBERS[*d - '0'];
+            out[k++] = NUMBER_CLIPS[*d - '0'];
     }
     return k;
 }

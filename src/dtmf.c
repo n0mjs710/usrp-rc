@@ -37,15 +37,6 @@
  * window on a noisy signal doesn't split a digit in two. */
 #define RELEASE_MISSES  2
 
-static const double LOW_HZ[4]  = {697.0, 770.0, 852.0, 941.0};
-static const double HIGH_HZ[4] = {1209.0, 1336.0, 1477.0, 1633.0};
-static const char   KEYS[4][4] = {
-    {'1', '2', '3', 'A'},
-    {'4', '5', '6', 'B'},
-    {'7', '8', '9', 'C'},
-    {'*', '0', '#', 'D'},
-};
-
 struct dtmf_decoder {
     float samples[WINDOW_SAMPLES];   /* ring buffer */
     int   head;
@@ -143,7 +134,7 @@ static char analyze(const dtmf_decoder_t *d)
     if ((pl + ph) / 2.0 < MIN_ENERGY_FRAC * energy)
         return 0;
 
-    return KEYS[r][c];
+    return DTMF_KEYS[r][c];
 }
 
 static int active_ms(const dtmf_decoder_t *d)
@@ -251,8 +242,8 @@ int dtmf_decoder_create(dtmf_decoder_t **out, int min_tone_ms)
     static const double SCALE[3] = {1.0, 1.0 - SIDE_BIN, 1.0 + SIDE_BIN};
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 3; j++) {
-            d->low_coef[i][j]  = (float)(2.0 * cos(2.0 * M_PI * LOW_HZ[i] * SCALE[j] / AUDIO_RATE));
-            d->high_coef[i][j] = (float)(2.0 * cos(2.0 * M_PI * HIGH_HZ[i] * SCALE[j] / AUDIO_RATE));
+            d->low_coef[i][j]  = (float)(2.0 * cos(2.0 * M_PI * DTMF_LOW_HZ[i] * SCALE[j] / AUDIO_RATE));
+            d->high_coef[i][j] = (float)(2.0 * cos(2.0 * M_PI * DTMF_HIGH_HZ[i] * SCALE[j] / AUDIO_RATE));
         }
     }
 

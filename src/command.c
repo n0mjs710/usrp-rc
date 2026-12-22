@@ -1,4 +1,5 @@
 #include "command.h"
+#include "clips.h"
 #include "dtmf.h"
 #include "log.h"
 
@@ -370,11 +371,8 @@ void command_session_fill_mute(command_session_t *s, int16_t frame[AUDIO_FRAME])
 
 const char *command_digit_clip(char digit)
 {
-    static const char *const NUMBERS[] = {
-        "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
-    };
     if (digit >= '0' && digit <= '9')
-        return NUMBERS[digit - '0'];
+        return NUMBER_CLIPS[digit - '0'];
     switch (digit) {
     case 'A': return "A";
     case 'B': return "B";

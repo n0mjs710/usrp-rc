@@ -1,4 +1,5 @@
 #include "config.h"
+#include "clips.h"
 #include "audio.h"
 #include "ini.h"
 #include "fm_dsp.h"
@@ -793,12 +794,9 @@ static void add_voice_clip(config_elem_t *elem, const char *path, const char *cl
  * are ZERO..NINE. */
 static void add_voice_callsign(config_elem_t *elem, const char *path, const char *callsign)
 {
-    static const char *const DIGITS[] = {
-        "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
-    };
     for (const char *p = callsign; *p; p++) {
         char letter[2] = {*p, '\0'};
-        add_voice_clip(elem, path, isdigit((unsigned char)*p) ? DIGITS[*p - '0'] : letter);
+        add_voice_clip(elem, path, isdigit((unsigned char)*p) ? NUMBER_CLIPS[*p - '0'] : letter);
     }
 }
 
@@ -1215,6 +1213,9 @@ static int parse_ordinal(const char *tok, const char **rest)
     return n;
 }
 
+/* In tm_wday order. */
+static const char *const WEEKDAYS[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+
 static int name_index(const char *const *names, int n, const char *text)
 {
     for (int i = 0; i < n; i++)
@@ -1225,7 +1226,6 @@ static int name_index(const char *const *names, int n, const char *text)
 
 static bool parse_day_rule(const char *tok, config_day_rule_t *rule)
 {
-    static const char *const WEEKDAYS[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
     static const char *const MONTHS[] = {"jan", "feb", "mar", "apr", "may", "jun",
                                          "jul", "aug", "sep", "oct", "nov", "dec"};
     /* February allows the 29th, which matches in leap years. */
@@ -1269,7 +1269,6 @@ static bool parse_day_rule(const char *tok, config_day_rule_t *rule)
 
 static bool parse_days(const char *text, config_schedule_t *out)
 {
-    static const char *const NAMES[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
     char copy[CFG_STR];
     if (snprintf(copy, sizeof(copy), "%s", text) >= (int)sizeof(copy))
         return false;
@@ -1277,7 +1276,7 @@ static bool parse_days(const char *text, config_schedule_t *out)
     out->nrules = 0;
     char *save = NULL;
     for (char *tok = strtok_r(copy, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-        int wday = name_index(NAMES, 7, tok);
+        int wday = name_index(WEEKDAYS, 7, tok);
         if (strcasecmp(tok, "daily") == 0) {
             out->days |= 0x7Fu;
         } else if (strcasecmp(tok, "weekdays") == 0) {

@@ -1,4 +1,5 @@
 #include "tone.h"
+#include "dtmf.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -77,15 +78,14 @@ int16_t *tone_render(double freq1, double freq2, int ms, double amp, size_t *out
 
 static bool dtmf_freqs(char key, double *row, double *col)
 {
-    static const char KEYS[] = "123A456B789C*0#D";
-    static const double ROWS[] = {697, 770, 852, 941};
-    static const double COLS[] = {1209, 1336, 1477, 1633};
-    const char *k = key ? strchr(KEYS, key) : NULL;
-    if (!k)
-        return false;
-    *row = ROWS[(k - KEYS) / 4];
-    *col = COLS[(k - KEYS) % 4];
-    return true;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            if (DTMF_KEYS[r][c] == key) {
+                *row = DTMF_LOW_HZ[r];
+                *col = DTMF_HIGH_HZ[c];
+                return true;
+            }
+    return false;
 }
 
 int16_t *tone_render_dtmf(const char *keys, int lead_ms, int tone_ms, int gap_ms,
