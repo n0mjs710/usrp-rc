@@ -187,6 +187,11 @@ check` holds `usrp-rc.conf.full` and MANUAL.md section 13 to the table
 (`tests/settings_check.py`), so a new setting is a new row, a line in each document,
 and nothing else.
 
+`tests/docs_check.py` holds the documents to their headings: each link finds its
+heading, a section number in a link agrees with it, and the MANUAL.md Contents lists each
+numbered heading in order. After a heading changes, the check prints the Contents to
+paste.
+
 ## Macros and schedule
 
 The model is an old controller's EEPROM and RAM. `app_t.base` is the config as loaded and

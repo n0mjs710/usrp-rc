@@ -109,22 +109,8 @@ Radio interface               usrp-rc                         Network
 | Controller audio | `usrp-rc` | radio TX |
 
 A key-up on either port opens the repeater, and link traffic gets its own courtesy tone.
-Local traffic has priority over link traffic ([MANUAL.md](MANUAL.md#102-traffic-priority)
-10.2).
-
-### Receive squelch tail delay
-
-`audio.ste_delay_ms` delays local receive audio, to the repeat path and to the link. At
-the end of a transmission, the delayed audio is thrown away, so the squelch tail and DTMF
-blips never go out. Key-up and unkey are not delayed: silence fills the start of the
-transmission until the delayed audio arrives. For transmit squelch tail elimination on
-rb-nano (`tx_ste`), see [MANUAL.md](MANUAL.md#57-transmit-squelch-tail-elimination) 5.7.
-
-### Leading-edge trim
-
-`audio.lead_trim_ms` mutes the start of local receive audio in each transmission, to the
-repeat path and to the link, for example noise before the receiver audio is stable. The
-muted audio goes out as silence, so the trim adds no delay.
+Local traffic has priority over link traffic ([MANUAL.md](MANUAL.md#106-traffic-priority)
+10.6).
 
 ## Requirements
 
@@ -261,19 +247,7 @@ the ports to agree with `MMDVM-Host.ini`.
    > **CAUTION:** Do not operate FMGateway and `usrp-rc` at the same time.
 
 5. Restart MMDVM-Host.
-
-### Audio levels
-
-1. Set `audio.controller_gain` for the deviation of the transmitter. This setting changes the
-   level of all controller audio: tones, CW and voice.
-2. Start with `controller_gain` well below 1.0. A steady tone gives more deviation than
-   speech at the same digital peak level.
-3. Set `morse_level`, `voice_level` and `tone_level` to balance the sounds against each
-   other.
-4. Measure the deviation with a deviation meter, or adjust by ear.
-
-> **Note:** In `MMDVM-Host.ini`, `[FM Network]` `TXAudioGain` also changes the level of
-> controller audio. `PreEmphasis=1` increases high frequencies to the transmitter.
+6. Set the controller audio levels: see [MANUAL.md](MANUAL.md#76-levels) 7.6.
 
 ## rb-nano setup
 
@@ -300,7 +274,7 @@ and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 2. Make sure that the codec is present. `aplay -l` shows `H3 Audio Codec`.
 3. Install the program. See [Installation](#installation).
 4. Set the receive level, and with a noise squelch, read `rx_noise_ref`. See
-   [MANUAL.md](MANUAL.md#receive-level), Receive level.
+   [MANUAL.md](MANUAL.md#58-receive-level), Receive level.
 5. Set the interface and the radio wiring. Replace the values with those of the radio:
 
    ```bash
@@ -322,7 +296,7 @@ and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
    ```
 
 6. Set the transmit levels and the repeat level. See
-   [MANUAL.md](MANUAL.md#transmit-level), Transmit level.
+   [MANUAL.md](MANUAL.md#59-transmit-level), Transmit level.
 7. Start the service, and start it at boot:
 
    ```bash
@@ -388,7 +362,7 @@ source directory. To stop it, push Ctrl+C.
 | `vocab_8k/` | Stock voice clips. They are in the repository. No other tools are necessary. |
 | `user_8k/` | Site voice clips. A clip in this directory replaces a stock clip with the same name. |
 
-To add a site clip, see [MANUAL.md](MANUAL.md#78-site-voice-clips) 7.8.
+To add a site clip, see [MANUAL.md](MANUAL.md#710-site-voice-clips) 7.10.
 
 ### Origin of the stock vocabulary
 

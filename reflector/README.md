@@ -10,7 +10,7 @@ installed with it.
   until no packet comes from it for `floor_timeout_ms`. Traffic from all other repeaters
   is dropped while one holds the floor.
 - **Registered repeaters.** A repeater in a group sends its `link.name` and the group's
-  passphrase ([MANUAL.md 10.3](../MANUAL.md#103-reflector-registration)). The reflector
+  passphrase ([MANUAL.md 10.7](../MANUAL.md#107-reflector-registration)). The reflector
   sends audio to the address that the registration came from. The configuration has no
   address or port for the repeater, and the repeater can be behind NAT with no port
   forwarding.

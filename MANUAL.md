@@ -4,27 +4,170 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
 `usrp-rc --version`. For installation and the setup of each radio interface, see
 [README.md](README.md).
 
+## Common tasks
+
+| Task | Section |
+| --- | --- |
+| Apply a configuration change | [3.3](#33-apply-a-change) |
+| Find the default or the range of a setting | [13](#13-settings-reference) |
+| Find a DTMF code | [2.1](#21-default-user-dtmf-commands), [11.7](#117-control-operator-commands) |
+| Change the ID, or how often it plays | [8.1](#81-identification) |
+| Change a courtesy tone | [8.2](#82-courtesy-tones), [Appendix A](#appendix-a-tone-catalog) |
+| Make a tone | [7.4](#74-tone-segments) |
+| Add a site voice clip | [7.10](#710-site-voice-clips) |
+| Play a message in the tail | [8.6](#86-tail-messages) |
+| Change the time-out timer or its warning | [8.3](#83-time-out) |
+| Change settings on a schedule, for example for a net | [9.1](#91-function), [14.6](#146-change-the-timers-the-courtesy-tone-and-the-id-during-a-net) |
+| Turn the link on or off | [10.1](#101-link-modes) |
+| Turn the link off after a time | [10.3](#103-auto-off) |
+| Connect to a reflector | [10.7](#107-reflector-registration) |
+| Take the repeater down | [11.7](#117-control-operator-commands) |
+| Use the control terminal | [11.9](#119-control-terminal) |
+| Read the weather | [14.10](#1410-read-the-weather-with-code-417), [Appendix C](#appendix-c-producer-interface) |
+| Set the controller audio levels | [7.6](#76-levels) |
+| Set the receive level (rb-nano) | [5.8](#58-receive-level) |
+| Set the transmit level (rb-nano) | [5.9](#59-transmit-level) |
+| Remove the squelch tail | [5.7](#57-transmit-squelch-tail-elimination), [6.3](#63-delays-and-gaps) |
+| Stop false DTMF digits | [11.5](#115-dtmf-decoder-tuning) |
+| Reset the usage statistics | [12.2](#122-reset) |
+| Find the cause of a fault | [15.2](#152-troubleshooting) |
+
 ## Contents
 
-1. [Introduction](#1-introduction)
-2. [Over-the-air operation](#2-over-the-air-operation)
-3. [Configuration file](#3-configuration-file)
-4. [MMDVM interface](#4-mmdvm-interface)
-5. [rb-nano interface](#5-rb-nano-interface)
-6. [Transmission cycle](#6-transmission-cycle)
-7. [Messages](#7-messages)
-8. [Events](#8-events)
-9. [Macros and schedule](#9-macros-and-schedule)
-10. [Link](#10-link)
-11. [DTMF control](#11-dtmf-control)
-12. [Usage statistics](#12-usage-statistics)
-13. [Settings reference](#13-settings-reference)
-14. [Configuration examples](#14-configuration-examples)
-15. [Log and troubleshooting](#15-log-and-troubleshooting)
-
+- [1. Introduction](#1-introduction)
+  - [1.1 Scope](#11-scope)
+  - [1.2 Terms](#12-terms)
+  - [1.3 Units](#13-units)
+- [2. Over-the-air operation](#2-over-the-air-operation): for radio users, to print separately
+  - [2.1 Default user DTMF commands](#21-default-user-dtmf-commands)
+  - [2.2 Special keys](#22-special-keys)
+  - [2.3 Command entry](#23-command-entry)
+  - [2.4 Discarded entries](#24-discarded-entries)
+  - [2.5 DTMF pad test](#25-dtmf-pad-test)
+  - [2.6 DTMF regen](#26-dtmf-regen)
+  - [2.7 Echo test](#27-echo-test)
+  - [2.8 Read a message](#28-read-a-message)
+- [3. Configuration file](#3-configuration-file)
+  - [3.1 Location](#31-location)
+  - [3.2 Format](#32-format)
+  - [3.3 Apply a change](#33-apply-a-change)
+  - [3.4 Configuration errors](#34-configuration-errors)
+  - [3.5 Command line](#35-command-line)
+- [4. MMDVM interface](#4-mmdvm-interface): read 4 or 5, for the interface in use
+  - [4.1 Function](#41-function)
+  - [4.2 Versions](#42-versions)
+  - [4.3 Setup](#43-setup)
+- [5. rb-nano interface](#5-rb-nano-interface)
+  - [5.1 Function](#51-function)
+  - [5.2 rb-nano hardware](#52-rb-nano-hardware)
+  - [5.3 Receiver connection](#53-receiver-connection)
+  - [5.4 Noise squelch](#54-noise-squelch)
+  - [5.5 CTCSS decode](#55-ctcss-decode)
+  - [5.6 Transmitter connection](#56-transmitter-connection)
+  - [5.7 Transmit Squelch tail elimination](#57-transmit-squelch-tail-elimination)
+  - [5.8 Receive level](#58-receive-level)
+  - [5.9 Transmit level](#59-transmit-level)
+  - [5.10 Timing](#510-timing)
+- [6. Transmission cycle](#6-transmission-cycle)
+  - [6.1 No tail](#61-no-tail)
+  - [6.2 Kerchunk](#62-kerchunk)
+  - [6.3 Delays and gaps](#63-delays-and-gaps)
+- [7. Messages](#7-messages)
+  - [7.1 Definition](#71-definition)
+  - [7.2 Voice segments](#72-voice-segments)
+  - [7.3 CW segments](#73-cw-segments)
+  - [7.4 Tone segments](#74-tone-segments)
+  - [7.5 DTMF segments](#75-dtmf-segments)
+  - [7.6 Levels](#76-levels)
+  - [7.7 Variables](#77-variables)
+  - [7.8 Message references](#78-message-references)
+  - [7.9 Producer variables](#79-producer-variables)
+  - [7.10 Site voice clips](#710-site-voice-clips)
+  - [7.11 Limits](#711-limits)
+  - [7.12 Validation](#712-validation)
+  - [7.13 Unused messages](#713-unused-messages)
+- [8. Events](#8-events)
+  - [8.1 Identification](#81-identification)
+  - [8.2 Courtesy tones](#82-courtesy-tones)
+  - [8.3 Time-out](#83-time-out)
+  - [8.4 Command replies](#84-command-replies)
+  - [8.5 Startup message](#85-startup-message)
+  - [8.6 Tail messages](#86-tail-messages)
+  - [8.7 Kerchunk messages](#87-kerchunk-messages)
+- [9. Macros and schedule](#9-macros-and-schedule)
+  - [9.1 Function](#91-function)
+  - [9.2 Macros](#92-macros)
+  - [9.3 Settings](#93-settings)
+  - [9.4 List operators](#94-list-operators)
+  - [9.5 Execute and revert by command](#95-execute-and-revert-by-command)
+  - [9.6 Schedule entries](#96-schedule-entries)
+  - [9.7 Days](#97-days)
+  - [9.8 Announcements](#98-announcements)
+  - [9.9 Producer windows](#99-producer-windows)
+  - [9.10 Timing](#910-timing)
+  - [9.11 Limits](#911-limits)
+  - [9.12 Test a schedule entry](#912-test-a-schedule-entry)
+  - [9.13 Functions not available](#913-functions-not-available)
+- [10. Link](#10-link)
+  - [10.1 Link modes](#101-link-modes)
+  - [10.2 Codec](#102-codec)
+  - [10.3 Auto-off](#103-auto-off)
+  - [10.4 Link audio level](#104-link-audio-level)
+  - [10.5 Jitter buffer](#105-jitter-buffer)
+  - [10.6 Traffic priority](#106-traffic-priority)
+  - [10.7 Reflector registration](#107-reflector-registration)
+- [11. DTMF control](#11-dtmf-control)
+  - [11.1 Function](#111-function)
+  - [11.2 Codes](#112-codes)
+  - [11.3 Command levels](#113-command-levels)
+  - [11.4 Muting](#114-muting)
+  - [11.5 DTMF decoder tuning](#115-dtmf-decoder-tuning)
+  - [11.6 Log](#116-log)
+  - [11.7 Control operator commands](#117-control-operator-commands)
+  - [11.8 DTMF regen](#118-dtmf-regen)
+  - [11.9 Control terminal](#119-control-terminal)
+- [12. Usage statistics](#12-usage-statistics)
+  - [12.1 Function](#121-function)
+  - [12.2 Reset](#122-reset)
+  - [12.3 Statistics file](#123-statistics-file)
+- [13. Settings reference](#13-settings-reference)
+  - [13.1 Top level](#131-top-level)
+  - [13.2 `[log]`](#132-log)
+  - [13.3 `[radio]`](#133-radio)
+  - [13.4 `[mmdvm]`](#134-mmdvm)
+  - [13.5 `[rb-nano]`](#135-rb-nano)
+  - [13.6 `[link]`](#136-link)
+  - [13.7 `[timers]`](#137-timers)
+  - [13.8 `[audio]`](#138-audio)
+  - [13.9 `[dtmf]`](#139-dtmf)
+  - [13.10 `[stats]`](#1310-stats)
+  - [13.11 `[state]`](#1311-state)
+  - [13.12 `[crx]`](#1312-crx)
+  - [13.13 `[events]`](#1313-events)
+  - [13.14 `[external]`](#1314-external)
+  - [13.15 `[messages]`, `[macros]` and `[schedule]`](#1315-messages-macros-and-schedule)
+- [14. Configuration examples](#14-configuration-examples)
+  - [14.1 Rotate voice and CW IDs](#141-rotate-voice-and-cw-ids)
+  - [14.2 Show the link state with the courtesy tone](#142-show-the-link-state-with-the-courtesy-tone)
+  - [14.3 Announce the time in the tail on weekends](#143-announce-the-time-in-the-tail-on-weekends)
+  - [14.4 Speak the local usage only with command `38`](#144-speak-the-local-usage-only-with-command-38)
+  - [14.5 Disable tail messages at night](#145-disable-tail-messages-at-night)
+  - [14.6 Change the timers, the courtesy tone and the ID during a net](#146-change-the-timers-the-courtesy-tone-and-the-id-during-a-net)
+  - [14.7 Turn on the link only by command](#147-turn-on-the-link-only-by-command)
+  - [14.8 No courtesy tone, short tail](#148-no-courtesy-tone-short-tail)
+  - [14.9 Delay the courtesy tone by 640 ms](#149-delay-the-courtesy-tone-by-640-ms)
+  - [14.10 Read the weather with code `417`](#1410-read-the-weather-with-code-417)
+- [15. Log and troubleshooting](#15-log-and-troubleshooting)
+  - [15.1 Log](#151-log)
+  - [15.2 Troubleshooting](#152-troubleshooting)
 - [Appendix A: Tone catalog](#appendix-a-tone-catalog)
 - [Appendix B: Voice clips](#appendix-b-voice-clips)
 - [Appendix C: Producer interface](#appendix-c-producer-interface)
+  - [C.1 Files](#c1-files)
+  - [C.2 Contents](#c2-contents)
+  - [C.3 Results](#c3-results)
+  - [C.4 Messages for a producer](#c4-messages-for-a-producer)
+  - [C.5 Sample producers](#c5-sample-producers)
 
 ---
 
@@ -48,37 +191,31 @@ interface.
 The operator programs `usrp-rc` with a text configuration file. DTMF programming is not
 used. Speech and sound effects are WAV clips and text definitions.
 
-### 1.2 Structure of this manual
-
-| Section | Contents | Reader |
-| --- | --- | --- |
-| 2 | DTMF commands and repeater sounds | Radio users. This section can be printed separately. |
-| 3 | The configuration file | Repeater operators |
-| 4 and 5 | The radio interfaces. Read only the section for the interface in use. | Repeater builders |
-| 6 to 12 | Functions and their configuration | Repeater operators |
-| 13 | All settings, with defaults and ranges | Repeater operators |
-| 14 and 15 | Examples, log messages and fault isolation | Repeater operators |
-| Appendix C | The producer interface | Producer authors, and operators who use a producer |
-
-### 1.3 Terms
+### 1.2 Terms
 
 | Term | Meaning |
 | --- | --- |
-| COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
-| Key-up | The start of a transmission into the repeater |
-| Kerchunk | A key-up shorter than `timers.kerchunk`, with the transmitter off |
-| Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
-| Hang | The time that the transmitter stays on after the courtesy tone |
-| Tail | The period from the end of a transmission to the end of the hang |
-| Message | A named sequence of voice, CW and tone audio |
-| Event | A setting that names the message for one occasion |
+| ACC | Advanced Computer Controls, maker of the RC-85 and RC-96 controllers. `usrp-rc` follows its command model. |
 | Configuration file | The file that `usrp-rc` reads at startup, and that a macro does not change |
+| Control operator | A station that knows `control_op_prefix`. See [11.7](#117-control-operator-commands). |
+| COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
+| Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
+| Event | A setting that names the message for one occasion |
+| Hang | The time that the transmitter stays on after the courtesy tone |
+| ID types | Initial, mandatory, kerchunk, anxious and impolite. See [8.1](#81-identification). |
+| Kerchunk | A short key-up with the transmitter off. See [6.2](#62-kerchunk). |
+| Key-up | The start of a transmission into the repeater |
 | Macro | A named set of changes to the operation of the repeater. See [section 9](#9-macros-and-schedule). |
-| Window | A schedule entry with a start and an end. It executes a macro, then reverts it. |
+| Message | A named sequence of voice, CW and tone audio |
 | One-shot | A schedule entry with one time. It executes a macro one time. |
-| Producer | A separate program, a third-party extension, that writes words for messages, for example a weather report. See [Appendix C](#appendix-c-producer-interface). |
+| Producer | A separate program that writes words for messages, for example a weather report. See [Appendix C](#appendix-c-producer-interface). |
+| Reflector | A server that connects many links, for example `usrp-reflector`. See [10.7](#107-reflector-registration). |
+| STE | Squelch tail elimination. Transmit: [5.7](#57-transmit-squelch-tail-elimination). Receive: [6.3](#63-delays-and-gaps). |
+| Tail | The period from the end of a transmission to the end of the hang |
+| USRP | The UDP audio protocol of the link. See [section 10](#10-link). |
+| Window | A schedule entry with a start and an end. It executes a macro, then reverts it. |
 
-### 1.4 Units
+### 1.3 Units
 
 - Settings in `[timers]` are in seconds unless otherwise specified.
 - Settings with names that end in `_ms` are in milliseconds.
@@ -99,7 +236,7 @@ The codes, times and limits in this section are the defaults. The repeater opera
 change them, so the numbers on a given repeater can be different. The procedures and the
 functions do not change. Ask the repeater operator for the values on that repeater.
 
-### 2.1 Default User DTMF commands
+### 2.1 Default user DTMF commands
 
 These are the default codes. The repeater operator can change or disable each code. DTMF
 commands operate only if the operator sets `[dtmf] enabled = true`. Macros can define additional
@@ -272,9 +409,6 @@ key = value   # a comment after a value
 2. Examine the configuration for errors:
 
    ```bash
-   Absolute:
-   /usr/local/bin/usrp-rc --check /etc/usrp-rc/usrp-rc.conf
-   With typical paths set:
    usrp-rc --check
    ```
 
@@ -291,11 +425,6 @@ key = value   # a comment after a value
    journalctl -u usrp-rc -f
    ```
 
-> **Note:** `usrp-rc` looks for `tones.conf`, `user_8k/` and `vocab_8k/` in the current
-> directory first. Take care if you execute from the CLI while in the source directory!
-
-> **Note:** A configuration change requires a restart to take effect.
-
 ### 3.4 Configuration errors
 
 `usrp-rc` does not start if the configuration has errors. `--check` shows all errors
@@ -308,33 +437,24 @@ config: line 20: events.impolite_id: no message named 'idd' (did you mean 'id'?)
 config: line 31: messages.my_voice: no voice clip named 'THSIS'
 ```
 
-### 3.5 Example
+### 3.5 Command line
 
-This configuration is complete basic config for a linked repeater with DTMF commands:
-
-```ini
-callsign = W1XYZ
-
-[link]
-remote_host = 127.0.0.1
-remote_port = 41001
-
-[dtmf]
-enabled = true
-
-[events]
-initial_ids         = my_voice
-mandatory_ids       = my_cw
-impolite_id         = my_cw
-ct_link_on_message  = yellow_jacket
-ct_link_off_message = comet
-ct_link_message     = bumble_bee
-timeout_message     = timeout_warn
-
-[messages]
-my_voice = voice: THISIS {call} REPEATER
-my_cw    = cw: {call}/R
+```text
+usrp-rc [option] [file]
 ```
+
+Without a file, `usrp-rc` reads `/etc/usrp-rc/usrp-rc.conf`. The service starts it with no option.
+
+| Option | Function |
+| --- | --- |
+| `--check` | Examine the configuration and the messages, then stop. See [3.4](#34-configuration-errors). |
+| `--version` | Show the version, then stop |
+| `--rx-level` | rb-nano: show the receive level. See [5.8](#58-receive-level). |
+| `--tx-level` | rb-nano: transmit test signals to set the transmit level. See [5.9](#59-transmit-level). |
+| `--ptt-off` | rb-nano: set PTT off, then stop. The service does this after each stop. |
+
+`usrp-rc` reads `tones.conf`, `user_8k/` and `vocab_8k/` from the current directory first,
+then from `/usr/local/share/usrp-rc`. In the source directory, it uses the files there.
 
 ---
 
@@ -501,7 +621,7 @@ Advanced users only – recommended to accept the defaults and not change these!
 | `rx_noise_tail_ms` | 250 | The tail after a weak signal, ms |
 
 Measure `rx_noise_ref` with the receive level procedure, after the level is set. See
-[Receive level](#receive-level). The log line `rb-nano: RX started  quieting=N dB` shows
+[Receive level](#58-receive-level). The log line `rb-nano: RX started  quieting=N dB` shows
 the quieting of each signal.
 
 ### 5.5 CTCSS decode
@@ -568,7 +688,7 @@ and a CTCSS tone on MAIN also uses a portion of available deviation. Thus the hi
 clipper only protects the transmit path from audio that clips the DAC.
 
 A lower `tx_limit` is a deviation limiter: set it with the transmit level procedure.
-See [Transmit level](#transmit-level).
+See [Transmit level](#59-transmit-level).
 
 `tx_limit = 0` turns the clipper off. `usrp-rc --check` will show a warning when the clipper
 is disabled. This is safe to ignore if you have ensured that the transmitter will not otherwise
@@ -603,9 +723,7 @@ The controller releases the transmitter at the end of the hang. See
 thus, the STE comes after the end of the configured hang time. During the burst, 
 the transmitter sends no audio.
 
-### 5.8 Levels and timing
-
-#### Receive level
+### 5.8 Receive level
 
 Set the receive level with the level control on the interface board. `usrp-rc --rx-level` shows
 the level at the codec input.
@@ -665,7 +783,7 @@ Procedure:
 that you must add to the configuration. Repeat audio level from the receiver is adjusted in the
 transmit level section. This is the baseline to optimize received audio level.
 
-#### Transmit level
+### 5.9 Transmit level
 
 Set the transmit levels in this order. The CTCSS tone is first because all other modulation adds
 to the base level of the CTCSS encoder.
@@ -675,7 +793,7 @@ to the base level of the CTCSS encoder.
 | 1. CTCSS | `tx_tone_level`, and `tx_level_db` if necessary | `--tx-level`, CTCSS only |
 | 2. Maximum deviation | `tx_limit` (clipper on), or `tx_level_db` (clipper off) | `--tx-level`, loud or clean 1 kHz |
 | 3. Repeat level | `rx_gain` | A test tone into the receiver |
-| 4. Controller audio | `[audio]` levels | IDs and courtesy tones |
+| 4. Controller audio | `[audio]` levels ([7.6](#76-levels)) | IDs and courtesy tones |
 
 `usrp-rc --tx-level` keys the transmitter and sends one of three test signals, each with
 the CTCSS tone. It uses the settings of the configuration file. Keys change the signal
@@ -732,11 +850,7 @@ Procedure:
    stops a DTMF test tone. Start the service (so that it will repeat). Then transmit DTMF `3`
    through the repeater, and adjust `rx_gain` until the repeater deviation, less its CTCSS deviation,
    is the same.
-6. Controller audio: set `[audio] controller_gain`, then `morse_level`, `voice_level` and
-   `tone_level`, usually a little below the repeat level. Then set `[dtmf] enabled` back
-   if necessary. Because the audio derived from speech synthesizer clips and tones will sound louder
-   to the ear than the level on an oscilloscope shows, these are best tuned by ear, but monitored
-   to ensure they are not over deviating, i.e. hitting the built in clipper/filter (IDC) or the radio's.
+6. Controller audio: see [7.6](#76-levels). Then set `[dtmf] enabled` back if necessary.
 
 At `tx_level_db = 0`, full scale on MAIN is approximately 3.2 V p-p (measured). If the
 transmitter cannot reach its maximum deviation with `tx_level_db = 0` and `tx_limit` at
@@ -749,7 +863,7 @@ external amplifier.
 | `tx_tone_level` | 0.1 | Level of the CTCSS tone, 0.03 to 0.3 of full scale |
 | `tx_limit` | The highest value | Clip level of the clipper, dBFS. 0 = off. |
 
-#### Timing
+### 5.10 Timing
 
 | Timing | Value |
 | --- | --- |
@@ -862,6 +976,19 @@ quiet = tone: _1
 kerchunk_messages = id_reminder, quiet, quiet
 ```
 
+### 6.3 Delays and gaps
+
+These `[audio]` settings are 0, off, by default.
+
+| Setting | Function |
+| --- | --- |
+| `ste_delay_ms` | Delays local receive audio, to the repeat path and to the link. At the end of a transmission, the delayed audio is discarded, so the squelch tail and DTMF blips do not go out. Key-up and unkey are not delayed: silence fills the start of the transmission. |
+| `lead_trim_ms` | Mutes the start of local receive audio in each transmission, to the repeat path and to the link, for example noise before the receiver audio is stable. It adds no delay. |
+| `keyup_delay_ms` | Silence after the controller keys the transmitter for its own audio, before that audio. Not used when the transmitter is already on. |
+| `message_gap_ms` | Silence between two messages, between repeated audio and a message that follows it, and after the last message before the transmitter stops. `ct_delay` and the hang are silences of their own: no gap is added to them. |
+
+For transmit squelch tail elimination on rb-nano, see [5.7](#57-transmit-squelch-tail-elimination).
+
 ---
 
 ## 7. Messages
@@ -891,8 +1018,8 @@ A voice segment is a list of clip names. The clips play in sequence. For the sto
 | `_` | A pause of `audio.voice_gap_ms` (150 ms by default) |
 | `_400` | A pause of 400 ms |
 | `{call}` | The callsign, spelled: `W1XYZ` plays `W ONE X Y Z` |
-| `{time}` and other variables | See [7.5](#75-variables) |
-| `{msg:name}` | The message `name`. See [7.6](#76-message-references). |
+| `{time}` and other variables | See [7.7](#77-variables) |
+| `{msg:name}` | The message `name`. See [7.8](#78-message-references). |
 
 ### 7.3 CW segments
 
@@ -919,7 +1046,9 @@ The notes play from left to right:
 | Duration of one note | 1 to 60000 ms |
 | Level | 0 to 2 |
 
-#### DTMF segments
+For the tone catalog, see [Appendix A](#appendix-a-tone-catalog).
+
+### 7.5 DTMF segments
 
 A `dtmf:` segment sends DTMF keys, for example to page a radio. The groups play from left
 to right:
@@ -942,9 +1071,25 @@ page = dtmf: 123 _1500 456#:80/80
   100 ms and 100 ms by default.
 - The durations are 1 to 60000 ms. The silence can be 0.
 
-For the tone catalog, see [Appendix A](#appendix-a-tone-catalog).
+### 7.6 Levels
 
-### 7.5 Variables
+`[audio]` sets one level for each segment type: `voice_level`, `morse_level`, `tone_level`
+(tone and DTMF segments without `@LEVEL`), and `impolite_morse_level` for CW in an
+impolite ID. `controller_gain` then multiplies all controller audio. A level above 1.0 can
+clip.
+
+1. Set `controller_gain` for the transmitter deviation. Start well below 1.0: a steady tone
+   gives more deviation than speech at the same peak level.
+2. Set `voice_level`, `morse_level` and `tone_level` to balance the sounds, usually a
+   little below the repeat level. Voice and tones sound louder than an oscilloscope shows:
+   set them by ear, then make sure that they do not reach a clipper.
+3. Measure the deviation with a deviation meter.
+
+On rb-nano, set the transmit level first ([5.9](#59-transmit-level)). On MMDVM,
+`[FM Network] TXAudioGain` in `MMDVM-Host.ini` also changes the level of controller audio,
+and `PreEmphasis=1` increases the high frequencies to the transmitter.
+
+### 7.7 Variables
 
 `usrp-rc` calculates each variable when the message plays. Each variable must be a
 separate word in a `voice:` segment.
@@ -967,11 +1112,11 @@ separate word in a `voice:` segment.
 - `{time}`, `{ampm}` and `{greeting}` use the female `F_` clips. The other variables use
   the standard voice.
 - `{call}` is the only variable that also operates in `cw:` segments.
-- For words from a producer, for example `{wx.temp}`, see [7.7](#77-producer-variables).
+- For words from a producer, for example `{wx.temp}`, see [7.9](#79-producer-variables).
 - The time and date come from the system clock and time zone of the computer. If the
   computer uses UTC, the repeater also uses UTC.
 
-### 7.6 Message references
+### 7.8 Message references
 
 `{msg:name}` in a `voice:` segment plays the message `name` in that location. The message
 can contain any segments.
@@ -986,7 +1131,7 @@ id   = voice: {call} REPEATER _ {msg:temp}
   contain `{msg:}`. Thus a message cannot reference itself.
 - If the referenced message plays nothing, the rest of the message plays.
 
-### 7.7 Producer variables
+### 7.9 Producer variables
 
 Declare each producer ([Appendix C](#appendix-c-producer-interface)) in `[external]`. Then
 use its fields in `voice:` segments as `{producer.field}`:
@@ -1007,7 +1152,7 @@ wx_unavailable = voice: WEATHER NOT AVAILABLE
 - The producer chooses the words in each field, so write the messages around them. See
   [C.4](#c4-messages-for-a-producer).
 
-### 7.8 Site voice clips
+### 7.10 Site voice clips
 
 To add a clip, or to replace a stock clip:
 
@@ -1024,7 +1169,7 @@ To add a clip, or to replace a stock clip:
 > and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
 > with a deviation meter.
 
-### 7.9 Limits
+### 7.11 Limits
 
 | Item | Limit |
 | --- | --- |
@@ -1034,7 +1179,7 @@ To add a clip, or to replace a stock clip:
 | Message names and clip names | 31 characters |
 | Number of messages | No limit |
 
-### 7.10 Validation
+### 7.12 Validation
 
 At each start and at each `--check`, `usrp-rc` makes sure that each clip for each message
 exists. This includes the built-in replies.
@@ -1049,7 +1194,7 @@ exists. This includes the built-in replies.
 
 Validation cannot hear the audio. Listen to each new message on the air.
 
-### 7.11 Unused messages
+### 7.13 Unused messages
 
 After validation, `usrp-rc` keeps only the messages that an `[events]` setting, a
 macro, a schedule entry, a `read_NN` setting, a producer fallback or a `{msg:}` reference
@@ -1128,8 +1273,9 @@ IDs. For an ID closer to the end of each conversation, set `initial_ids` and `an
 | `ct_link_on_message` | Local traffic with the link on |
 | `ct_link_message` | Link traffic |
 
-A courtesy tone can be any message, voice included. For one tone for all traffic, set the
-same message in all four. An empty setting plays no tone; it does not borrow one of the
+A courtesy tone can be any message, voice included: a tone from the catalog
+([Appendix A](#appendix-a-tone-catalog)), or a tone segment of its own
+([7.4](#74-tone-segments)). For one tone for all traffic, set the same message in all four. An empty setting plays no tone; it does not borrow one of the
 others.
 
 #### Courtesy tone by link source
@@ -1144,7 +1290,7 @@ k0usy-topeka   = yellow_jacket
 ```
 
 - The reflector names the repeater that keys the link
-  ([10.3](#103-reflector-registration)). When that transmission ends, the message for
+  ([10.7](#107-reflector-registration)). When that transmission ends, the message for
   that name plays.
 - If no name arrives, or the name has no line, `ct_link_message` plays.
 - An empty `ct_link_message` does not override the tones set in `[link_ct]`.
@@ -1336,7 +1482,7 @@ name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value 
 | `list=a,b` | Sets the list. See [9.4](#94-list-operators). | Loads the list from the configuration file |
 | `list+=a` | Adds `a` | Removes `a`, if the list in the configuration file does not contain it |
 | `list-=a` | Removes `a` | Adds `a`, if the list in the configuration file contains it |
-| `link=tx`, `link=rx`, `link=off` | Sets the link mode ([10.1](#101-link-state)). `link=on` is the same as `link=tx`. | Sets the link mode of `link.start_mode` in the configuration file |
+| `link=tx`, `link=rx`, `link=off` | Sets the link mode ([10.1](#101-link-modes)). `link=on` is the same as `link=tx`. | Sets the link mode of `link.start_mode` in the configuration file |
 | `stats=reset` | Sets the usage count to zero. See [12.2](#122-reset). | Nothing |
 | `announce=message` | Plays the message, only if a command executes the macro | Nothing |
 | `id=NN` | Two digits, `00` to `99`, for the command. Each macro has a different id. | |
@@ -1351,7 +1497,7 @@ name = [id=NN] [announce=message] [link=off|rx|tx] [stats=reset] [setting=value 
 
 - `71`, `72`, `73` and auto-off work as usual at all times. The last change wins.
 - A revert puts the link back to `link.start_mode`.
-- `link=tx` and `link=rx` restart the auto-off timer ([10.1](#101-link-state)).
+- `link=tx` and `link=rx` restart the auto-off timer ([10.1](#101-link-modes)).
 - If `link.enabled = false`, `link=` does nothing, and `--check` warns.
 - The log shows `link: turned OFF by macro 'net'`.
 
@@ -1528,7 +1674,7 @@ the message plays after the unkey, before the courtesy tone.
 
 A window can open on a producer field in place of days and times, or with them. The
 window is open while the field has current words. For producers, see
-[7.7](#77-producer-variables).
+[7.9](#79-producer-variables).
 
 ```ini
 [messages]
@@ -1605,7 +1751,7 @@ This is the window in [9.1](#91-function). For a one-shot, the first line is
 
 ## 10. Link
 
-### 10.1 Link state
+### 10.1 Link modes
 
 The link has three modes:
 
@@ -1618,17 +1764,18 @@ The link has three modes:
 - `start_mode` sets the mode at start: `tx` (the default), `rx` or `off`. The mode is not
   kept across a restart, but an open window that sets `link=` applies again.
 - `71`, `72`, `73`, a macro ([Link on and off](#link-on-and-off)) and auto-off all change
-  the mode. Any station can use the codes. For a link with only on and off, as before,
+  the mode. Any station can use the codes. For a link with only on and off,
   set `link_rx_code` empty.
 - With `enabled = false`, the repeater has no link, and `70` to `73` reply with
   `link_none_message`: "No link service".
+
+### 10.2 Codec
+
 - `usrp-rc` receives PCM and Opus at any Opus frame size. `codec` and `opus_frame_ms` set
   only what it sends. Opus peers: `usrp-reflector` and rusrp.
 - An Opus transmission is all Opus: 20 ms of encoded silence keys it, and a packet with no
   audio unkeys it. A PCM-only peer such as ASL ignores it.
 - The log line `link: RX ended` shows the codec of each received transmission.
-
-#### Opus frame size
 
 `opus_frame_ms` is 20, 40 or 60. Each repeater sets its own and receives all three.
 Measured at `opus_bitrate = 8000`, headers included:
@@ -1644,7 +1791,7 @@ Use 20 ms on most links. Use 60 ms where the packet rate is the limit, for examp
 mesh such as AREDN, or satellite. Longer frames only save headers: Opus itself is no more
 efficient.
 
-#### Auto-off
+### 10.3 Auto-off
 
 The auto-off timer turns the link off after a time, for a link that must not stay on all
 day. It is off by default.
@@ -1665,7 +1812,7 @@ auto_off_mode = idle
 - At expiry, `link_off_message` plays, as for `73`. The log shows
   `link: turned OFF by auto-off`.
 
-#### Link audio level
+### 10.4 Link audio level
 
 `send_gain` scales the local audio that goes to the link. `receive_gain` scales the audio
 that comes from the link, before it is repeated. Both are multipliers, 1.0 by default. At
@@ -1673,7 +1820,7 @@ that comes from the link, before it is repeated. Both are multipliers, 1.0 by de
 compared with the local repeater. Regen tones to the link are set by `dtmf.regen_level`,
 not by `send_gain`.
 
-#### Jitter buffer
+### 10.5 Jitter buffer
 
 Advanced users only – recommended to accept the default and not change this!
 
@@ -1685,7 +1832,7 @@ At each link unkey, the log line `link: RX ended ... silence=N` shows the frames
 played since start when the buffer ran empty. If N grows and link audio has gaps, increase
 `jitter_prefill_ms` one step at a time. Each step adds 20 ms of delay to link audio.
 
-### 10.2 Traffic priority
+### 10.6 Traffic priority
 
 Local traffic has priority over link traffic. While a local station transmits, link audio
 is not repeated. When the local station unkeys, link audio that is still arriving is
@@ -1697,9 +1844,9 @@ repeated again.
   when both stop, and the courtesy tone is for the source that was active last.
 - Each source has its own time-out timer ([8.3](#83-time-out)).
 
-### 10.3 Reflector registration
+### 10.7 Reflector registration
 
-With `name` set, the link registers with `usrp-reflector` (`reflector/README.md`). The
+With `name` set, the link registers with `usrp-reflector` ([reflector/README.md](reflector/README.md)). The
 reflector then does not need the address or port of the repeater, and the repeater can
 be behind NAT with no port forwarding.
 
@@ -1797,7 +1944,7 @@ last tone.
 - With `audio.ste_delay_ms = 0`, the start of the first tone goes out before the mute.
   Set `ste_delay_ms` longer than `min_tone_ms` to hide it.
 
-### 11.5 Adjustment
+### 11.5 DTMF decoder tuning
 
 | Condition | Action |
 | --- | --- |
@@ -2045,7 +2192,7 @@ traffic separately and as a total. Kerchunks and time-outs do not count. When lo
 link traffic overlap, the whole time counts for the source that stops last.
 
 The usage command (`38`) and the `{keyups}` and `{minutes}` variables
-([7.5](#75-variables)) speak these values. `usrp-rc` keeps no history: for usage by hour,
+([7.7](#77-variables)) speak these values. `usrp-rc` keeps no history: for usage by hour,
 day or month, use a producer ([Appendix C](#appendix-c-producer-interface)).
 
 ### 12.2 Reset
@@ -2143,17 +2290,17 @@ board sets the pins and the codec device: they have no settings.
 | `rx_carrier` | `cos` | `cos`, `noise` | The COS source. Used when `rx_access` is `cos`, `or` or `and`. |
 | `rx_tone` | None | `input`, `decode` | The CTCSS source. Necessary when `rx_access` is `ctcss`, `or` or `and`. |
 | `rx_tone_hz` | None | EIA CTCSS tones | Necessary when `rx_tone = decode` |
-| `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. Necessary when `rx_carrier = noise`. See [Receive level](#receive-level). |
+| `rx_noise_ref` | Not set | -120 to 0 | Noise with no signal, dBFS. Necessary when `rx_carrier = noise`. See [Receive level](#58-receive-level). |
 | `rx_noise_open` | `5` | 0-60 | Quieting that opens the noise squelch, dB |
 | `rx_noise_close` | `-3` | -60 to 0 | Advanced. Close point, dB relative to `rx_noise_open` |
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
-| `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#receive-level). |
-| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-levels-and-timing). |
+| `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
+| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
-| `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#transmit-level). |
+| `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#59-transmit-level). |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse`, `reverse_180` | See [5.7](#57-transmit-squelch-tail-elimination) |
 | `tx_chicken_ms` | `200` | 20-1000, a multiple of 20 | Length of the chicken burst, ms |
 | `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
@@ -2169,21 +2316,21 @@ default gives audio that operates but is incorrect.
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true`, `false` | The repeater has a link |
 | `start_mode` | `tx` | `off`, `rx`, `tx` | The link mode at start, and after a macro with `link=` reverts. Was `start_on`: `true` is `tx`, `false` is `off`. |
-| `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.1](#101-link-state). |
+| `auto_off_min` | `0` | 0-10080 | Turns the link off after this number of minutes. 0 is off. See [10.1](#101-link-modes). |
 | `auto_off_mode` | `idle` | `idle`, `absolute` | `idle`: minutes with no link traffic. `absolute`: minutes after the link turns on. |
-| `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#link-audio-level). |
+| `send_gain` | `1.0` | 0-10 | Multiplier on local audio to the link. See [Link audio level](#104-link-audio-level). |
 | `receive_gain` | `1.0` | 0-10 | Multiplier on audio from the link |
-| `jitter_prefill_ms` | `40` | 0-300 | Advanced. Link audio held at each link key-up, in 20 ms steps. See [Jitter buffer](#jitter-buffer). |
+| `jitter_prefill_ms` | `40` | 0-300 | Advanced. Link audio held at each link key-up, in 20 ms steps. See [Jitter buffer](#105-jitter-buffer). |
 | `remote_host` | None | | IPv4 address of the USRP peer, for example `127.0.0.1`. Host names are not accepted. Necessary when `enabled` is true. |
 | `remote_port` | `34001` | | Port of the peer |
 | `local_port` | `34002` | | Port on which `usrp-rc` receives |
-| `name` | Empty | 1-16 characters | Registers with `usrp-reflector` under this name. Empty is no registration. See [10.3](#103-reflector-registration). |
+| `name` | Empty | 1-16 characters | Registers with `usrp-reflector` under this name. Empty is no registration. See [10.7](#107-reflector-registration). |
 | `passphrase` | Empty | 1-32 characters, no spaces | The passphrase of the reflector group. Necessary with `name`. |
 | `ct_by_name` | `true` | `true`, `false` | `[link_ct]` selects the courtesy tone for link traffic. A macro can change it. See [8.2](#courtesy-tone-by-link-source). |
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |
-| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#opus-frame-size). |
+| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#102-codec). |
 
 #### `[link_ct]`
 
@@ -2213,7 +2360,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
-| `controller_gain` | `1.0` | 0-10 | Last multiplier on all controller audio. Set it for the transmitter deviation. |
+| `controller_gain` | `1.0` | 0-10 | Last multiplier on all controller audio. See [7.6](#76-levels). |
 | `morse_wpm` | `20` | 5-60 | CW speed, in words per minute. Above 20 with a CW ID causes a warning. See [8.1](#81-identification). |
 | `morse_pitch` | `700` | 100-3400 | CW frequency, in Hz |
 | `morse_level` | `0.9` | 0-2 | CW level |
@@ -2221,12 +2368,10 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `voice_level` | `0.9` | 0-2 | Voice clip level |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
-| `ste_delay_ms` | `0` | 0-2000 | Delay of repeated audio and link audio, for squelch tail elimination. 0 is off. |
-| `lead_trim_ms` | `0` | 0-2000 | Mute at the start of each transmission. 0 is off. |
-| `keyup_delay_ms` | `0` | 0-10000 | Silence after the controller keys the transmitter for its own audio, before that audio. Not used when the transmitter is already on. |
-| `message_gap_ms` | `0` | 0-10000 | Silence between two messages, between repeated audio and a message that follows it, and after the last message before the transmitter drops. `ct_delay` and the hang are silences of their own, so no gap is added to them. |
-
-Levels above 1.0 are permitted, but they can cause clipping.
+| `ste_delay_ms` | `0` | 0-2000 | Delay of local receive audio, for squelch tail elimination. See [6.3](#63-delays-and-gaps). |
+| `lead_trim_ms` | `0` | 0-2000 | Mute at the start of each transmission. See [6.3](#63-delays-and-gaps). |
+| `keyup_delay_ms` | `0` | 0-10000 | Silence before controller audio that keys the transmitter. See [6.3](#63-delays-and-gaps). |
+| `message_gap_ms` | `0` | 0-10000 | Silence between messages. See [6.3](#63-delays-and-gaps). |
 
 ### 13.9 `[dtmf]`
 
@@ -2321,7 +2466,7 @@ A list holds a maximum of 8 names.
 | *name* | None | One line for each producer: `name = lifetime [fallback]`. The lifetime is 1 to 604800 seconds. The fallback is a message name and is optional. A maximum of 16 producers. |
 
 A producer name has letters, digits and `_`. A fallback message cannot contain `{msg:}`
-or producer variables. See [7.7](#77-producer-variables) and
+or producer variables. See [7.9](#79-producer-variables) and
 [Appendix C](#appendix-c-producer-interface).
 
 ### 13.15 `[messages]`, `[macros]` and `[schedule]`
@@ -2509,7 +2654,7 @@ find the cause of a problem.
 | No audio from the link | The link is off. | Look for `link: turned OFF` in the log, or for `start_mode = off`. |
 | The link gets nothing from this repeater | The link is receive only. | Look for `link: turned RX ONLY` in the log, or for `start_mode = rx`. |
 | `link.start_on: renamed` | Old setting name | Change `start_on = true` to `start_mode = tx`, `false` to `off`. |
-| `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#receive-level). |
+| `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#58-receive-level). |
 | `pcm: ... Device or resource busy` at start | Another program uses the codec. | Stop the other program, for example a test with `arecord`. |
 | `pcm: ... Invalid argument` at start | The codec cannot operate at 24000 Hz. | Examine `aplay -l`. The `analog-codec` overlay must be on. |
 | `gpio: ... Permission denied` | `usrp-rc` does not run as root. | Use the installed service. It runs as root. |
@@ -2820,7 +2965,7 @@ wait for it. Anyone can write a producer, in any language, with no change to `us
 
 Producers are third-party extensions. Each author is responsible for their producer: its
 data source, its words, its installation and its support. Each word must be a stock clip
-or a clip that the producer supplies for `user_8k/` ([7.8](#78-site-voice-clips)).
+or a clip that the producer supplies for `user_8k/` ([7.10](#710-site-voice-clips)).
 
 ### C.1 Files
 

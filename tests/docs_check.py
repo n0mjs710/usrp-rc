@@ -2,12 +2,13 @@
 
 - Every link to a heading, [text](#anchor) or [text](FILE.md#anchor), finds the heading.
 - Where a link's text is a section number, [7.5](#75-variables), the heading has it.
+- So does [MANUAL.md](MANUAL.md#58-receive-level) 5.8, the number after the link.
 - "MANUAL.md N.N" in any file names a section that exists.
+- The Contents of MANUAL.md lists each numbered heading of levels 2 and 3, in order.
 
 Run from the repo root: python3 -I tests/docs_check.py
 """
 
-import glob
 import re
 import subprocess
 import sys
@@ -40,6 +41,29 @@ def number(heading):
     return m.group(1) if m else None
 
 
+def contents(path):
+    """Problems with the Contents: the links between '## Contents' and the next '---'."""
+    lines = open(path, encoding="utf-8").read().split("\n")
+    start = lines.index("## Contents")
+    end = lines.index("---", start)
+    listed = [m.groups() for line in lines[start:end]
+              for m in re.finditer(r"\[((?:[^][]|\[[^]]*\])+)\]\(#([^)]+)\)", line)]
+    want, fence = [], False
+    for line in lines[end:]:
+        if line.startswith("```"):
+            fence = not fence
+        m = None if fence else re.match(r"^#{2,3} (.*)$", line)
+        if m and (number(m.group(1)) or m.group(1).startswith("Appendix ")):
+            want.append((m.group(1), slug(m.group(1))))
+    if listed == want:
+        return []
+    out = [f"{path}: Contents does not list the headings. It must be:"]
+    for text, anchor in want:
+        indent = "" if re.match(r"^(\d+\.|Appendix)", text) and not re.match(r"^\d+\.\d", text) else "  "
+        out.append(f"{indent}- [{text}](#{anchor})")
+    return ["\n".join(out)]
+
+
 def main():
     files = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split()
     docs = [f for f in files if f.endswith(".md")]
@@ -49,8 +73,11 @@ def main():
     for f in docs:
         base = f.rsplit("/", 1)[0] + "/" if "/" in f else ""
         text = open(f, encoding="utf-8").read()
-        for m in re.finditer(r"\[([^\]]*)\]\(([^)#\s]*)#([^)\s]+)\)", text):
+        for m in re.finditer(r"\[([^\]]*)\]\(([^)#\s]*)#([^)\s]+)\)(?:\s(\d+(?:\.\d+)*)\b(?!\.\d))?", text):
             label, target, anchor = m.group(1), m.group(2), m.group(3)
+            if label == "MANUAL.md" and m.group(4):  # [MANUAL.md](MANUAL.md#58-receive-level) 5.8
+                label = m.group(4)
+            label = label.strip("`").removeprefix("MANUAL.md ")
             path = f if not target else re.sub(r"[^/]+/\.\./", "", base + target)
             line = text.count("\n", 0, m.start()) + 1
             if path not in heads:
@@ -60,7 +87,7 @@ def main():
             if anchor not in heads[path]:
                 errors.append(f"{f}:{line}: no heading #{anchor} in {path}")
                 continue
-            want = label.strip("`").replace("section ", "")
+            want = label.replace("section ", "")
             got = number(heads[path][anchor])
             if re.fullmatch(r"\d+(\.\d+)*|[A-C]\.\d+", want) and got and want != got:
                 errors.append(f"{f}:{line}: [{label}] links to {got} {heads[path][anchor]!r}")
@@ -75,6 +102,7 @@ def main():
             if m.group(1) not in manual_numbers:
                 line = text.count("\n", 0, m.start()) + 1
                 errors.append(f"{f}:{line}: MANUAL.md has no section {m.group(1)}")
+    errors += contents("MANUAL.md")
     for e in errors:
         print(e)
     print("docs: links and section numbers agree" if not errors else f"docs: {len(errors)} problem(s)")

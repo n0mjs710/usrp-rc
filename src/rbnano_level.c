@@ -1,5 +1,5 @@
 /* The rb-nano level tools, usrp-rc --rx-level and --tx-level: the receive level and the
- * transmit levels, set at the bench with keys. See radio.h and MANUAL.md 5.8. */
+ * transmit levels, set at the bench with keys. See radio.h and MANUAL.md 5.8 and 5.9. */
 
 #include "radio.h"
 #include "rbnano.h"
