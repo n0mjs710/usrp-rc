@@ -382,8 +382,8 @@ typedef struct {
 #define CFG_MAX_DAY_RULES     8
 
 /* One setting changed by a macro. Offsets are into
- * config_t. A list keeps its text, for += and -=; anything else holds the value
- * already parsed, ready to copy in. */
+ * config_t. Everything is parsed at load: a list's names, for =, += and -=, and any
+ * other value as it is stored, ready to copy in. */
 typedef enum { OVERRIDE_SET, OVERRIDE_ADD, OVERRIDE_REMOVE } override_op_t;
 
 typedef struct {
@@ -391,8 +391,12 @@ typedef struct {
     size_t size;
     size_t count_offset;   /* for a list of names; 0 = not a list */
     override_op_t op;      /* add and remove only apply to a list */
-    bool   names;          /* value is message names, as text */
-    char   value[CFG_STR];
+    bool   names;          /* message names */
+    union {
+        char value[CFG_STR];   /* not a list: the value, parsed, ready to copy in */
+        char list[CFG_MAX_ID_ROTATION][CFG_NAME_STR];   /* a list: its names */
+    };
+    int    nnames;
 } config_override_t;
 
 /* [macros]: a named set of changes to the running settings. Executing it writes them all;

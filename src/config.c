@@ -342,10 +342,10 @@ static bool parse_double(const char *s, double *out)
     return s[0] && !*end;
 }
 
-static void read_name_list(const char *value, const char *path, const field_t *f, config_t *cfg)
+/* Names separated by commas into out, up to max of them: an [events] list or a macro's
+ * list value. Each problem is an error at path. Returns how many. */
+static int parse_names(const char *value, const char *path, int max, char (*out)[CFG_NAME_STR])
 {
-    char (*dst)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])((char *)cfg + f->offset);
-    int max = (int)(f->size / CFG_NAME_STR);
     char *copy = strdup(value);
     char *save = NULL;
     int count = 0, seen = 0;
@@ -363,12 +363,18 @@ static void read_name_list(const char *value, const char *path, const field_t *f
         if (strlen(tok) >= CFG_NAME_STR)
             ini_err("%s: '%s' is too long (max %d characters)\n", path, tok, CFG_NAME_STR - 1);
         else if (count < max)
-            strcpy(dst[count++], tok);
+            strcpy(out[count++], tok);
     }
     if (seen > max)
         ini_err("%s: has %d entries (max %d)\n", path, seen, max);
-    *(int *)((char *)cfg + f->count_offset) = count;
     free(copy);
+    return count;
+}
+
+static void read_name_list(const char *value, const char *path, const field_t *f, config_t *cfg)
+{
+    char (*dst)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])((char *)cfg + f->offset);
+    *(int *)((char *)cfg + f->count_offset) = parse_names(value, path, (int)(f->size / CFG_NAME_STR), dst);
 }
 
 static void read_field(const char *value, const char *path, const field_t *f, config_t *cfg)
@@ -1439,8 +1445,12 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         ini_err("%s: more than %d settings\n", path, CFG_MAX_MACRO_SETS);
         return;
     }
-    if (strlen(value) >= sizeof(out->sets[0].value)) {
+    if (f->type != FT_NAME_LIST && strlen(value) >= sizeof(out->sets[0].value)) {
         ini_err("%s: value for %s is too long\n", path, f->key);
+        return;
+    }
+    if (names && f->type != FT_NAME_LIST && strchr(value, ',')) {
+        ini_err("%s: %s takes at most 1 name\n", path, f->key);
         return;
     }
 
@@ -1451,37 +1461,21 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         .op     = op,
         .names  = names,
     };
+    /* Parsed and range-checked exactly as the same line in its own section. */
+    char where[256];
+    snprintf(where, sizeof(where), "%s: %s", path, f->key);
+    int before = ini_errors;
     if (f->type == FT_NAME_LIST) {
-        strcpy(o.value, value);
+        o.nnames = parse_names(value, where, (int)(f->size / CFG_NAME_STR), o.list);
     } else {
-        /* Parsed and range-checked exactly as the same line in its own section. */
-        char where[256];
-        snprintf(where, sizeof(where), "%s: %s", path, f->key);
-        int before = ini_errors;
         read_field(value, where, f, scratch);
-        if (ini_errors != before)
-            return;
         memcpy(o.value, (const char *)scratch + f->offset, f->size);
     }
-    out->sets[out->nsets++] = o;
-
-    if (!names)
-        return;
-    char copy[CFG_STR];
-    strcpy(copy, value);
-    int count = 0;
-    char *save = NULL;
-    for (char *name = strtok_r(copy, ",", &save); name; name = strtok_r(NULL, ",", &save)) {
-        count++;
-        if (strlen(name) >= CFG_NAME_STR)
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
-    }
-    int max = f->type == FT_NAME_LIST ? (int)(f->size / CFG_NAME_STR) : 1;
-    if (count > max)
-        ini_err("%s: %s takes at most %d name(s)\n", path, f->key, max);
+    if (ini_errors == before)
+        out->sets[out->nsets++] = o;
 }
 
-static int name_position(char (*names)[CFG_NAME_STR], int count, const char *name)
+static int name_position(const char (*names)[CFG_NAME_STR], int count, const char *name)
 {
     for (int i = 0; i < count; i++)
         if (strcmp(names[i], name) == 0)
@@ -1507,10 +1501,8 @@ static void apply_override(config_t *cfg, const config_override_t *o)
     if (o->op == OVERRIDE_SET)
         *count = 0;
 
-    char copy[sizeof(o->value)];
-    strcpy(copy, o->value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save)) {
+    for (int i = 0; i < o->nnames; i++) {
+        const char *n = o->list[i];
         int at = name_position(names, *count, n);
         if (o->op == OVERRIDE_REMOVE) {
             if (at >= 0 && *count > min) {
@@ -1540,10 +1532,8 @@ static void revert_override(config_t *cfg, const config_t *base, const config_ov
     int nwas = *(const int *)((const char *)base + o->count_offset);
     int max = (int)(o->size / CFG_NAME_STR);
 
-    char copy[sizeof(o->value)];
-    strcpy(copy, o->value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n && o->op != OVERRIDE_SET; n = strtok_r(NULL, ",", &save)) {
+    for (int i = 0; i < o->nnames && o->op != OVERRIDE_SET; i++) {
+        const char *n = o->list[i];
         int at = name_position(names, *count, n);
         if (name_position(was, nwas, n) >= 0) {
             if (at < 0 && *count < max)
@@ -1852,13 +1842,11 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
         if (c->announce[0] && fn(arg, MACROS_SECTION, c->name, c->announce))
             return true;
         for (int j = 0; j < c->nsets; j++) {
-            if (!c->sets[j].names)
-                continue;
-            char copy[CFG_STR];
-            snprintf(copy, sizeof(copy), "%s", c->sets[j].value);
-            char *save = NULL;
-            for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save))
-                if (strlen(n) < CFG_NAME_STR && fn(arg, MACROS_SECTION, c->name, n))
+            const config_override_t *o = &c->sets[j];
+            if (o->names && !o->count_offset && o->value[0] && fn(arg, MACROS_SECTION, c->name, o->value))
+                return true;
+            for (int k = 0; o->count_offset && k < o->nnames; k++)
+                if (fn(arg, MACROS_SECTION, c->name, o->list[k]))
                     return true;
         }
     }
@@ -1875,17 +1863,6 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
     return false;
 }
 
-static int count_names(const char *value)
-{
-    int count = 0;
-    char copy[CFG_STR];
-    snprintf(copy, sizeof(copy), "%s", value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save))
-        count++;
-    return count;
-}
-
 /* Which macros act together depends on the clock and the operator, so these are warnings about what could
  * happen. At run time, a list simply stops growing at its limit, and the last
  * mandatory ID stays. */
@@ -1899,7 +1876,7 @@ static void check_macro_lists(const config_t *cfg)
                 const config_override_t *o = &cfg->macros[i].sets[j];
                 if (o->offset == offsetof(config_t, events) + CONFIG_LISTS[l].names
                     && o->op == OVERRIDE_ADD)
-                    most += count_names(o->value);
+                    most += o->nnames;
             }
         if (most > CFG_MAX_ID_ROTATION)
             LOGW("config: macros: += could put more than %d names in %s; any past that are left out\n",
@@ -1911,20 +1888,14 @@ static void check_macro_lists(const config_t *cfg)
             const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset != offsetof(config_t, events.mandatory_ids))
                 continue;
-            if (o->op == OVERRIDE_SET && !o->value[0])
+            if (o->op == OVERRIDE_SET && o->nnames == 0)
                 LOGW("config: macros.%s: mandatory_ids= leaves no mandatory ID, so it will use impolite_id\n",
                      cfg->macros[i].name);
             if (o->op != OVERRIDE_REMOVE)
                 continue;
             int kept = 0;
-            for (int n = 0; n < ev->n_mandatory_ids; n++) {
-                char list[CFG_STR + 2];
-                char want[CFG_NAME_STR + 2];
-                snprintf(list, sizeof(list), ",%s,", o->value);
-                snprintf(want, sizeof(want), ",%s,", ev->mandatory_ids[n]);
-                if (!strstr(list, want))
-                    kept++;
-            }
+            for (int n = 0; n < ev->n_mandatory_ids; n++)
+                kept += name_position(o->list, o->nnames, ev->mandatory_ids[n]) < 0;
             if (ev->n_mandatory_ids > 0 && kept == 0)
                 LOGW("config: macros.%s: mandatory_ids-= would remove every ID; the last one stays\n",
                      cfg->macros[i].name);
@@ -2331,7 +2302,7 @@ static void validate(const ini_t *es, const config_t *cfg)
     for (int i = 0; i < cfg->nmacros; i++)
         for (int j = 0; j < cfg->macros[i].nsets; j++) {
             const config_override_t *o = &cfg->macros[i].sets[j];
-            if (o->offset == offsetof(config_t, events.tail_messages) && o->value[0])
+            if (o->offset == offsetof(config_t, events.tail_messages) && o->nnames > 0)
                 tail_used = true;
             if (o->offset == offsetof(config_t, timers.tail_every) && *(const int *)o->value > 0)
                 tail_counted = true;
