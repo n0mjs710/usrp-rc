@@ -99,7 +99,12 @@ $(HARNESS): $(BUILDDIR)/tests/port_harness.o $(HARNESS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 JITTER_TEST = $(BUILDDIR)/tests/jitter_buffer_test
-JITTER_TEST_OBJS = $(BUILDDIR)/src/jitter_buffer.o $(BUILDDIR)/src/usrp_protocol.o
+JITTER_TEST_OBJS = $(BUILDDIR)/src/jitter_buffer.o
+
+USRP_TEST = $(BUILDDIR)/tests/usrp_test
+
+$(USRP_TEST): $(BUILDDIR)/tests/usrp_test.o $(BUILDDIR)/src/usrp_protocol.o
+	$(CC) $(LDFLAGS) -o $@ $^
 
 $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^
@@ -149,10 +154,11 @@ rbnano-loop: $(RBNANO_LOOP)
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) \
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) \
        $(SETTINGS_LIST)
 	./$(HARNESS)
 	./$(JITTER_TEST)
+	./$(USRP_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
