@@ -4,9 +4,8 @@
 of counties and zones from `api.weather.gov`, and writes them as voice-clip words for
 usrp-rc.
 
-This is a sample producer. It shows how a producer can open a schedule window. It is
-not part of usrp-rc, and usrp-rc does not need it. For the producer interface, see
-MANUAL.md Appendix C.
+This is a sample producer, not part of usrp-rc. It shows how a producer can open a
+schedule window. For the producer interface, see MANUAL.md Appendix C.
 
 ## Output
 
@@ -31,8 +30,8 @@ TORNADO WARNING D G _ TORNADO WATCH D G _ TORNADO WATCH S N
   producer writes only the phrases that fit, from the start of the list, and records
   `LEFT OUT` in the log.
 - The file's mtime is the time of the run.
-- A word with no clip is recorded in the log as `NO CLIP`. usrp-rc does not play a field
-  that has a word with no clip. Add the clip to `user_8k/`, or change the words.
+- A word with no clip is recorded in the log as `NO CLIP`, and usrp-rc then does not play
+  the field. Add the clip to `user_8k/`, or change the words.
 
 ### When the fetch fails
 
@@ -88,8 +87,8 @@ event names. For the list, see `https://api.weather.gov/alerts/types`.
 ## Installation
 
 The producer runs from a systemd timer, one time each minute. usrp-rc examines schedule
-windows one time each minute, so a faster timer gives no advantage. For the function of
-the `.service` and `.timer` files, see the METAR producer README.
+windows one time each minute, so a faster timer gives no advantage. Enable the timer, not
+the service.
 
 ### 1. Install the producer
 
@@ -147,8 +146,8 @@ alert = {nws.alerts} alert_tail announce=weather_alert
 - If the alerts change while the window is open, for example a warning after a watch,
   the next tail message says the new alerts. The window does not open again, thus
   `announce=` does not play again.
-- Do not use another window that changes `tail_every` or `tail_min_interval` at the same
-  time. When one window closes, these settings load from the configuration file.
+- Do not let another window that changes `tail_every` or `tail_min_interval` overlap this
+  one (MANUAL.md 9.6).
 
 Then examine the configuration and restart:
 

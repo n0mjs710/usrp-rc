@@ -1,8 +1,21 @@
 # Upgrading usrp-rc
 
-This document lists the configuration changes necessary for each new version. After
-each change, examine the configuration with `usrp-rc --check <file>`. `--check` shows
-each out-of-date setting by line number.
+This document lists the configuration changes necessary for each new version. Read each
+version between the installed one (`usrp-rc --version`) and the new one.
+
+To upgrade, from the source directory:
+
+```bash
+git pull
+make clean && make
+sudo make install
+sudo systemctl daemon-reload
+usrp-rc --check
+sudo systemctl restart usrp-rc
+```
+
+`make install` keeps the configuration. `--check` shows each out-of-date setting by line
+number: correct them, then do `--check` again before the restart.
 
 ## Next version (not released)
 
@@ -36,7 +49,7 @@ These changes apply when you update from 2.0.
 | Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
-| Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.3 |
+| Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.7 |
 | `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
 
 ### Other changes
@@ -97,7 +110,7 @@ These changes apply when you update from 1.2.
 
    Examine windows that overlap and change the same setting. The close of each window now
    loads the value from the configuration file, also if another window is open. See
-   MANUAL.md 9.1.
+   MANUAL.md 9.6.
 
 3. To reset the usage count each day, add this. Without a reset, the count is never reset.
 
@@ -148,13 +161,13 @@ These changes apply when you update from 1.2.
 | One-shot schedule entries | `once` in a `[schedule]` line | 9.6 |
 | Many schedule entries for one macro | `[schedule]` | 9.6 |
 | Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 12.2 |
-| Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 7.5 |
+| Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 7.7 |
 | Radio direct through the Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. Existing configurations are not changed: the default is `mmdvm`. | `[radio] interface = rb-nano`, `[rb-nano]` | 5 |
 | Time-out warning: a message again and again before a time-out, 20 s by default | `timers.timeout_warning`, `events.timeout_warning_message` | 8.3.1 |
 | Any message as the DTMF cover | `dtmf.cover_message` | 11.4 |
 | Three link modes: off, receive only and transmit. Codes `70` status, `71` receive only, `72` transmit, `73` off | `link.start_mode`, `dtmf.link_rx_code`, `events.ct_link_rx_message`, `events.link_rx_message`, `link=rx` in `[macros]` | 10.1 |
-| Link audio levels, each way | `link.send_gain`, `link.receive_gain` | 10.1 |
-| Link jitter buffer prefill (advanced) | `link.jitter_prefill_ms` | 10.1 |
+| Link audio levels, each way | `link.send_gain`, `link.receive_gain` | 10.4 |
+| Link jitter buffer prefill (advanced) | `link.jitter_prefill_ms` | 10.5 |
 | User commands on and off: prefix + `11` and `12` | `dtmf.user_commands` | 11.7 |
 | A leading `*` passes the DTMF after it, unmuted, to the end of the transmission | `dtmf.star_unmute` | 11.4 |
 | Test tone: prefix + `80` + Hz + dB + seconds | None | 11.7 |
@@ -200,15 +213,6 @@ These changes apply when you update from 1.2.
 
 These changes apply when you update from 1.1. No configuration change is necessary.
 
-### New functions
-
-| Function | Setting | MANUAL.md |
-| --- | --- | --- |
-| Link auto-off: turn the link off after a time with no traffic, or after a time on | `[link]` `auto_off_min`, `auto_off_mode` | 8.1 |
-| A schedule window turns the link on or off | `link=on`, `link=off` in a `[schedule]` line | 7.2 |
-| Start and stop a window by command: prefix + `19` + id + `1` or `0` | `id=NN` in a `[schedule]` line | 7.5 |
-| A window that opens only by command, for example a severe weather net | `id=NN` and no days, times or field | 7.5 |
-
 ### Changes in operation
 
 - The log line for a link change shows the state in capitals and the reason, for example
@@ -244,31 +248,13 @@ These changes apply when you update from 1.0.
    start 1.1 on the air. No other `[dtmf]` code can start with the prefix. `--check`
    shows the conflict.
 
-4. The service file changed: it now makes `/run/usrp-rc` for the control terminal. After
-   `sudo make install`, do `sudo systemctl daemon-reload`, then restart the service.
+4. The service file changed: it now makes `/run/usrp-rc` for the control terminal.
    `make install` creates the group `usrp-rc` and adds the user `mmdvm` to it. For each
    other control operator, do `sudo usermod -aG usrp-rc <user>`.
 
 5. The new read command has the prefix `4` by default. No other `[dtmf]` code can
    start with `4`. If a code starts with `4`, change that code, or set `read_prefix` to
    a different prefix or to empty. `--check` shows the conflict.
-
-### New functions
-
-| Function | Setting | MANUAL.md |
-| --- | --- | --- |
-| Read a message by DTMF: `4` + two digits | `[dtmf]` `read_prefix`, `read_00` to `read_99` | 2.9 |
-| Control operator commands behind a prefix | `[dtmf]` `control_op_prefix` | 9.7 |
-| Send an ID of each type by DTMF: prefix + `33` + type | `[dtmf]` `control_op_prefix` | 9.7 |
-| A message inside a message | `{msg:name}` in a `voice:` part | 5.6 |
-| Words from a producer, a separate program, for example a weather report | `[external]`, `{producer.field}` | 5.7, Appendix C |
-| DTMF keys in a message, for example to page a radio | `dtmf:` parts | 5.4 |
-| A schedule window that a producer field opens | `{producer.field}` in a `[schedule]` line | 7.9 |
-| A message that keys the repeater when a window opens | `announce=` in a `[schedule]` line | 7.8 |
-| Control terminal: DTMF entries, the live log and the repeater state, on the host | `usrp-crx`; `[crx]` `socket` | 9.9 |
-
-A sample METAR weather producer is in `producers/metar/`. Its README gives the
-installation.
 
 ### Changes in operation
 
@@ -308,14 +294,6 @@ These changes apply when you update from 1.0b.
 
 `libsystemd-dev` is no longer necessary to build `usrp-rc`.
 
-### New functions
-
-- Echo test: enter `30`, then key up and talk. The repeater plays back the first 10
-  seconds of that transmission. It does not go to the link, and DTMF commands in it
-  are ignored. See MANUAL.md 2.7. The new
-  `[events]` `echo_message` and `echo_cancel_message` are its prompt and the reply when
-  no station keys up.
-
 ### Changes in operation
 
 - When the repeater is timed out or down, it accepts only the repeater command. Other
@@ -344,18 +322,12 @@ These changes apply when you update from 1.0b.
 ## 1.0b (November 2026)
 
 Version 1.0b is the first numbered version. It adds DTMF control, the schedule and new
-configuration rules. These changes apply when you update from a `main` before 1.0b. To
-see the installed version, enter `usrp-rc --version`.
+configuration rules. These changes apply when you update from a `main` before 1.0b.
 
 ### Necessary changes
 
-1. Install the service file again, and reload systemd. The usage statistics need a
-   state directory with write access.
-
-   ```bash
-   sudo make install
-   sudo systemctl daemon-reload
-   ```
+1. The service file changed: the usage statistics need a state directory with write
+   access.
 
 2. In `[events]`, change this setting name. `usrp-rc` does not start with the old name.
 
@@ -387,39 +359,6 @@ see the installed version, enter `usrp-rc --version`.
    `regen_code`, because these two take each key after them, also `#` and `D`, until
    the unkey. With the default prefix `5`, change each code that starts with `5`.
    `--check` shows each code to change.
-
-### New functions
-
-These functions are off, or operate as before, until they are set. For each function,
-see [MANUAL.md](MANUAL.md).
-
-| Function | Setting |
-| --- | --- |
-| DTMF commands | `[dtmf]` `enabled = true` |
-| DTMF regen: send DTMF over the air and over the link | `[dtmf]` `regen_code` |
-| Link off at start | `[link]` `start_on = false` |
-| Different courtesy tone when the link is off | `[events]` `ct_link_off_message` |
-| Reply to link commands when the repeater has no link | `[events]` `link_none_message` |
-| Tail messages, which rotate through a list | `[events]` `tail_messages` |
-| Minimum time between tail messages | `[timers]` `tail_min_interval` |
-| Separate time-out for link traffic | `[timers]` `link_timeout` |
-| Repeater down and up by DTMF (no code by default) | `[dtmf]` `repeater_code` |
-| Settings that change by time and day | `[schedule]` section |
-| No courtesy tone, or no tail at all | `[events]` `ct_*_message` empty; for no tail, also `[timers]` `ct_delay = 0`, `hang = 0` |
-| Different location for usage statistics, or memory only | `[stats]` `file` |
-
-When DTMF is enabled, these commands operate by default. An empty code disables its
-command.
-
-| Code | Command | Setting |
-| --- | --- | --- |
-| `5` + digits | Says the digits | `pad_test_prefix` |
-| `39` | Says the time | `time_code` |
-| `38` | Says the usage for the last 24 hours | `stats_code` |
-| `72` | Turns the link on | `link_on_code` |
-| `73` | Turns the link off | `link_off_code` |
-| `70` | Says the link state, without a change | `link_status_code` |
-| Not set | Repeater down (code + 0) and up (code + 1) | `repeater_code` |
 
 ### Changes in operation
 

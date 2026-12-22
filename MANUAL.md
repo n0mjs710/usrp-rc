@@ -491,7 +491,7 @@ that the modem does with MMDVM: noise squelch, CTCSS and STE.
 | Item | Requirement |
 | --- | --- |
 | Computer | NanoPi NEO (Allwinner H3) with Armbian. `analog-codec` overlay on, `uart1` overlay off. For the setup, see [README.md](README.md#rb-nano-setup). |
-| Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. It does not resample. |
+| Codec | The H3 internal codec at 24000 Hz. `usrp-rc` sets this rate on the hardware device. |
 | Interface board | rb-nano, or an equivalent board |
 
 Connections on the NanoPi NEO:
@@ -1064,8 +1064,7 @@ Listen to each new message on the air.
 
 After validation, `usrp-rc` keeps only the messages that an `[events]` setting, a
 macro, a schedule entry, a `read_NN` setting, a producer fallback or a `{msg:}` reference
-names. Unused messages and unused catalog tones use no memory. At start and at `--check`,
-`usrp-rc` shows the two quantities:
+names. At start and at `--check`, `usrp-rc` shows the two quantities:
 
 ```text
 usrp-rc: 34 messages defined, 9 in use
@@ -1847,8 +1846,7 @@ controllers.
 | `123` `19` NN | Execute the macro with `id=NN` that has nothing to revert | Its `announce=`, if set |
 | `123` `80` FFFF DD S | Test tone: FFFF Hz, DD dB below full scale, for S seconds | The tone |
 
-`00`, `01`, `11`, `12` and `33` are the ACC codes for the same functions. `19` is an ACC autopatch
-code, a function `usrp-rc` does not have. For macros, see
+`00`, `01`, `11`, `12` and `33` are the ACC codes for the same functions. For macros, see
 [9.5](#95-execute-and-revert-by-command).
 
 - After the prefix, a code can reuse the digits of a user code.

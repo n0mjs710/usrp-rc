@@ -61,10 +61,16 @@ A protocol on each side — see [README.md](README.md) for the operator-facing v
 
 - **link side** — USRP (`src/usrp_protocol.{c,h}`), PCM or Opus. With
   `link.name` set, the link also sends a registration PING every 15 s (not
-  while keyed) and logs the reflector's reply; see `reflector/README.md` §5.
+  while keyed) and logs the reflector's reply; see [Reflector packets](#reflector-packets).
   The reflector names the talker in a TEXT packet (`SRC name`) with each key and
   unkey. `usrp_source()` reads it; the port keeps the name until the next courtesy
   tone, which `[link_ct]` picks by it.
+
+The controller's audio is 8 kHz, 160-sample frames, on both interfaces. The rb-nano
+codec runs at 24 kHz; `fm_dsp.c` converts at the interface. With MMDVM, the ceiling
+is set by the modem, not by either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
+samples per three bytes) and band-limited to 300–2700 Hz, so there is no
+audio-quality headroom to be won on the mmdvm side by changing framing.
 
 ## usrp-reflector
 
@@ -78,13 +84,32 @@ UDP sockets on localhost (`reflector/tests/reflector_test.py`).
 A change to any of those shared files affects both programs. The top-level
 `make check` also runs the reflector's tests and the sample producers' tests.
 
-The controller's audio is 8 kHz, 160-sample frames, on both interfaces. The rb-nano
-codec runs at 24 kHz; `fm_dsp.c` converts at the interface. With MMDVM, the ceiling
-is set by the modem, not by either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
-samples per three bytes) and band-limited to 300–2700 Hz, so there is no
-audio-quality headroom to be won on the mmdvm side by changing framing.
+### Reflector packets
+
+Registration uses the USRP PING packet (type 3): the 32-byte USRP header with all fields
+0 except `type`, then NUL-terminated ASCII strings.
+
+| Direction | Strings |
+| --- | --- |
+| Repeater to reflector | The name, then the passphrase |
+| Reflector to repeater | `REGISTERED` or `REJECTED` |
+
+The reflector takes PING, TEXT, DTMF and all other packets that are not audio before the
+floor. They are never relayed, and a PING from the talker does not end its transmission.
+A PING with no strings is a keepalive: it keeps a binding, but does not make one.
+
+The reflector names the talker in a USRP TEXT packet (type 2): the 32-byte USRP header
+with all fields 0 except `type`, then `SRC name` and a NUL. The name is the name of the
+talker in the reflector: its `link.name`, or its line in `[repeaters]`. The reflector sends
+this packet immediately before the first audio packet of each transmission, and
+immediately before each unkey. This includes the unkey that the reflector sends when the
+floor times out. Only registered repeaters get the packet. A static repeater does not.
 
 ## DTMF control
+
+The reference controllers are the ACC RC-96 (command structure and behavior) and
+the Arcom RC-210 (mute timer, tail message triggers). Their macro sets, patches,
+and multi-port routing are deliberately not the model here.
 
 `src/dtmf.c` finds tones and `src/command.c` turns them into commands and
 mutes. Neither has a clock of its own: both count the 20 ms audio frames they
@@ -140,10 +165,6 @@ close were probably overdeviated users. Margins to watch if keys stop decoding:
 twist reached +7.5 dB against the 8 dB limit, and half balance 0.53 against 0.5. A
 2nd-harmonic limit would reject more voice, but keys 6 and B read about -13.6 dB
 there, as 1477 Hz leaks into the 2 x 770 Hz bin.
-
-The reference controllers are the ACC RC-96 (command structure and behavior) and
-the Arcom RC-210 (mute timer, tail message triggers). Their macro sets, patches,
-and multi-port routing are deliberately not the model here.
 
 ## State and timers
 
@@ -267,13 +288,33 @@ The NanoPi NEO stays the target on purpose: it has fewer resources than a typica
 Raspberry Pi, so a controller that runs well there also runs on older and simpler
 SBCs.
 
+## The stock vocabulary
+
+The stock voice is the Texas Instruments LPC speech vocabulary. For decades, this voice
+has been familiar on amateur repeaters through ACC controllers and others that used TI
+speech chips.
+
+The clips in `vocab_8k/` are not recordings of a controller. Each word was rendered
+directly from its LPC data by an emulation of the TMS5220 speech synthesizer, from the
+[TI LPC Speech Tools](https://github.com/n0mjs710/lpc) project:
+
+- The synthesis core is a port of the MAME `tms5220` core. Its ROM tables were verified
+  against decapped TMS5220 and TMS5220C dies. It reproduces the behavior of the chip at
+  the sample level, to the 8-bit DAC output.
+- The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
+  Where more than one recording of a word existed, the best one was selected by
+  listening. Misnamed words were corrected.
+- The set is curated for repeater use. Words are added when a use for them is found.
+  A word can also serve for another word that sounds the same: `DO` is also "dew".
+
+In a side-by-side comparison with an ACC controller, the two voices cannot be told apart.
+
 ## Regenerating `vocab_8k/` from source audio
 
 `vocab_8k/` is committed to the repo pre-built, converted from renders made with
 [TI LPC Speech Tools](https://github.com/n0mjs710/lpc) to the 8 kHz mono S16LE both
 audio paths use — a normal clone and build never needs `sox` or the 48 kHz source.
-The set is curated: words are added as uses for them turn up. MANUAL Appendix B lists
-every clip, so update it when the set changes.
+MANUAL Appendix B lists every clip, so update it when the set changes.
 Only regenerate the clips if the reference vocabulary itself changes:
 
 ```bash

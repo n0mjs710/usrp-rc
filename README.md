@@ -21,23 +21,23 @@ AllStarLink, SvxLink and similar projects are networks, and they do networking w
 usrp-rc is about the local repeater: local control, and only what a fast, great-sounding
 repeater needs.
 
-It is a C program with one library dependency (Opus), and all audio and control run in one thread. Each received audio
-frame is repeated the moment it arrives, with no buffering of its own beyond an optional
-squelch-tail delay. So it adds very little latency, and it leaves the host free for
-MMDVM-Host and anything else running there. When you want a network, link usrp-rc to one.
+It is a C program with one library dependency (Opus), and all audio and control run in
+one thread. Each received audio frame is repeated the moment it arrives, with no buffering
+of its own beyond an optional squelch-tail delay. So it adds very little latency, and it
+leaves the host free for MMDVM-Host and anything else running there. When you want a
+network, link usrp-rc to one.
 
 *The name: USRP is the protocol it speaks, and RC means repeater controller.* By Cort
 Buffington, N0MJS.
 
 For operation and the settings reference, see [MANUAL.md](MANUAL.md).
 
-Version: 2.0. To update from 1.2 or an earlier version, see [UPGRADE.md](UPGRADE.md).
+Version: 2.0. To update from an earlier version, see [UPGRADE.md](UPGRADE.md).
 
 ## Contents
 
 - [Why usrp-rc](#why-usrp-rc)
 - [Description](#description)
-- [Functional overview](#functional-overview)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [MMDVM-Host integration](#mmdvm-host-integration)
@@ -50,67 +50,31 @@ Version: 2.0. To update from 1.2 or an earlier version, see [UPGRADE.md](UPGRADE
 
 ## Description
 
-`usrp-rc` is one compiled C program. Audio and control run in one thread; only the statistics file is written from a second one. It has two ports:
-
 | Port | Protocol | Connects to |
 | --- | --- | --- |
 | radio | MMDVM-Host FM Network protocol, or the codec and GPIO lines of the rb-nano interface board | MMDVM-Host, usually on the same computer, or the radio through the interface board |
 | link | USRP, with PCM or Opus audio. Opus works with `usrp-reflector` and rusrp. | A USRP reflector or hub, or an AllStarLink (ASL) node in USRP mode |
 
-`reflector/` holds `usrp-reflector`, a USRP conference bridge for usrp-rc repeaters. A
-repeater registers with it by name and passphrase, so the reflector needs no repeater
-address and NAT needs no port forwarding. It is built and installed separately: see
-[reflector/README.md](reflector/README.md).
+A key-up on either port opens the repeater. Local traffic has priority over link traffic.
 
 The controller functions are:
 
-- Station identification: initial, mandatory, anxious and impolite IDs
-- Courtesy tones, with different tones for local traffic, link traffic and link off
-- Hang timer, kerchunk filter and time-out timer
+- Station identification: initial, mandatory, kerchunk, anxious and impolite IDs
+- Courtesy tones for local traffic in each link mode, and for link traffic by source
+- Hang timer, kerchunk filter and time-out timer with a warning
 - Squelch tail elimination, on receive and on transmit (rb-nano)
 - rb-nano: noise squelch, CTCSS decode and encode, and audio processing, with no MMDVM
 - CW, voice, tone and DTMF messages, and tail messages
 - Macros that change settings, by command or by a clock and calendar schedule
-- Schedule windows that a producer opens, for example a site alarm that
-  keys the repeater with an announcement
-- DTMF commands, DTMF regen to send commands over the link, and an echo test
-- Messages with words from separate programs (producers), for example a weather report
-  read by DTMF. Producers are third-party extensions. Sample producers are in
-  `producers/`: METAR weather (`metar/`) and NWS alerts (`nws/`).
+- DTMF commands, DTMF regen to send commands over the link, an echo test, and a control
+  terminal on the computer
+- Words from separate programs (producers) in messages and schedule windows, for example
+  a weather report or a site alarm. Sample producers are in `producers/`: METAR weather
+  and NWS alerts.
 - Usage statistics
 
-All controller functions operate locally. They do not need a network connection or a
-remote ASL server.
-
-> **Note:** MMDVM interface: earlier versions connected to MMDVM-Host with USRP. In 2026,
-> MMDVM-Host removed its USRP support. FM moved to its own protocol and a separate
-> gateway program. `usrp-rc` uses that protocol directly. The audio format did not change:
-> 8 kHz, 20 ms frames. The link port continues to use USRP.
-
-## Functional overview
-
-```text
-Radio interface               usrp-rc                         Network
-(MMDVM-Host or rb-nano)
-
- receiver ───► [radio RX] ─┬─────────────────────────► [link TX] USRP
-                           │                           STE-delayed uplink
-                           │   repeater controller
-                           │
- transmitter ◄ [radio TX] ◄┴─────┬───────────────────── [link RX] USRP
-                                 │                     jitter-buffered
-             controller audio (IDs, CT, time-out, hang)
-```
-
-| Audio | Source | Destination |
-| --- | --- | --- |
-| Local receive audio | radio RX | radio TX (repeat) and link TX (uplink) |
-| Link receive audio | link RX, through a jitter buffer | radio TX |
-| Controller audio | `usrp-rc` | radio TX |
-
-A key-up on either port opens the repeater, and link traffic gets its own courtesy tone.
-Local traffic has priority over link traffic ([MANUAL.md](MANUAL.md#106-traffic-priority)
-10.6).
+`reflector/` holds `usrp-reflector`, a USRP conference bridge for usrp-rc repeaters. It is
+built and installed separately: see [reflector/README.md](reflector/README.md).
 
 ## Requirements
 
@@ -252,13 +216,9 @@ the ports to agree with `MMDVM-Host.ini`.
 ## rb-nano setup
 
 With `[radio] interface = rb-nano`, `usrp-rc` connects to the radio through the
-Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. For the functions
-and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
-
-| Item | Requirement |
-| --- | --- |
-| Computer | NanoPi NEO, Armbian (Debian) |
-| Interface board | Repeater-Builder NanoPi NEO interface board (rb-nano) |
+Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. The computer is a
+NanoPi NEO with Armbian. For the functions and the settings, see
+[MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 
 ### Procedure
 
@@ -274,7 +234,7 @@ and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
 2. Make sure that the codec is present. `aplay -l` shows `H3 Audio Codec`.
 3. Install the program. See [Installation](#installation).
 4. Set the receive level, and with a noise squelch, read `rx_noise_ref`. See
-   [MANUAL.md](MANUAL.md#58-receive-level), Receive level.
+   [MANUAL.md](MANUAL.md#58-receive-level) 5.8.
 5. Set the interface and the radio wiring. Replace the values with those of the radio:
 
    ```bash
@@ -296,7 +256,7 @@ and the settings, see [MANUAL.md](MANUAL.md#5-rb-nano-interface) section 5.
    ```
 
 6. Set the transmit levels and the repeat level. See
-   [MANUAL.md](MANUAL.md#59-transmit-level), Transmit level.
+   [MANUAL.md](MANUAL.md#59-transmit-level) 5.9.
 7. Start the service, and start it at boot:
 
    ```bash
@@ -324,11 +284,10 @@ sudo systemctl start usrp-rc
 
 ## Configuration
 
-The configuration file is `/etc/usrp-rc/usrp-rc.conf`. `usrp-rc.conf.sample` is a basic
-configuration for a typical repeater. `usrp-rc.conf.full` lists every setting at its
-default. For a complete basic example, the format, and how to check and apply a change, see
-[MANUAL.md](MANUAL.md#3-configuration-file) section 3. `usrp-rc` does not start if the
-configuration has errors.
+Edit `/etc/usrp-rc/usrp-rc.conf` ([Installed files](#installed-files)). For the format,
+and how to check and apply a change, see [MANUAL.md](MANUAL.md#3-configuration-file)
+section 3. At a new site, set at least `callsign`, the IDs in `[events]`, the link peer in
+`[link]`, and `control_op_prefix` before `[dtmf] enabled = true`.
 
 ## Operation
 
@@ -364,26 +323,9 @@ source directory. To stop it, push Ctrl+C.
 
 To add a site clip, see [MANUAL.md](MANUAL.md#710-site-voice-clips) 7.10.
 
-### Origin of the stock vocabulary
-
-The stock voice is the Texas Instruments LPC speech vocabulary. For decades, this voice
-has been familiar on amateur repeaters through ACC controllers and others that used TI
-speech chips.
-
-The clips in `vocab_8k/` are not recordings of a controller. Each word was rendered
-directly from its LPC data by an emulation of the TMS5220 speech synthesizer, from the
-[TI LPC Speech Tools](https://github.com/n0mjs710/lpc) project:
-
-- The synthesis core is a port of the MAME `tms5220` core. Its ROM tables were verified
-  against decapped TMS5220 and TMS5220C dies. It reproduces the behavior of the chip at
-  the sample level, to the 8-bit DAC output.
-- The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
-  Where more than one recording of a word existed, the best one was selected by
-  listening. Misnamed words were corrected.
-- The set is curated for repeater use. Words are added when a use for them is found.
-  A word can also serve for another word that sounds the same: `DO` is also "dew".
-
-In a side-by-side comparison with an ACC controller, the two voices cannot be told apart.
+The stock voice is the Texas Instruments LPC vocabulary of the ACC controllers, rendered
+from the LPC data by a TMS5220 emulation ([TI LPC Speech Tools](https://github.com/n0mjs710/lpc)).
+For its origin, see [DEVELOPMENT.md](DEVELOPMENT.md#the-stock-vocabulary).
 
 ## Limits and exclusions
 
@@ -400,6 +342,5 @@ This version does not include:
 | [MANUAL.md](MANUAL.md) | Operation and settings reference: DTMF commands, messages, events, macros, schedule and all settings |
 | [UPGRADE.md](UPGRADE.md) | Changes between versions |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Program internals and the rebuild of the stock vocabulary |
-| [user_8k/README.md](user_8k/README.md) | Preparation of voice clips |
 | [usrp-rc.conf.sample](usrp-rc.conf.sample) | Basic configuration for a typical repeater |
 | [usrp-rc.conf.full](usrp-rc.conf.full) | Every setting, at its default |
