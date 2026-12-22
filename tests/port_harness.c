@@ -132,7 +132,7 @@ static bool tick(port_t *p)
 
     int16_t frame[160] = {0};
     bool have_ctrl_content = false;
-    if (!port_mmdvm_gate_open(p) && !port_link_gate_open(p)) {
+    if (!port_local_gate_open(p) && !port_link_gate_open(p)) {
         port_ctrl_pull(p, frame, g_now);
         have_ctrl_content = true;
     }
@@ -194,7 +194,7 @@ static int measure_gap_after_current_run(port_t *p, int max_ms)
     return elapsed - gap_start;
 }
 
-static void key_local(port_t *p, bool active) { port_on_mmdvm_keyup(p, active, g_now); }
+static void key_local(port_t *p, bool active) { port_on_local_keyup(p, active, g_now); }
 
 /* ── scenario scaffolding ─────────────────────────────────────────────── */
 
@@ -1031,7 +1031,7 @@ static int warning_ms(port_t *p, int ms)
     for (int t = 0; t < ms; t += TICK_MS) {
         g_now += TICK_MS;
         port_check_timers(p, g_now);
-        if (!port_mmdvm_gate_open(p) && !port_link_gate_open(p))
+        if (!port_local_gate_open(p) && !port_link_gate_open(p))
             continue;
         int16_t frame[160] = {0};
         port_mix_apply(p, frame, g_now);
@@ -1153,7 +1153,7 @@ static bool scenario_timeout_per_source(config_t *base, vocab_cache_t *vocab)
     RUN_CAPTURED(&cfg, {
         link_key(p, true); wait_ms(p, 11000);
         key_local(p, true); wait_ms(p, 20);
-        CHECK(port_mmdvm_gate_open(p) && port_ptt(p), "with the link stuck and timed out, a local station is repeated");
+        CHECK(port_local_gate_open(p) && port_ptt(p), "with the link stuck and timed out, a local station is repeated");
         wait_ms(p, 3000); key_local(p, false);
         wait_ms(p, 3000);
         CHECK(!port_ptt(p), "... and after its tail, the transmitter drops while the link is still stuck");
@@ -1164,7 +1164,7 @@ static bool scenario_timeout_per_source(config_t *base, vocab_cache_t *vocab)
 
     RUN_CAPTURED(&cfg, {
         key_local(p, true); wait_ms(p, 11000);
-        CHECK(!port_mmdvm_gate_open(p) && port_local_timed_out(p), "a stuck local carrier times out and goes nowhere");
+        CHECK(!port_local_gate_open(p) && port_local_timed_out(p), "a stuck local carrier times out and goes nowhere");
         link_key(p, true); wait_ms(p, 20);
         CHECK(port_link_gate_open(p) && port_ptt(p), "... while link traffic is still repeated");
         wait_ms(p, 2000); link_key(p, false); wait_ms(p, 3000);
@@ -1216,7 +1216,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
 
     cap_start();
     key_local(p, true); wait_ms(p, 20);
-    CHECK(!port_ptt(p) && !port_mmdvm_gate_open(p), "down, local traffic isn't repeated (or sent to the link)");
+    CHECK(!port_ptt(p) && !port_local_gate_open(p), "down, local traffic isn't repeated (or sent to the link)");
     port_on_link_keyup(p, true, g_now); wait_ms(p, 20);
     CHECK(!port_ptt(p) && !port_link_gate_open(p), "down, link traffic isn't repeated");
     wait_ms(p, 15000);
@@ -1233,7 +1233,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     CHECK(port_ptt(p), "coming up keys up for the reply");
     wait_until_idle(p, 8000);
     key_local(p, true); wait_ms(p, 20);
-    CHECK(port_mmdvm_gate_open(p) && port_ptt(p), "up again, local traffic is repeated");
+    CHECK(port_local_gate_open(p) && port_ptt(p), "up again, local traffic is repeated");
     key_local(p, false); wait_until_idle(p, 8000);
     port_destroy(p);
 
@@ -1244,7 +1244,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     CHECK(!port_ptt(p), "restored down at startup, nothing is repeated");
     port_set_repeater_down(p, false, test_reply(800), 800, g_now);
     wait_ms(p, 20);
-    CHECK(port_mmdvm_gate_open(p) && port_ptt(p), "up while still keyed: the station is repeated at once");
+    CHECK(port_local_gate_open(p) && port_ptt(p), "up while still keyed: the station is repeated at once");
     key_local(p, false);
     CHECK(wait_until_idle(p, 8000), "... and the tail finishes normally");
     port_destroy(p);

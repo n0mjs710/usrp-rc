@@ -209,7 +209,7 @@ static void on_port_ptt(void *arg, bool active, const char *reason)
 static void radio_tx_tick(void *arg, uint64_t now)
 {
     app_t *a = arg;
-    if (port_mmdvm_gate_open(a->port))
+    if (port_local_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
     int16_t frame[AUDIO_FRAME];
@@ -226,7 +226,7 @@ static void radio_tx_tick(void *arg, uint64_t now)
 /* Is the local station being sent to the link right now? */
 static bool local_to_link_now(const app_t *a)
 {
-    return a->rx_keyed && a->local_to_link && port_mmdvm_gate_open(a->port);
+    return a->rx_keyed && a->local_to_link && port_local_gate_open(a->port);
 }
 
 /* The one place the link is keyed and unkeyed, worked out after each event like PTT.
@@ -271,7 +271,7 @@ static void local_key_edge(app_t *a, uint64_t now)
         a->echo_recording = true;
         a->local_to_link = false;
     }
-    port_on_mmdvm_keyup(a->port, true, now);
+    port_on_local_keyup(a->port, true, now);
     update_link_tx(a);
 }
 
@@ -656,7 +656,7 @@ static void local_unkey_edge(app_t *a, uint64_t now)
         }
     }
 
-    port_on_mmdvm_keyup(a->port, false, now);
+    port_on_local_keyup(a->port, false, now);
     if (have)
         run_command(a, &c);
     if (echo) {
@@ -688,7 +688,7 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[AUDIO_FRAME], uint6
 
     /* Timed out or down, the receiver is still heard for commands, but its audio goes
      * nowhere. */
-    if (!port_mmdvm_gate_open(a->port))
+    if (!port_local_gate_open(a->port))
         return;
 
     /* STE delay line, shared by both destinations: real audio once the

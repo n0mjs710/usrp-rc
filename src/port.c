@@ -28,6 +28,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef enum {
+    PORT_IDLE,
+    PORT_ACTIVE,
+    PORT_TAIL,
+    PORT_TIMEOUT,   /* nothing repeated, and a source is timed out until it unkeys */
+} port_state_t;
+
+typedef enum {
+    SRC_LOCAL,   /* the local receiver */
+    SRC_LINK,
+} port_source_t;
+
 typedef void (*port_cont_fn)(port_t *p, uint64_t now);
 
 typedef enum {
@@ -49,8 +61,8 @@ struct port {
 
     port_state_t  state;
 
-    bool          mmdvm_active;
-    bool          link_active;
+    bool          local_rx;
+    bool          link_rx;
     uint64_t      cos_up_ms;
     bool          keyup_ptt;     /* the transmitter was up at the keyup (not for a test tone): never a kerchunk */
     port_source_t last_source;
@@ -262,8 +274,8 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[AUDIO_FRAME], uint64_t no
 
 /* A timed-out source no longer counts as active: it's neither repeated nor holds the
  * repeater up. */
-static bool local_active(const port_t *p) { return !p->down && p->mmdvm_active && !p->local_timed_out; }
-static bool link_active(const port_t *p)  { return !p->down && p->link_active && !p->link_timed_out; }
+static bool local_active(const port_t *p) { return !p->down && p->local_rx && !p->local_timed_out; }
+static bool link_active(const port_t *p)  { return !p->down && p->link_rx && !p->link_timed_out; }
 static bool cos_active(const port_t *p)   { return local_active(p) || link_active(p); }
 
 /* Where the repeater rests when nothing is being repeated. */
@@ -888,7 +900,7 @@ static void cos_changed(port_t *p, port_source_t source, bool was_active, bool r
     update_ptt(p);
 }
 
-void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
+void port_on_local_keyup(port_t *p, bool active, uint64_t now)
 {
     bool old_combined = cos_active(p);
     bool released = !active && p->local_timed_out;
@@ -897,16 +909,16 @@ void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
         p->local_timeout_deadline = 0;
     } else if (active) {
         /* A local station taking over from the link starts with a full timer. */
-        if (p->link_active || p->last_source == SRC_LINK)
+        if (p->link_rx || p->last_source == SRC_LINK)
             p->local_tot_used_s = 0.0;
         start_local_timer(p, now);
     } else {
-        if (!p->local_timed_out && p->mmdvm_active && !p->down)
+        if (!p->local_timed_out && p->local_rx && !p->down)
             p->local_tot_used_s += (double)(now - p->local_tot_start_ms) / 1000.0;
         p->local_timeout_deadline = 0;
         p->local_timed_out = false;
     }
-    p->mmdvm_active = active;
+    p->local_rx = active;
 
     /* The courtesy tone goes with whichever source was active last. */
     if (active)
@@ -927,7 +939,7 @@ void port_on_link_keyup(port_t *p, bool active, uint64_t now)
         p->link_timeout_deadline = 0;
         p->link_timed_out = false;
     }
-    p->link_active = active;
+    p->link_rx = active;
 
     if (active)
         p->last_source = SRC_LINK;
@@ -1070,11 +1082,11 @@ void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint
     /* A station still keyed (a command ended with D) is repeated at once, and the
      * reply waits for its tail like any other. */
     if (cos_active(p)) {
-        if (p->mmdvm_active)
+        if (p->local_rx)
             start_local_timer(p, now);
-        if (p->link_active)
+        if (p->link_rx)
             start_link_timer(p, now);
-        cos_active_edge(p, p->mmdvm_active ? SRC_LOCAL : SRC_LINK, now);
+        cos_active_edge(p, p->local_rx ? SRC_LOCAL : SRC_LINK, now);
     }
     port_queue_reply(p, reply, n, now);
     update_ptt(p);
@@ -1164,7 +1176,7 @@ void port_check_timers(port_t *p, uint64_t now)
 
 bool port_ptt(const port_t *p) { return p->ptt; }
 
-bool port_mmdvm_gate_open(const port_t *p)
+bool port_local_gate_open(const port_t *p)
 {
     return local_active(p);
 }
@@ -1179,8 +1191,8 @@ bool port_local_timed_out(const port_t *p)
     return p->local_timed_out;
 }
 
-bool port_rx_local(const port_t *p) { return p->mmdvm_active; }
-bool port_rx_link(const port_t *p)  { return p->link_active; }
+bool port_rx_local(const port_t *p) { return p->local_rx; }
+bool port_rx_link(const port_t *p)  { return p->link_rx; }
 
 bool port_id_pending(const port_t *p, uint64_t *due)
 {
