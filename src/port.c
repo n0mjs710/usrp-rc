@@ -44,7 +44,6 @@ typedef struct {
 
 struct port {
     const config_t *cfg;
-    const config_events_t *ev;   /* what plays for each event, right now */
     vocab_cache_t  *vocab;
 
     port_state_t  state;
@@ -441,26 +440,13 @@ static void port_transition(port_t *p, port_state_t new_state, uint64_t now)
     }
 }
 
-/* ── timeout announce / recovery ───────────────────────────────────────── */
-
-static void do_timeout_announce(port_t *p)
-{
-    queue_message(p, p->ev->timeout_message, -1.0);
-}
-
-static void do_timeout_recovery(port_t *p)
-{
-    queue_message(p, p->ev->timeout_cancel_message, -1.0);
-    p->ctrl.on_drain = ct_after_drain;
-}
-
 /* ── courtesy tone ─────────────────────────────────────────────────────── */
 
 /* Each case has its own setting, and an empty one plays no tone. A [link_ct] line for
  * the link source comes before ct_link_message, empty or not. */
 static const char *courtesy_tone(const port_t *p)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     if (p->last_source == SRC_LINK) {
         const char *by_name = config_link_ct(p->cfg, p->link_source);
         return by_name ? by_name : ev->ct_link_message;
@@ -505,7 +491,7 @@ static void impolite_id_after_mix(port_t *p, uint64_t now)
 
 static void do_impolite_id(port_t *p, uint64_t now)
 {
-    const char *name = p->ev->impolite_id;   /* required, so never empty */
+    const char *name = p->cfg->events.impolite_id;   /* required, so never empty */
     LOGI("id: impolite  '%s'\n", name);
     p->id_owed = false;   /* sent once it starts, like any ID */
     schedule_id(p, now);
@@ -532,10 +518,10 @@ static void message_then_ct(port_t *p, uint64_t now)
  * (which is required) stands in, because the station still has to identify. */
 static const char *mandatory_id_next(port_t *p)
 {
-    int n = p->ev->n_mandatory_ids;
+    int n = p->cfg->events.n_mandatory_ids;
     if (n == 0)
-        return p->ev->impolite_id;
-    return p->ev->mandatory_ids[rotate(&p->id_rot_mandatory, n)];
+        return p->cfg->events.impolite_id;
+    return p->cfg->events.mandatory_ids[rotate(&p->id_rot_mandatory, n)];
 }
 
 /* Keyed already, the ID joins whatever is playing. Otherwise it is a transmission of
@@ -544,19 +530,19 @@ static void do_mandatory_id(port_t *p, uint64_t now)
 {
     const char *name = mandatory_id_next(p);
     LOGI("id: mandatory  '%s'%s\n", name,
-         p->ev->n_mandatory_ids ? "" : "  (impolite_id, as there's no mandatory ID)");
+         p->cfg->events.n_mandatory_ids ? "" : "  (impolite_id, as there's no mandatory ID)");
     queue_id(p, name, now);
 }
 
 /* The next initial ID, or NULL if none are set. */
 static const char *initial_id_next(port_t *p)
 {
-    int n = p->ev->n_initial_ids;
+    int n = p->cfg->events.n_initial_ids;
     if (n == 0)
         return NULL;
     int idx = rotate(&p->id_rot_initial, n);
-    LOGI("id: initial  '%s'  (%d/%d)\n", p->ev->initial_ids[idx], idx + 1, n);
-    return p->ev->initial_ids[idx];
+    LOGI("id: initial  '%s'  (%d/%d)\n", p->cfg->events.initial_ids[idx], idx + 1, n);
+    return p->cfg->events.initial_ids[idx];
 }
 
 /* At the end of the first transmission when no ID timer runs. Without an initial ID,
@@ -578,17 +564,17 @@ static void do_initial_id(port_t *p, uint64_t now)
 static bool anxious_id_due(const port_t *p, uint64_t now)
 {
     double lead = p->cfg->timers.id_anxious;
-    return p->ev->n_anxious_ids && p->id_owed && p->id_deadline && lead > 0.0
+    return p->cfg->events.n_anxious_ids && p->id_owed && p->id_deadline && lead > 0.0
         && now + (uint64_t)(lead * 1000.0) >= p->id_deadline;
 }
 
 /* The next anxious ID, or NULL if none are set. */
 static const char *anxious_id_next(port_t *p)
 {
-    int n = p->ev->n_anxious_ids;
+    int n = p->cfg->events.n_anxious_ids;
     if (n == 0)
         return NULL;
-    const char *name = p->ev->anxious_ids[rotate(&p->id_rot_anxious, n)];
+    const char *name = p->cfg->events.anxious_ids[rotate(&p->id_rot_anxious, n)];
     LOGI("id: anxious  '%s'\n", name);
     return name;
 }
@@ -604,15 +590,15 @@ static void do_anxious_id(port_t *p, uint64_t now)
 static bool kerchunk_answered(const port_t *p, port_source_t source)
 {
     return source == SRC_LOCAL && !p->keyup_stopped_test
-        && (p->ev->n_kerchunk_ids || p->ev->n_kerchunk_messages);
+        && (p->cfg->events.n_kerchunk_ids || p->cfg->events.n_kerchunk_messages);
 }
 
 static const char *kerchunk_id_next(port_t *p)
 {
-    int n = p->ev->n_kerchunk_ids;
+    int n = p->cfg->events.n_kerchunk_ids;
     if (n == 0)
         return NULL;
-    const char *name = p->ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
+    const char *name = p->cfg->events.kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
     LOGI("id: kerchunk  '%s'\n", name);
     return name;
 }
@@ -622,7 +608,7 @@ static const char *kerchunk_id_next(port_t *p)
  * running. With neither, the tail is that of any transmission. */
 static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
         queue_id(p, kerchunk_id_next(p), now);
     } else if (!ev->n_kerchunk_messages) {
@@ -657,11 +643,11 @@ void port_start(port_t *p, uint64_t now)
         LOGI("port: repeater down — no startup message\n");
         return;
     }
-    if (!p->ev->startup_message[0]) {
+    if (!p->cfg->events.startup_message[0]) {
         LOGI("port: no startup_message configured — starting quietly in IDLE\n");
         return;
     }
-    if (queue_message(p, p->ev->startup_message, -1.0))
+    if (queue_message(p, p->cfg->events.startup_message, -1.0))
         p->ctrl.on_drain = startup_id;
     else
         startup_id(p, now);
@@ -723,7 +709,8 @@ static void tail_finish(port_t *p, uint64_t now)
  * there was nothing to play. */
 static bool tail_play(port_t *p, uint64_t now)
 {
-    const char *name = p->ev->tail_messages[rotate(&p->tail_rot, p->ev->n_tail_messages)];
+    const config_events_t *ev = &p->cfg->events;
+    const char *name = ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)];
     p->tails_since_message = 0;
     p->tail_last_ms = now;
     if (!queue_message(p, name, -1.0)) {
@@ -751,7 +738,7 @@ static void on_hang(port_t *p, uint64_t now)
     if (p->echo_armed) {
         p->echo_armed = false;
         LOGI("echo: cancelled, no keyup before the tail ended\n");
-        if (queue_message(p, p->ev->echo_cancel_message, -1.0)) {
+        if (queue_message(p, p->cfg->events.echo_cancel_message, -1.0)) {
             p->ctrl.on_drain = on_hang;
             return;
         }
@@ -759,7 +746,7 @@ static void on_hang(port_t *p, uint64_t now)
 
     /* Checked once, as each hang ends: enough tails and enough time since a message
      * last started. A keyup over one doesn't undo that it played. */
-    if (p->ev->n_tail_messages > 0 && p->cfg->timers.tail_every > 0) {
+    if (p->cfg->events.n_tail_messages > 0 && p->cfg->timers.tail_every > 0) {
         uint64_t min_ms = (uint64_t)(p->cfg->timers.tail_min_interval * 1000.0);
         bool too_soon = p->tail_last_ms && now - p->tail_last_ms < min_ms;
         if (++p->tails_since_message >= p->cfg->timers.tail_every && !too_soon && tail_play(p, now))
@@ -793,7 +780,7 @@ static void on_timeout(port_t *p, port_source_t source, uint64_t now)
     port_transition(p, PORT_TIMEOUT, now);
     ctrl_buf_clear(p);
     reply_discard(p);
-    do_timeout_announce(p);
+    queue_message(p, p->cfg->events.timeout_message, -1.0);
 }
 
 static void on_id(port_t *p, uint64_t now)
@@ -835,9 +822,7 @@ static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
         ? (p->cfg->link.enabled && p->link_mode == LINK_MODE_TX ? "repeat + link-fwd" : "repeat")
         : "rf-fwd";
     LOGI("cos: ACTIVE  source=%s  -> %s\n", src, action);
-
-    if (p->state != PORT_ACTIVE)
-        port_transition(p, PORT_ACTIVE, now);
+    port_transition(p, PORT_ACTIVE, now);
 }
 
 static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
@@ -846,35 +831,34 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
     const char *src = source == SRC_LOCAL ? "local" : "link";
     LOGI("cos: IDLE  source=%s  held=%.1fs\n", src, duration_s);
 
-    if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
-        /* A valid command is never a kerchunk, however quickly it was entered, and an ID
-         * under the keyup finishes in a tail like any other. Only a keyup with the
-         * transmitter down can be a kerchunk. */
-        bool kerchunk = p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk
-                     && !p->keyup_ptt && !p->reply && !mix_playing(p);
-        if (kerchunk && !kerchunk_answered(p, source)) {
-            LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
+    /* The state is ACTIVE here: every keyup goes to ACTIVE, and nothing leaves it
+     * while a source is active. A valid command is never a kerchunk, however quickly
+     * it was entered, and an ID under the keyup finishes in a tail like any other.
+     * Only a keyup with the transmitter down can be a kerchunk. */
+    bool kerchunk = duration_s < p->cfg->timers.kerchunk
+                 && !p->keyup_ptt && !p->reply && !mix_playing(p);
+    if (kerchunk && !kerchunk_answered(p, source)) {
+        LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
+                duration_s, p->cfg->timers.kerchunk);
+        p->local_tot_used_s    = 0.0;
+        if (p->id_deadline == 0)
+            schedule_id(p, now);
+        port_transition(p, rest_state(p), now);
+    } else {
+        if (kerchunk)
+            LOGD("cos: kerchunk (%.1fs < %.1fs)  — answered\n",
                     duration_s, p->cfg->timers.kerchunk);
-            p->local_tot_used_s    = 0.0;
-            if (p->id_deadline == 0)
-                schedule_id(p, now);
-            port_transition(p, rest_state(p), now);
-        } else {
-            if (kerchunk)
-                LOGD("cos: kerchunk (%.1fs < %.1fs)  — answered\n",
-                        duration_s, p->cfg->timers.kerchunk);
-            else if (p->activity_cb)
-                p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
-            port_transition(p, PORT_TAIL, now);
-            if (mix_playing(p))
-                ;   /* the CT follows the ID */
-            else if (kerchunk)
-                do_kerchunk_answer(p, now);
-            else if (p->id_deadline == 0)
-                do_initial_id(p, now);
-            else
-                schedule_ct_delay(p, now);
-        }
+        else if (p->activity_cb)
+            p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
+        port_transition(p, PORT_TAIL, now);
+        if (mix_playing(p))
+            ;   /* the CT follows the ID */
+        else if (kerchunk)
+            do_kerchunk_answer(p, now);
+        else if (p->id_deadline == 0)
+            do_initial_id(p, now);
+        else
+            schedule_ct_delay(p, now);
     }
 }
 
@@ -887,7 +871,8 @@ static void timeout_released(port_t *p, port_source_t source, uint64_t now)
         return;
     LOGI("state: TIMEOUT -> TAIL  (recovered)\n");
     port_transition(p, PORT_TAIL, now);
-    do_timeout_recovery(p);
+    queue_message(p, p->cfg->events.timeout_cancel_message, -1.0);
+    p->ctrl.on_drain = ct_after_drain;
 }
 
 static void start_local_timer(port_t *p, uint64_t now)
@@ -1027,7 +1012,7 @@ void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
 
 void port_force_id(port_t *p, char type, uint64_t now)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     const char *name = NULL;
     double level = -1.0;
     switch (type) {
@@ -1048,7 +1033,7 @@ void port_force_id(port_t *p, char type, uint64_t now)
  * count and interval are not changed. command.c only accepts a list that is set. */
 const char *port_next_message(port_t *p, char list)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     const char *name = list == '0'
         ? ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)]
         : ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
@@ -1226,7 +1211,7 @@ static void mix_into(int16_t *payload, const int16_t *src, size_t n)
 static const char *warning_source(const port_t *p, uint64_t now)
 {
     uint64_t w = (uint64_t)(p->cfg->timers.timeout_warning * 1000.0);
-    if (!w || !p->ev->timeout_warning_message[0])
+    if (!w || !p->cfg->events.timeout_warning_message[0])
         return NULL;
     if (local_active(p) && p->local_timeout_deadline && now + w >= p->local_timeout_deadline)
         return "local";
@@ -1254,7 +1239,8 @@ static void warning_apply(port_t *p, int16_t *payload, uint64_t now)
     if (!p->warning) {
         p->warning = true;
         LOGI("timeout: WARNING  source=%s\n", src);
-        rendered_audio_t r = message_render(p->cfg, p->vocab, p->ev->timeout_warning_message, -1.0);
+        rendered_audio_t r = message_render(p->cfg, p->vocab, p->cfg->events.timeout_warning_message,
+                                            -1.0);
         p->warn_buf = r.samples;
         p->warn_len = r.samples ? r.n : 0;
         p->warn_pos = 0;
@@ -1298,7 +1284,6 @@ int port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab)
     if (!p)
         return -1;
     p->cfg   = cfg;
-    p->ev    = &cfg->events;
     p->vocab = vocab;
     p->state = PORT_IDLE;
     p->last_source = SRC_LOCAL;

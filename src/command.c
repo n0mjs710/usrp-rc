@@ -335,7 +335,6 @@ void command_session_end_of_tx_discard(command_session_t *s, const char *why)
 {
     if (s->ndigits > 0)
         LOGI("%s: '%s': ABANDONED %s\n", s->label, s->digits, why);
-    clear_digits(s);
     reset_for_next_tx(s);
 }
 

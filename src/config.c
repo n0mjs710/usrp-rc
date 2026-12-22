@@ -2,7 +2,6 @@
 #include "ini.h"
 #include "fm_dsp.h"
 #include "log.h"
-#include "util.h"
 #include "usrp_protocol.h"
 
 #include <stdio.h>
@@ -11,7 +10,6 @@
 #include <math.h>
 #include <strings.h>
 #include <stddef.h>
-#include <stdarg.h>
 #include <errno.h>
 #include <ctype.h>
 #include <arpa/inet.h>
@@ -346,10 +344,6 @@ static const char *const TONE_CATALOGS[] = {
     "tones.conf", "/usr/local/share/usrp-rc/tones.conf",
 };
 
-/* ── error reporting ────────────────────────────────────────────────────── */
-
-
-
 static void make_path(char *buf, size_t bufsz, const char *section, const char *key)
 {
     if (section[0])
@@ -421,9 +415,6 @@ static void err_unknown_setting(const char *section, const char *key)
         ini_err("%s: unknown setting\n", have);
     }
 }
-
-/* ── reading the file ───────────────────────────────────────────────────── */
-
 
 /* ── field reading ──────────────────────────────────────────────────────── */
 
@@ -2062,9 +2053,8 @@ static void check_consistency(const config_t *cfg)
         char buf[CFG_DTMF_CODE_STR];
         snprintf(codes[i], sizeof(codes[i]), "%s", config_dtmf_code(&cfg->dtmf, i, buf));
     }
-#define CODE(i) (codes[i])
     for (size_t i = 0; i < NCODES; i++) {
-        const char *code = CODE(i);
+        const char *code = codes[i];
         /* # and D are the cancel and enter keys, so a code could never be typed. */
         if (code[strspn(code, "0123456789*ABC")])
             ini_err(WHERE_FMT "dtmf.%s: '%s' can only use 0-9, *, A, B and C\n", WHERE_ARGS, CODES[i].key, code);
@@ -2077,12 +2067,12 @@ static void check_consistency(const config_t *cfg)
             ini_err(WHERE_FMT "dtmf.%s: '%s' cannot start with *, which is the unmute key\n", WHERE_ARGS,
                     CODES[i].key, code);
         for (size_t j = 0; j < i; j++)
-            if (code[0] && strcmp(code, CODE(j)) == 0)
+            if (code[0] && strcmp(code, codes[j]) == 0)
                 ini_err(WHERE_FMT "dtmf.%s: '%s' is already used by dtmf.%s\n", WHERE_ARGS,
                         CODES[i].key, code, CODES[j].key);
     }
     for (size_t i = 0; i < NCODES; i++) {
-        const char *own = CODE(i);
+        const char *own = codes[i];
         if (!own[0])
             continue;
         /* A capture code takes every key after it, and a code + keys the keys after it,
@@ -2092,9 +2082,9 @@ static void check_consistency(const config_t *cfg)
             if (CODES[i].kind == CODE_KEYS)
                 snprintf(takes, sizeof(takes), "%d key%s", CODES[i].nkeys, CODES[i].nkeys == 1 ? "" : "s");
             for (size_t j = 0; j < NCODES; j++)
-                if (j != i && strcmp(CODE(j), own) != 0 && strncmp(CODE(j), own, strlen(own)) == 0)
+                if (j != i && strcmp(codes[j], own) != 0 && strncmp(codes[j], own, strlen(own)) == 0)
                     ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.%s '%s', which takes %s after it\n",
-                            WHERE_ARGS, CODES[j].key, CODE(j), CODES[i].key, own, takes);
+                            WHERE_ARGS, CODES[j].key, codes[j], CODES[i].key, own, takes);
         }
     }
     /* The prefix sets aside everything after it for control op codes, today's and
@@ -2104,10 +2094,9 @@ static void check_consistency(const config_t *cfg)
         ini_err(WHERE_FMT "dtmf.control_op_prefix: '%s' cannot start with *, which is the unmute key\n",
                 WHERE_ARGS, prefix);
     for (size_t i = 0; prefix[0] && i < NCODES; i++)
-        if (!CODES[i].op_code && strncmp(CODE(i), prefix, strlen(prefix)) == 0)
+        if (!CODES[i].op_code && strncmp(codes[i], prefix, strlen(prefix)) == 0)
             ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.control_op_prefix '%s'\n",
-                    WHERE_ARGS, CODES[i].key, CODE(i), prefix);
-#undef CODE
+                    WHERE_ARGS, CODES[i].key, codes[i], prefix);
     if (cfg->dtmf.mute_hang_ms >= cfg->dtmf.interdigit_ms)
         ini_err(WHERE_FMT "dtmf.mute_hang_ms (%d) must be less than dtmf.interdigit_ms (%d)\n", WHERE_ARGS,
                 cfg->dtmf.mute_hang_ms, cfg->dtmf.interdigit_ms);
@@ -2117,8 +2106,7 @@ static void check_consistency(const config_t *cfg)
                 cfg->timers.id_anxious, cfg->timers.id_interval);
 }
 
-/* Settings that are legal but worth a second look. For a macro, only what it
- * changes: the file's own settings have already had their say. */
+/* Does the named message have a part of this type? */
 static bool message_uses(const config_t *cfg, const char *name, int type)
 {
     const config_message_t *m = name[0] ? config_find_message(cfg, name) : NULL;
@@ -2163,15 +2151,15 @@ static bool impolite_silent(const config_t *c)
     return c->audio.impolite_morse_level == 0.0 && message_uses(c, c->events.impolite_id, ELEM_CW);
 }
 
-/* Settings that are legal but worth a second look. For a macro, only what it
- * changes: the file's own settings have already had their say. The ID warnings
- * cite US rules; elsewhere they may not apply, so they don't stop a start. */
 static bool warning_from_keyup(const config_t *c)
 {
     return c->timers.timeout_warning > 0.0 && c->timers.timeout > 0.0
         && c->timers.timeout_warning >= c->timers.timeout;
 }
 
+/* Settings that are legal but worth a second look. For a macro, only what it
+ * changes: the file's own settings have already had their say. The ID warnings
+ * cite US rules; elsewhere they may not apply, so they don't stop a start. */
 static void warn_settings(const config_t *cfg, const config_t *base)
 {
 #define NEWLY(member, test) (cfg->member test && !(base && base->member test))

@@ -27,12 +27,8 @@ typedef enum {
 
 typedef struct {
     uint32_t    seq;
-    uint32_t    memory;
     uint32_t    keyup;       /* 0 = unkeyed, non-zero = keyed */
-    uint32_t    talker;
     usrp_type_t type;
-    uint32_t    mpxid;
-    uint32_t    reserved;
     bool        has_audio;                  /* a VOICE packet with its 320 bytes  */
     int16_t     audio[USRP_AUDIO_FRAMES];   /* valid when has_audio               */
     uint8_t     opus[USRP_OPUS_MAX_BYTES];  /* valid when type == USRP_TYPE_OPUS  */

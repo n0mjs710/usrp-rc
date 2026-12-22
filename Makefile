@@ -97,7 +97,7 @@ JITTER_TEST = $(BUILDDIR)/tests/jitter_buffer_test
 JITTER_TEST_OBJS = $(BUILDDIR)/src/jitter_buffer.o $(BUILDDIR)/src/usrp_protocol.o
 
 $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
-	$(CC) $(LDFLAGS) -o $@ $^ -lpthread
+	$(CC) $(LDFLAGS) -o $@ $^
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \

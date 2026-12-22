@@ -31,8 +31,6 @@ int ste_create(ste_t **out, int delay_ms, int lead_trim_ms)
     if (delay_ms > 0) {
         s->enabled = true;
         s->depth   = (delay_ms + 19) / 20;
-        if (s->depth < 1)
-            s->depth = 1;
         s->cap    = s->depth + 1;
         s->frames = calloc((size_t)s->cap, sizeof(*s->frames));
         if (!s->frames) {

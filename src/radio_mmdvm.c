@@ -137,8 +137,9 @@ static bool mmdvm_handle(radio_t *r, int fd)
             rx_end(r, now, NULL);
             break;
 
-        default:
-            break;
+        case FM_PKT_PING:
+        case FM_PKT_NONE:
+            break;   /* skipped above */
         }
     }
     return true;

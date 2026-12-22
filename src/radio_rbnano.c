@@ -93,7 +93,6 @@ struct radio {
 
     unsigned cap_xruns, play_xruns;
     unsigned dropped;         /* blocks dropped to bring the playback queue back */
-    unsigned blocks;
     uint64_t stall_deadline;  /* no capture audio by then: a stall */
     bool     stalled;
     bool     play_failed;     /* a playback write failed: logged, retried each STALL_MS */
@@ -271,7 +270,6 @@ static void process_block(radio_t *r, uint64_t now)
     bool tone_in = c->rx_tone == RX_TONE_INPUT && gpio_get(r->ctcss_fd) == 1;
     r->rx.keep_open = c->rx_access == RX_ACCESS_OR && (tone_in || r->rx.tone);
     fm_rx_process(&r->rx, r->capbuf, frame, &st);
-    r->blocks++;
 
     bool carrier = c->rx_carrier == RX_CARRIER_COS   ? gpio_get(r->cos_fd) == 1
                  : c->rx_carrier == RX_CARRIER_NOISE ? st.carrier : false;
