@@ -523,6 +523,22 @@ static void unbind(int i, const char *why)
     rpt[i].used = false;
 }
 
+/* At most one log line each UNKNOWN_LOG_MS for an address, so one sender that keeps
+ * trying doesn't fill the log. */
+typedef struct {
+    struct sockaddr_in addr;
+    uint64_t           ms;
+} log_once_t;
+
+static bool log_once(log_once_t *o, const struct sockaddr_in *src, uint64_t now)
+{
+    if (same_addr(&o->addr, src) && now - o->ms <= UNKNOWN_LOG_MS)
+        return false;
+    o->addr = *src;
+    o->ms = now;
+    return true;
+}
+
 static void reply(const struct sockaddr_in *to, const char *word)
 {
     uint8_t buf[USRP_PING_MAX];
@@ -533,14 +549,9 @@ static void reply(const struct sockaddr_in *to, const char *word)
 
 static void reject(const struct sockaddr_in *src, const char *name, const char *why)
 {
-    static struct sockaddr_in last;
-    static uint64_t last_ms;
-    uint64_t now = monotonic_ms();
-    if (!same_addr(&last, src) || now - last_ms > UNKNOWN_LOG_MS) {
+    static log_once_t once;
+    if (log_once(&once, src, monotonic_ms()))
         LOGI("REJECTED '%s' from %s: %s\n", name, addr_str(src), why);
-        last = *src;
-        last_ms = now;
-    }
     reply(src, "REJECTED");
 }
 
@@ -653,8 +664,7 @@ static void log_status(uint64_t now)
 
 static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in *src)
 {
-    static struct sockaddr_in last_unknown;
-    static uint64_t last_unknown_ms;
+    static log_once_t unknown;
     uint64_t now = monotonic_ms();
 
     const char *s[2];
@@ -665,11 +675,8 @@ static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in
     }
     int i = find_addr(src);
     if (i < 0) {
-        if (!same_addr(&last_unknown, src) || now - last_unknown_ms > UNKNOWN_LOG_MS) {
+        if (log_once(&unknown, src, now))
             LOGI("ignoring packets from %s: not registered or configured\n", addr_str(src));
-            last_unknown = *src;
-            last_unknown_ms = now;
-        }
         return;
     }
     repeater_t *r = &rpt[i];

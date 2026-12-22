@@ -23,7 +23,7 @@ _Static_assert(AUDIO_FRAME <= FM_MAX_SAMPLES, "an audio frame fits in one FMD pa
 /* A backstop: FME ends each transmission. FMP keepalives must not feed it: they
  * arrive each 5 s whether or not anyone is talking. Matches rusrp's
  * network_timeout_ms. */
-#define WATCHDOG_MS 500
+#define RX_WATCHDOG_MS 500
 
 struct radio {
     const config_t *cfg;
@@ -65,7 +65,7 @@ static void mmdvm_send(radio_t *r, const int16_t frame[AUDIO_FRAME])
 /* Each packet of a transmission keys it, if it isn't already, and feeds the watchdog. */
 static void rx_start(radio_t *r, uint64_t now)
 {
-    r->watchdog_deadline = now + WATCHDOG_MS;
+    r->watchdog_deadline = now + RX_WATCHDOG_MS;
     if (r->keyed)
         return;
     r->keyed = true;

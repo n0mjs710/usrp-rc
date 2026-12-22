@@ -24,19 +24,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "crx.h"   /* the protocol's numbers; nothing of the daemon is linked */
+#include "crx.h"    /* the protocol's numbers; nothing of the daemon is linked */
+#include "util.h"   /* monotonic_ms(): the daemon's clock, which the ID time is on */
 
 #define KEEP           200    /* log lines kept, to redraw after a resize */
 #define LINE           256
 #define HISTORY        50
 #define RETRY_MS       2000
-
-static uint64_t now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);   /* the daemon's clock: the ID time is on it */
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
 
 static int connect_to(const char *path)
 {
@@ -113,7 +107,7 @@ static int one_shot(const char *path, const char *entry)
 
     reader_t r = {.len = 0};
     bool live = false;
-    uint64_t deadline = now_ms() + 5000;
+    uint64_t deadline = monotonic_ms() + 5000;
     for (;;) {
         char line[LINE];
         while (next_line(&r, line, sizeof(line))) {
@@ -127,7 +121,7 @@ static int one_shot(const char *path, const char *entry)
             } else if (line[0] != '@' && live)
                 puts(line);
         }
-        uint64_t now = now_ms();
+        uint64_t now = monotonic_ms();
         if (now >= deadline)
             break;
         struct pollfd p = {.fd = fd, .events = POLLIN};
@@ -258,7 +252,7 @@ static void draw_status(void)
         snprintf(id, sizeof(id), "no ID pending");
     } else {
         unsigned long long due = strtoull(g_st.id, NULL, 10);
-        uint64_t now = now_ms();
+        uint64_t now = monotonic_ms();
         if (due == 0)
             snprintf(id, sizeof(id), "ID pending");
         else if (due <= now)
@@ -432,7 +426,7 @@ static void disconnect(int conn, const char *why)
     g_conn = conn;
     g_st.have = false;
     snprintf(g_why, sizeof(g_why), "%s", why);
-    g_next_try = now_ms() + RETRY_MS;
+    g_next_try = monotonic_ms() + RETRY_MS;
 }
 
 static void try_connect(void)
@@ -613,7 +607,7 @@ static int session(void)
             g_winch = 0;
             draw_all();
         }
-        if (g_conn == RETRYING && now_ms() >= g_next_try)
+        if (g_conn == RETRYING && monotonic_ms() >= g_next_try)
             try_connect();
         draw_status();
         draw_prompt();

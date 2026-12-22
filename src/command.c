@@ -392,23 +392,6 @@ void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n)
     s->cover_pos = 0;
 }
 
-int command_session_create(command_session_t **out, const config_t *cfg)
-{
-    command_session_t *s = calloc(1, sizeof(*s));
-    if (!s)
-        return -1;
-    s->cfg = cfg;
-    snprintf(s->label, sizeof(s->label), "dtmf");
-
-    if (dtmf_decoder_create(&s->decoder, cfg->dtmf.min_tone_ms) != 0) {
-        free(s);
-        return -1;
-    }
-
-    *out = s;
-    return 0;
-}
-
 int command_session_create_keys(command_session_t **out, const config_t *cfg, const char *label)
 {
     command_session_t *s = calloc(1, sizeof(*s));
@@ -417,6 +400,18 @@ int command_session_create_keys(command_session_t **out, const config_t *cfg, co
     s->cfg = cfg;
     snprintf(s->label, sizeof(s->label), "%s", label);
     *out = s;
+    return 0;
+}
+
+/* The receiver's session: one that gets keys, with a decoder to find them. */
+int command_session_create(command_session_t **out, const config_t *cfg)
+{
+    if (command_session_create_keys(out, cfg, "dtmf") != 0)
+        return -1;
+    if (dtmf_decoder_create(&(*out)->decoder, cfg->dtmf.min_tone_ms) != 0) {
+        free(*out);
+        return -1;
+    }
     return 0;
 }
 

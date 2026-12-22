@@ -38,7 +38,7 @@
 
 /* No-packet timeout on the link before we treat it as unkeyed even without an
  * explicit UNKEY frame. Matches rusrp's own default network_timeout_ms. */
-#define WATCHDOG_MS 500
+#define LINK_WATCHDOG_MS 500
 
 /* How often usage is written out, if it changed. Easy on the SD card; a power failure
  * loses at most this much of it. */
@@ -813,7 +813,7 @@ static void handle_link(app_t *a)
             link_rx_end(a, now, NULL);
             continue;
         }
-        a->link_watchdog_deadline = now + WATCHDOG_MS;
+        a->link_watchdog_deadline = now + LINK_WATCHDOG_MS;
         link_traffic(a);
         if (!a->prev_link_keyup) {
             a->prev_link_keyup = true;
