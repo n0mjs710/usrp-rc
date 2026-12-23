@@ -264,7 +264,7 @@ static void append_clip(const config_t *cfg, vocab_cache_t *vocab, const char *c
     if (!vocab_find(vocab, clip, &c))
         LOGE("message: voice clip '%s' not found\n", clip);
     else if (c.word)
-        playlist_word(l, c.word, cfg->audio.voice_clock, cfg->audio.synth_level);
+        playlist_word(l, c.word, cfg->audio.synth_clock, cfg->audio.synth_level);
     else
         playlist_clip(l, c.samples, c.n, cfg->audio.voice_level);
 }

@@ -141,7 +141,7 @@ static const field_t FIELDS[] = {
     DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2, "0.3"),
     DBL("audio",  "voice_level",          audio.voice_level, 0, 2, "0.9"),
     DBL("audio",  "synth_level",          audio.synth_level, 0, 2, "0.9"),
-    INT("audio",  "voice_clock",          audio.voice_clock, LPC_CLOCK_MIN, LPC_CLOCK_MAX, "8000"),
+    INT("audio",  "synth_clock",          audio.synth_clock, LPC_CLOCK_MIN, LPC_CLOCK_MAX, "8000"),
     DBL("audio",  "tone_level",           audio.tone_level, 0, 2, "0.5"),
     INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000, "150"),
     INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000, "0"),

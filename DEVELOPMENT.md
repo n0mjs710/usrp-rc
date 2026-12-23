@@ -305,7 +305,7 @@ data, as it plays, by an emulation of the TMS5220 speech synthesizer, from the
   the sample level, to the 8-bit DAC output.
 - One filter takes the DAC steps to 8 kHz audio: a 250 Hz high-pass, which keeps the voice
   out of the PL range, and a 4 kHz, 4-pole low-pass. Its coefficients are worked out at
-  startup. At a `voice_clock` other than 8000 it interpolates between them.
+  startup. At a `synth_clock` other than 8000 it interpolates between them.
 - The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
   Where more than one recording of a word existed, the best one was selected by
   listening. Misnamed words were corrected.
@@ -326,4 +326,4 @@ python3 -I tests/docs_check.py --fix     # MANUAL Appendix B
 
 The tool also works out the peak of each word, so that all words play at the same peak
 level. The peak is that of the wave between the samples, so it holds at each
-`voice_clock`. `tests/words_test.c` checks the table and the engine.
+`synth_clock`. `tests/words_test.c` checks the table and the engine.

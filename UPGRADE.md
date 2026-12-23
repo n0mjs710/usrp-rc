@@ -70,7 +70,7 @@ These changes apply when you update from 2.0.
   `audio.morse_level` without it. Before, it kept the level it started with (MANUAL.md 8.1).
 - `usrp-rc` now makes the stock voice from its LPC data as it plays (MANUAL.md 7.2). The
   clip names are the same, with 113 new ones. The voice is approximately 3% slower and
-  lower than before. For the speed of 2.0, set `voice_clock = 8240` in `[audio]`.
+  lower than before. For the speed of 2.0, set `synth_clock = 8240` in `[audio]`.
 - The producers check their words against `words.txt`. Their `--wav` option now needs
   `--vocab` (`producers/metar/README.md`).
 

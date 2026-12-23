@@ -27,7 +27,7 @@ static double between(const int16_t *x, size_t n, size_t k, int q)
 }
 
 /* A word's peak in 1/10000 of the DAC's full scale. It is the peak of the wave, not of its
- * samples: where the samples fall changes with voice_clock. */
+ * samples: where the samples fall changes with synth_clock. */
 static int peak(const word_t *w)
 {
     static int16_t x[40000];

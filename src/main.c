@@ -899,7 +899,7 @@ int main(int argc, char *argv[])
     }
 
     if (export_dir) {
-        int rc = config_rc != 0 ? -1 : vocab_export(export_dir, a->cfg.audio.voice_clock);
+        int rc = config_rc != 0 ? -1 : vocab_export(export_dir, a->cfg.audio.synth_clock);
         config_free(&a->cfg);
         free(a);
         return rc < 0 ? 1 : 0;
@@ -980,7 +980,7 @@ int main(int argc, char *argv[])
     sigaction(SIGHUP,  &sa, NULL);   /* a stop like the others: PTT off on the way out */
     signal(SIGPIPE, SIG_IGN);
 
-    lpc_set_clock(a->cfg.audio.voice_clock);   /* now, not in the first word */
+    lpc_set_clock(a->cfg.audio.synth_clock);   /* now, not in the first word */
 
     a->epfd = epoll_create1(0);
     if (a->epfd < 0) {

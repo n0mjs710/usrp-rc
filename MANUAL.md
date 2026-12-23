@@ -440,7 +440,7 @@ Without a file, `usrp-rc` reads `/etc/usrp-rc/usrp-rc.conf`. The service starts 
 | `--version` | Show the version, then stop |
 | `--rx-level` | rb-nano: show the receive level. See [5.8](#58-receive-level). |
 | `--tx-level` | rb-nano: transmit test signals to set the transmit level. See [5.9](#59-transmit-level). |
-| `--export-voice DIR` | Write each stock word to a WAV file in `DIR`, at `voice_clock`, then stop |
+| `--export-voice DIR` | Write each stock word to a WAV file in `DIR`, at `synth_clock`, then stop |
 | `--ptt-off` | rb-nano: set PTT off, then stop. The service does this after each stop. |
 
 `usrp-rc` reads `tones.conf` and `user_8k/` from the current directory first,
@@ -894,7 +894,7 @@ A voice segment is a list of clip names. The clips play in sequence. For the sto
 
 `usrp-rc` makes the stock voice as it plays, as the TMS5220 speech chip of the older
 controllers did. Many of those controllers did not run the chip at exactly 8000 Hz.
-`audio.voice_clock` sets this clock. A higher value makes the voice faster and higher.
+`audio.synth_clock` sets this clock. A higher value makes the voice faster and higher.
 
 - The default, `8000`, uses the least processor time. Any other value uses approximately
   one tenth more for the voice, or 0.1% of one processor core on a Raspberry Pi 3.
@@ -2220,7 +2220,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
 | `voice_level` | `0.9` | 0-2 | Site voice clip level |
 | `synth_level` | `0.9` | 0-2 | Stock voice clip level |
-| `voice_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
+| `synth_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
 | `ste_delay_ms` | `0` | 0-2000 | Delay of local receive audio, for squelch tail elimination. See [6.3](#63-delays-and-gaps). |
