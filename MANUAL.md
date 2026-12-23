@@ -2219,7 +2219,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `morse_level` | `0.9` | 0-2 | CW level |
 | `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
 | `voice_level` | `0.9` | 0-2 | Site voice clip level |
-| `synth_level` | `0.9` | 0-2 | Stock voice clip level |
+| `synth_level` | `0.7` | 0-2 | Stock voice clip level |
 | `synth_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
