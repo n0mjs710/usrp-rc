@@ -192,7 +192,8 @@ typedef struct {
     int      morse_pitch;
     double   morse_level;
     double   impolite_morse_level;
-    double   voice_level;
+    double   voice_level;       /* site clips */
+    double   synth_level;       /* stock words */
     int      voice_clock;       /* Hz, of the stock voice's speech chip */
     double   tone_level;     /* tones without their own @LEVEL */
     int      voice_gap_ms;   /* default pause length for a bare "_" word */

@@ -229,7 +229,7 @@ used. Speech and sound effects are WAV clips and text definitions.
   | Unit | Meaning | Settings |
   | --- | --- | --- |
   | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
-  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `send_gain`, `receive_gain` |
+  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `synth_level`, `send_gain`, `receive_gain` |
   | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
   | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
@@ -952,14 +952,14 @@ page = dtmf: 123 _1500 456#:80/80
 
 ### 7.6 Levels
 
-`[audio]` sets one level for each segment type: `voice_level`, `morse_level`, `tone_level`
-(tone and DTMF segments without `@LEVEL`), and `impolite_morse_level` for a CW ID under
-repeated audio ([8.1](#81-identification)). `controller_gain` then multiplies all controller audio. A level above 1.0 can
-clip.
+`[audio]` sets one level for each type of sound: `voice_level` (site clips), `synth_level`
+(stock voice clips), `morse_level`, `tone_level` (tone and DTMF segments without `@LEVEL`),
+and `impolite_morse_level` for a CW ID under repeated audio ([8.1](#81-identification)).
+`controller_gain` then multiplies all controller audio. A level above 1.0 can clip.
 
 1. Set `controller_gain` for the transmitter deviation. Start well below 1.0: a steady tone
    gives more deviation than speech at the same peak level.
-2. Set `voice_level`, `morse_level` and `tone_level` to balance the sounds, usually a
+2. Set `synth_level`, `voice_level`, `morse_level` and `tone_level` to balance the sounds, usually a
    little below the repeat level. Voice and tones sound louder than an oscilloscope shows:
    set them by ear, then make sure that they do not reach a clipper.
 3. Measure the deviation with a deviation meter.
@@ -1041,11 +1041,11 @@ To add a clip, or to replace a stock clip:
 3. Restart the service.
 
 Use a site clip in a `voice:` segment as a stock clip. `usrp-rc` does not equalize clips:
-it only scales them, by the levels ([7.6](#76-levels)).
+it only scales them, by `voice_level` ([7.6](#76-levels)).
 
-> **Note:** Do not normalize clips to full scale: they will be louder than repeat audio,
-> and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
-> with a deviation meter.
+> **Note:** Give all site clips the same peak, near -1 dBFS, which is the peak of the stock
+> clips. Do this last, after all filters and the change to 8000 Hz. Then set `voice_level`
+> and `synth_level` by ear until the two voices match.
 
 ### 7.11 Limits
 
@@ -1143,7 +1143,7 @@ have other rules.
 | --- | --- |
 | An ID at least every 10 minutes | `id_interval` is more than 600 |
 | A CW ID at 20 WPM or less | `morse_wpm` is more than 20 and an ID uses CW |
-| The ID must be heard | An ID level is 0: `controller_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
+| The ID must be heard | An ID level is 0: `controller_gain`, `morse_level`, `voice_level`, `synth_level` or `impolite_morse_level` |
 
 `--check` cannot tell whether an ID contains the call sign: use `{call}` or a site clip
 that speaks it. When an ID keys the transmitter, `keyup_delay_ms` adds to the time between
@@ -2218,7 +2218,8 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `morse_pitch` | `700` | 100-3400 | CW frequency, in Hz |
 | `morse_level` | `0.9` | 0-2 | CW level |
 | `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
-| `voice_level` | `0.9` | 0-2 | Voice clip level |
+| `voice_level` | `0.9` | 0-2 | Site voice clip level |
+| `synth_level` | `0.9` | 0-2 | Stock voice clip level |
 | `voice_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |

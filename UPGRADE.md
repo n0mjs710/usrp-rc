@@ -41,7 +41,10 @@ These changes apply when you update from 2.0.
 4. `make install` removes `/usr/local/share/usrp-rc/vocab_8k/`. If you put clips of your own
    there, move them to `user_8k/` before the installation. Install the new version of each
    producer that you use: the old one looks for its clips in `vocab_8k/`.
-5. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
+5. `audio.voice_level` now sets site clips only. The new `audio.synth_level` sets the stock
+   voice clips. If your configuration or a macro sets `voice_level`, set `synth_level` to
+   the same value there to keep the level of the stock voice.
+6. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
    `debug` is an error. Before, the reflector used `info` and started.
 
 ### New functions

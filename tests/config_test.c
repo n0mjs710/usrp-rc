@@ -767,6 +767,23 @@ int main(void)
     }
     check(site_bad == 0 && borrowed == 9 && freed == 0,
           "site clips play in a message, and stay the vocabulary's (%d, %d would be freed)", borrowed, freed);
+
+    int peaks[2][2];
+    for (int i = 0; i < 2; i++) {
+        load_text(i ? BASE "[messages]\na = voice: CHIME_HIGH\nb = voice: A\n[audio]\nvoice_level = 0.4\nsynth_level = 0.8\n"
+                    : BASE "[messages]\na = voice: CHIME_HIGH\nb = voice: A\n[audio]\nvoice_level = 0.8\nsynth_level = 0.4\n");
+        for (int m = 0; m < 2; m++) {
+            size_t n;
+            playlist_t l = message_render(&s_cfg, site, m ? "b" : "a", false);
+            int16_t *s = playlist_flatten(&l, &n);
+            peaks[i][m] = 0;
+            for (size_t k = 0; k < n; k++)
+                peaks[i][m] = abs(s[k]) > peaks[i][m] ? abs(s[k]) : peaks[i][m];
+            free(s);
+        }
+    }
+    check(abs(peaks[0][0] - 2 * peaks[1][0]) < 4 && abs(2 * peaks[0][1] - peaks[1][1]) < 4 && peaks[1][0] > 1000,
+          "voice_level is for site clips, synth_level for stock words");
     vocab_cache_destroy(site);
 
     vocab_cache_destroy(vocab);
