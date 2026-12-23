@@ -31,6 +31,15 @@ void playlist_clip(playlist_t *l, const int16_t *samples, size_t n, double level
     it->clip.level   = level;
 }
 
+void playlist_word(playlist_t *l, const word_t *w, int clock, double level)
+{
+    size_t n = lpc_length(lpc_chip_length(w->data, w->len), clock);
+    play_item_t *it = add(l, ITEM_WORD, n);
+    it->word.word  = w;
+    it->word.clock = clock;
+    it->word.level = w->peak ? level * WORD_PEAK / (w->peak / 10000.0) : 0.0;
+}
+
 void playlist_own(playlist_t *l, int16_t *samples, size_t n)
 {
     if (!samples || !n) {
@@ -109,6 +118,11 @@ size_t playlist_take(playlist_t *l, int16_t *out, size_t n)
         case ITEM_CLIP:
             memcpy(o, it->clip.samples + l->at_pos, take * sizeof(*o));
             pcm_scale(o, take, it->clip.level);
+            break;
+        case ITEM_WORD:
+            if (l->at_pos == 0)
+                lpc_start(&l->voice, it->word.word->data, it->word.word->len, it->word.clock);
+            lpc_next(&l->voice, o, take, it->word.level);
             break;
         case ITEM_TONE:
             if (l->at_pos == 0)

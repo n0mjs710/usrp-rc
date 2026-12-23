@@ -2,11 +2,12 @@
  * name and line, and fail the load. Each case runs a real file through
  * config_load with stderr captured so the message itself can be asserted on.
  *
- * Run from the repo root (usrp-rc.conf.sample, tests/harness.conf, tones.conf
- * and vocab_8k/ are relative paths). */
+ * Run from the repo root (usrp-rc.conf.sample, tests/harness.conf and tones.conf
+ * are relative paths). */
 #include "test.h"
 #include "../src/config.h"
 #include "../src/message.h"
+#include "../src/lpc.h"
 #include "../src/vocab.h"
 #include "../src/log.h"
 #include "../src/schedule.h"
@@ -461,15 +462,23 @@ static int load_text(const char *text)
 }
 
 
+/* A clip's length in samples, at the default clock; 0 = no such clip. */
+static size_t clip_n(vocab_cache_t *vc, const char *name)
+{
+    vocab_clip_t c;
+    if (!vocab_find(vc, name, &c))
+        return 0;
+    return c.word ? lpc_length(lpc_chip_length(c.word->data, c.word->len), 8000) : c.n;
+}
+
 /* The samples in a run of clips, back to back. */
 static size_t clips_n(vocab_cache_t *vc, const char *words)
 {
     char copy[256], *save = NULL;
-    size_t total = 0, n;
+    size_t total = 0;
     snprintf(copy, sizeof(copy), "%s", words);
     for (char *w = strtok_r(copy, " ", &save); w; w = strtok_r(NULL, " ", &save))
-        if (vocab_get(vc, w, &n))
-            total += n;
+        total += clip_n(vc, w);
     return total;
 }
 
@@ -633,8 +642,7 @@ int main(void)
 
     printf("[8] message content is checked against the vocabulary\n");
     vocab_cache_t *vocab;
-    const char *dirs[] = { "vocab_8k" };
-    if (vocab_cache_create(&vocab, dirs, 1) != 0)
+    if (vocab_cache_create(&vocab, NULL, 0) != 0)
         return 1;
 
     load_text(BASE "[messages]\na = voice: REPEATER _ _400 NOT_A_CLIP | cw: W1XYZ/R\n");
@@ -1093,11 +1101,10 @@ int main(void)
             fclose(fp);
         }
         vocab_cache_t *vc;
-        const char *clip_dirs[] = { dir, "vocab_8k" };
-        vocab_cache_create(&vc, clip_dirs, 2);
-        size_t n = 0;
-        check(vocab_get(vc, "just_fits", &n) && n == 1440000, "a clip at the limit loads");
-        check(vocab_get(vc, "too_long", &n) == NULL, "a clip over it doesn't");
+        const char *clip_dirs[] = { dir };
+        vocab_cache_create(&vc, clip_dirs, 1);
+        check(clip_n(vc, "just_fits") == 1440000, "a clip at the limit loads");
+        check(clip_n(vc, "too_long") == 0, "a clip over it doesn't");
 
         load_text(BASE "[messages]\nlong = voice: too_long\n");
         check(message_validate(&s_cfg, vc) == 1, "a message using that clip fails the clip check");
@@ -1135,11 +1142,8 @@ int main(void)
         snprintf(fb, sizeof(fb), "%s/b", sub);
 
         vocab_cache_t *vc;
-        const char *clip_dirs[] = { "vocab_8k" };
-        vocab_cache_create(&vc, clip_dirs, 1);
-        size_t temp_n = 0, neg_n = 0;
-        vocab_get(vc, "TEMPERATURE", &temp_n);
-        vocab_get(vc, "NEGATIVE", &neg_n);
+        vocab_cache_create(&vc, NULL, 0);
+        size_t temp_n = clip_n(vc, "TEMPERATURE"), neg_n = clip_n(vc, "NEGATIVE");
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60 wxna\nquiet = 60\n"
                  "[dtmf]\nread_17 = both\nread_18 = framed\nread_19 = id\nread_20 = none\n"

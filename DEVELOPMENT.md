@@ -18,7 +18,7 @@ the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`
 `main.c` does not know which interface it has.
 
 Controller audio (tones, CW, voice clips) is a playlist (`src/playlist.{c,h}`): a list of
-silences, clips and tones. `message_render()` builds the list when the state machine
+silences, clips, stock words and tones. `message_render()` builds the list when the state machine
 decides to play a message, so its variables are read then. The samples are made as they
 are taken, 20 ms / 160 samples at a time, in the main loop. The only other thread
 is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
@@ -115,7 +115,7 @@ and multi-port routing are deliberately not the model here.
 `src/dtmf.c` finds tones and `src/command.c` turns them into commands and
 mutes. Neither has a clock of its own: both count the 20 ms audio frames they
 are fed, so `tests/dtmf_test.c` runs them on synthesized audio with no sockets.
-That test also feeds the whole of `vocab_8k/` through the decoder as a
+That test also feeds each stock word through the decoder as a
 false-detection check on real speech.
 
 The detector taps received audio ahead of the STE delay in `radio_rx_frame()`.
@@ -212,7 +212,7 @@ and nothing else.
 `tests/docs_check.py` holds the documents to their headings: each link finds its
 heading, and a section number in a link agrees with it. Two parts of MANUAL.md are
 generated: the Contents, from the numbered headings, and the Appendix B tables, from
-`vocab_8k/`. After a heading or a clip changes, `python3 -I tests/docs_check.py --fix`
+`src/words.inc`. After a heading or a word changes, `python3 -I tests/docs_check.py --fix`
 writes them.
 
 ## Macros and schedule
@@ -296,13 +296,16 @@ The stock voice is the Texas Instruments LPC speech vocabulary. For decades, thi
 has been familiar on amateur repeaters through ACC controllers and others that used TI
 speech chips.
 
-The clips in `vocab_8k/` are not recordings of a controller. Each word was rendered
-directly from its LPC data by an emulation of the TMS5220 speech synthesizer, from the
+The voice is not a recording of a controller. `src/lpc.c` makes each word from its LPC
+data, as it plays, by an emulation of the TMS5220 speech synthesizer, from the
 [TI LPC Speech Tools](https://github.com/n0mjs710/lpc) project:
 
 - The synthesis core is a port of the MAME `tms5220` core. Its ROM tables were verified
   against decapped TMS5220 and TMS5220C dies. It reproduces the behavior of the chip at
   the sample level, to the 8-bit DAC output.
+- One filter takes the DAC steps to 8 kHz audio: a 250 Hz high-pass, which keeps the voice
+  out of the PL range, and a 4 kHz, 4-pole low-pass. Its coefficients are worked out at
+  startup. At a `voice_clock` other than 8000 it interpolates between them.
 - The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
   Where more than one recording of a word existed, the best one was selected by
   listening. Misnamed words were corrected.
@@ -311,17 +314,16 @@ directly from its LPC data by an emulation of the TMS5220 speech synthesizer, fr
 
 In a side-by-side comparison with an ACC controller, the two voices cannot be told apart.
 
-## Regenerating `vocab_8k/` from source audio
+## Adding stock words
 
-`vocab_8k/` is committed to the repo pre-built, converted from renders made with
-[TI LPC Speech Tools](https://github.com/n0mjs710/lpc) to the 8 kHz mono S16LE both
-audio paths use — a normal clone and build never needs `sox` or the 48 kHz source.
-MANUAL Appendix B lists every clip: after a change to the set, run
-`python3 -I tests/docs_check.py --fix`.
-Only regenerate the clips if the reference vocabulary itself changes:
+`src/words.inc` holds the LPC data of each word, from a Talkie-format vocabulary of
+[TI LPC Speech Tools](https://github.com/n0mjs710/lpc). To add or replace words:
 
 ```bash
-sudo apt-get install -y sox
-make vocab VOCAB_SRC=/path/to/rc/vocab_pcm   # default: /home/cort/rc/vocab_pcm
-git add vocab_8k && git commit
+tools/words.py Vocab_Master.cpp WORD [WORD ...]
+python3 -I tests/docs_check.py --fix     # MANUAL Appendix B
 ```
+
+The tool also works out the peak of each word, so that all words play at the same peak
+level. The peak is that of the wave between the samples, so it holds at each
+`voice_clock`. `tests/words_test.c` checks the table and the engine.

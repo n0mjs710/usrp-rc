@@ -31,7 +31,7 @@ The producer writes one file for each field to `<dir>/<name>/`. The default is
 - Each file's mtime is the observation time, not the fetch time.
 - If the fetch fails, the producer writes nothing and exits with status 1. The files
   then become stale.
-- The producer looks in the installed `user_8k/` and `vocab_8k/`, and records each field
+- The producer looks in the installed `user_8k/` and `words.txt`, and records each field
   with a word that has no clip in the log as `NO CLIP`, with the missing words.
 
 ## Options
@@ -43,9 +43,9 @@ The producer writes one file for each field to `<dir>/<name>/`. The default is
 | `--source-words` | Words for `source`, for example the name of the airport. The default is the station letters, without the K of a US station. |
 | `--pressure-word` | Label for `pressure`. The default is `PRESSURE`; `ALTIMETER` is also possible. |
 | `--print` | Print the fields. Write no files. |
-| `--wav FILE` | Also join the clips of all fields into one WAV file, to listen to |
+| `--wav FILE` | Also join the clips of all fields into one WAV file, to listen to. Needs `--vocab` with the WAV files that `usrp-rc --export-voice DIR` makes. |
 | `--json FILE` | Read a report from a file, not the network |
-| `--vocab DIR` | Clip directory, user clips first. Repeatable. The default is the installed usrp-rc directories, `/usr/local/share/usrp-rc/user_8k` and `vocab_8k`. |
+| `--vocab DIR` | Clip directory or word list, user clips first. Repeatable. The default is the installed `/usr/local/share/usrp-rc/user_8k` and `words.txt`. |
 
 ## Installation
 

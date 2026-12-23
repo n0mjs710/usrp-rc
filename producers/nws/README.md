@@ -68,9 +68,9 @@ The last part of each URL is the code.
 | `--event 'EVENT=WORDS'` | An NWS event name and its words, for example `'Tornado Warning=TORNADO WARNING'`. Repeatable. The sequence sets the sequence of the phrases. |
 | `--dir`, `--name` | Output directory and producer name |
 | `--print` | Print the phrases. Write no files. |
-| `--wav FILE` | Also join the clips into one WAV file, to listen to |
+| `--wav FILE` | Also join the clips into one WAV file, to listen to. Needs `--vocab` with the WAV files that `usrp-rc --export-voice DIR` makes. |
 | `--json FILE` | Read an API response from a file, not the network |
-| `--vocab DIR` | Clip directory, user clips first. Repeatable. The default is the installed usrp-rc directories, `/usr/local/share/usrp-rc/user_8k` and `vocab_8k`. |
+| `--vocab DIR` | Clip directory or word list, user clips first. Repeatable. The default is the installed `/usr/local/share/usrp-rc/user_8k` and `words.txt`. |
 
 The default event list is:
 

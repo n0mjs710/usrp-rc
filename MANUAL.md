@@ -440,9 +440,10 @@ Without a file, `usrp-rc` reads `/etc/usrp-rc/usrp-rc.conf`. The service starts 
 | `--version` | Show the version, then stop |
 | `--rx-level` | rb-nano: show the receive level. See [5.8](#58-receive-level). |
 | `--tx-level` | rb-nano: transmit test signals to set the transmit level. See [5.9](#59-transmit-level). |
+| `--export-voice DIR` | Write each stock word to a WAV file in `DIR`, at `voice_clock`, then stop |
 | `--ptt-off` | rb-nano: set PTT off, then stop. The service does this after each stop. |
 
-`usrp-rc` reads `tones.conf`, `user_8k/` and `vocab_8k/` from the current directory first,
+`usrp-rc` reads `tones.conf` and `user_8k/` from the current directory first,
 then from `/usr/local/share/usrp-rc`. In the source directory, it uses the files there.
 
 ---
@@ -888,6 +889,17 @@ A voice segment is a list of clip names. The clips play in sequence. For the sto
 | `{call}` | The callsign, spelled: `W1XYZ` plays `W ONE X Y Z` |
 | `{time}` and other variables | See [7.7](#77-variables) |
 | `{msg:name}` | The message `name`. See [7.8](#78-message-references). |
+
+#### Voice speed and pitch
+
+`usrp-rc` makes the stock voice as it plays, as the TMS5220 speech chip of the older
+controllers did. Many of those controllers did not run the chip at exactly 8000 Hz.
+`audio.voice_clock` sets this clock. A higher value makes the voice faster and higher.
+
+- The default, `8000`, uses the least processor time. Any other value uses approximately
+  one tenth more for the voice, or 0.1% of one processor core on a Raspberry Pi 3.
+- `8240` gives the voice of versions 1.1 to 2.0.
+- The clock has no effect on site voice clips, CW or tones.
 
 ### 7.3 CW segments
 
@@ -2207,6 +2219,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `morse_level` | `0.9` | 0-2 | CW level |
 | `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
 | `voice_level` | `0.9` | 0-2 | Voice clip level |
+| `voice_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
 | `ste_delay_ms` | `0` | 0-2000 | Delay of local receive audio, for squelch tail elimination. See [6.3](#63-delays-and-gaps). |
@@ -2530,7 +2543,6 @@ Start with the log ([15.1](#151-log)).
 | `usrp-rc` does not start | Configuration error | Do `--check`. Correct the errors from the first error down. |
 | `events.impolite_id is required` | `impolite_id` is not set. | Set `impolite_id` in `[events]`. |
 | `needs commas between names` | Spaces separate list names. | Change `id1 id2` to `id1,id2`. |
-| `a variable needs the voice clip` | A stock clip is missing. | Do `sudo make install`. It replaces all stock clips. |
 | `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
@@ -2674,7 +2686,7 @@ One cycle each. The repeater plays them one time after the other.
 
 ## Appendix B: Voice clips
 
-`usrp-rc` includes 928 clips in `/usr/local/share/usrp-rc/vocab_8k/`. Clip names are not
+`usrp-rc` includes these 1041 clips. Clip names are not
 case-sensitive: `repeater`, `Repeater` and `REPEATER` are the same clip. The lists below
 use lowercase, in columns read from top to bottom. A bold letter is the clip for that
 letter, for example `C` in `voice: W ONE C`. *(cont.)* marks a letter continued from the
@@ -2700,144 +2712,160 @@ column before.
 Add an ending after a word: `voice: KEY UP _S`.
 
 <table>
-<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_ty</td><td></td><td></td></tr>
-<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_th</td><td></td><td></td><td></td></tr>
+<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_th</td><td></td><td></td></tr>
+<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_teen1</td><td>_ty</td><td></td><td></td></tr>
 </table>
 
 ### Standard voice
 
 <table>
 <tr><td><b>A</b></td><td><b>C</b> <i>(cont.)</i></td><td><b>F</b> <i>(cont.)</i></td><td><b>K</b> <i>(cont.)</i></td><td><b>N</b> <i>(cont.)</i></td><td><b>R</b> <i>(cont.)</i></td><td><b>T</b> <i>(cont.)</i></td></tr>
-<tr><td>a_m</td><td>cold</td><td>final</td><td>kilo</td><td>number</td><td>rich</td><td>thisis</td></tr>
-<tr><td>abort</td><td>come</td><td>find</td><td>knots</td><td></td><td>rig</td><td>thousand</td></tr>
-<tr><td>about</td><td>command</td><td>fire</td><td>known</td><td><b>O</b></td><td>right</td><td>three</td></tr>
-<tr><td>above</td><td>communication</td><td>fires</td><td></td><td>obscured</td><td>road</td><td>thunderstorm</td></tr>
-<tr><td>accept</td><td>communications</td><td>first</td><td><b>L</b></td><td>oclock</td><td>roger</td><td>thursday</td></tr>
-<tr><td>accepted</td><td>complete</td><td>five</td><td>label</td><td>october</td><td>romeo</td><td>tic</td></tr>
-<tr><td>access</td><td>compute</td><td>flame</td><td>large</td><td>of</td><td>room</td><td>time</td></tr>
-<tr><td>accessing</td><td>computer</td><td>flap</td><td>laser</td><td>off</td><td>route</td><td>timer</td></tr>
-<tr><td>acknowledge</td><td>condition</td><td>floor</td><td>last</td><td>ohio</td><td>run</td><td>times</td></tr>
-<tr><td>action</td><td>conference</td><td>flow</td><td>late</td><td>ohm</td><td></td><td>to</td></tr>
-<tr><td>add</td><td>congratulations</td><td>flush</td><td>later</td><td>ohms</td><td><b>S</b></td><td>toc</td></tr>
-<tr><td>adjust</td><td>connect</td><td>fog</td><td>launch</td><td>oil</td><td>safe</td><td>today</td></tr>
-<tr><td>advanced</td><td>contact</td><td>foot</td><td>leader</td><td>ok</td><td>safety</td><td>tomorrow</td></tr>
-<tr><td>affirmative</td><td>continue</td><td>for</td><td>left</td><td>old</td><td>same</td><td>tone</td></tr>
-<tr><td>after</td><td>control</td><td>form</td><td>leg</td><td>on</td><td>sample</td><td>tone_beep</td></tr>
-<tr><td>afternoon</td><td>copy</td><td>forty</td><td>less</td><td>one</td><td>sand</td><td>tone_beep1</td></tr>
-<tr><td>again</td><td>correct</td><td>forward</td><td>less_than</td><td>only</td><td>saturday</td><td>tone_beep3</td></tr>
-<tr><td>air</td><td>count</td><td>four</td><td>level</td><td>open</td><td>save</td><td>tonight</td></tr>
-<tr><td>alarm</td><td>course</td><td>fourteen</td><td>license</td><td>operate</td><td>say</td><td>too</td></tr>
-<tr><td>alert</td><td>court</td><td>fourth</td><td>light</td><td>operation</td><td>scatter</td><td>too_low</td></tr>
-<tr><td>all</td><td>cross</td><td>foxtrot</td><td>lights</td><td>operator</td><td>scattered</td><td>tool</td></tr>
-<tr><td>aloft</td><td>crowd_noise</td><td>free</td><td>like</td><td>or</td><td>schedule</td><td>top</td></tr>
-<tr><td>alpha</td><td>crystals</td><td>freedom</td><td>lima</td><td>orange</td><td>second</td><td>tornado</td></tr>
-<tr><td>alternate</td><td>current</td><td>freezing</td><td>limit</td><td>order</td><td>seconds</td><td>total</td></tr>
-<tr><td>altimeter</td><td>custom</td><td>frequency</td><td>limited</td><td>organization</td><td>secret</td><td>tower</td></tr>
-<tr><td>altitude</td><td>cycle</td><td>friday</td><td>line</td><td>original</td><td>sector</td><td>toy_game_tone</td></tr>
-<tr><td>amateur</td><td></td><td>from</td><td>lines</td><td>oscar</td><td>secure</td><td>traffic</td></tr>
-<tr><td>american</td><td><b>D</b></td><td>front</td><td>link</td><td>other</td><td>security</td><td>train_horn</td></tr>
-<tr><td>amp</td><td>d_</td><td>fuel</td><td>list</td><td>out</td><td>select</td><td>transaction</td></tr>
-<tr><td>amps</td><td>danger</td><td>full</td><td>load</td><td>outer</td><td>send</td><td>transmit</td></tr>
-<tr><td>an</td><td>date</td><td>function</td><td>local</td><td>output</td><td>sense</td><td>trim</td></tr>
-<tr><td>and_a</td><td>day</td><td></td><td>location</td><td>over</td><td>sent</td><td>triple</td></tr>
-<tr><td>and_b</td><td>days</td><td><b>G</b></td><td>lock</td><td>overcast</td><td>september</td><td>trouble</td></tr>
-<tr><td>announce</td><td>dayton</td><td>game</td><td>locked</td><td></td><td>sequence</td><td>true</td></tr>
-<tr><td>answer</td><td>december</td><td>gate</td><td>long</td><td><b>P</b></td><td>service</td><td>try</td></tr>
-<tr><td>applications</td><td>decrease</td><td>gauge</td><td>look</td><td>p_m</td><td>set</td><td>tuesday</td></tr>
-<tr><td>approach</td><td>decreasing</td><td>gear</td><td>loop</td><td>papa</td><td>seven</td><td>turbulence</td></tr>
-<tr><td>approve</td><td>degree</td><td>get</td><td>lose</td><td>part</td><td>seventeen</td><td>turn</td></tr>
-<tr><td>approved</td><td>degrees</td><td>give</td><td>loss</td><td>partial</td><td>seventh</td><td>twelve</td></tr>
-<tr><td>april</td><td>delta</td><td>given</td><td>lost</td><td>partially</td><td>seventy</td><td>twenty</td></tr>
-<tr><td>area</td><td>demonstration</td><td>glide</td><td>low</td><td>party</td><td>severe</td><td>twice</td></tr>
-<tr><td>arrival</td><td>denied</td><td>go</td><td>lower</td><td>pass</td><td>short</td><td>two</td></tr>
-<tr><td>as</td><td>deny</td><td>gold</td><td>lunch</td><td>past</td><td>shot</td><td>type</td></tr>
-<tr><td>ask</td><td>departure</td><td>golf</td><td></td><td>patch</td><td>should</td><td></td></tr>
-<tr><td>associate</td><td>detail</td><td>good</td><td><b>M</b></td><td>path</td><td>show</td><td><b>U</b></td></tr>
-<tr><td>associated</td><td>details</td><td>good_bye</td><td>machine</td><td>pause_</td><td>showers</td><td>unchanged</td></tr>
-<tr><td>asterisk</td><td>device</td><td>gray</td><td>made</td><td>pellets</td><td>showing</td><td>under</td></tr>
-<tr><td>at</td><td>devices</td><td>great</td><td>main</td><td>penalty</td><td>shut</td><td>uniform</td></tr>
-<tr><td>attention</td><td>dial</td><td>green</td><td>maintain</td><td>per</td><td>side</td><td>unit</td></tr>
-<tr><td>august</td><td>digit</td><td>ground</td><td>make</td><td>percent</td><td>sierra</td><td>unix</td></tr>
-<tr><td>authorization</td><td>digital</td><td>group</td><td>male</td><td>period</td><td>sight</td><td>unknown</td></tr>
-<tr><td>auto</td><td>digits</td><td>gun_shot</td><td>manager</td><td>permit</td><td>signal</td><td>unlimited</td></tr>
-<tr><td>automatic</td><td>dinner</td><td>gust</td><td>manual</td><td>permitted</td><td>signaling</td><td>until</td></tr>
-<tr><td>auxilliary</td><td>direction</td><td>gusting</td><td>manually</td><td>phaser</td><td>silver</td><td>up</td></tr>
-<tr><td>available</td><td>directory</td><td>gusting_to</td><td>march</td><td>phone</td><td>single</td><td>up_to</td></tr>
-<tr><td></td><td>dish</td><td></td><td>mark</td><td>pick</td><td>six</td><td>use_s</td></tr>
-<tr><td><b>B</b></td><td>disk</td><td><b>H</b></td><td>marker</td><td>pico</td><td>sixteen</td><td>use_z</td></tr>
-<tr><td>back</td><td>display</td><td>hail</td><td>master</td><td>place</td><td>sixth</td><td>user</td></tr>
-<tr><td>bad</td><td>distance</td><td>half</td><td>match</td><td>plan</td><td>sixty</td><td></td></tr>
-<tr><td>ball_being_caught</td><td>distribution</td><td>ham</td><td>matched</td><td>play</td><td>sleet</td><td><b>V</b></td></tr>
-<tr><td>band</td><td>divide</td><td>hamfest</td><td>may</td><td>player</td><td>slope</td><td>vacuum</td></tr>
-<tr><td>bank</td><td>divided</td><td>hamvention</td><td>mayday</td><td>pleasant_tone</td><td>slot</td><td>valid</td></tr>
-<tr><td>base</td><td>do</td><td>hang</td><td>me</td><td>please</td><td>slow</td><td>value</td></tr>
-<tr><td>bat_hitting_ball</td><td>document</td><td>has</td><td>mean</td><td>plus</td><td>small</td><td>variable</td></tr>
-<tr><td>battery</td><td>does</td><td>have</td><td>measure</td><td>point</td><td>smoke</td><td>vary</td></tr>
-<tr><td>been</td><td>door</td><td>hazard</td><td>measured</td><td>police</td><td>snow</td><td>verify</td></tr>
-<tr><td>before</td><td>doors</td><td>hazardous</td><td>meet</td><td>position</td><td>some</td><td>victor</td></tr>
-<tr><td>begin</td><td>double</td><td>haze</td><td>meeting</td><td>possible</td><td>soon</td><td>violet</td></tr>
-<tr><td>behind</td><td>down</td><td>heading</td><td>mega</td><td>pound</td><td>sorry</td><td>visibility</td></tr>
-<tr><td>bell</td><td>downwind</td><td>heat</td><td>memory</td><td>power</td><td>sound</td><td>voice</td></tr>
-<tr><td>below</td><td>drain</td><td>heavy</td><td>message</td><td>practice</td><td>sound2</td><td>volt</td></tr>
-<tr><td>between</td><td>draw</td><td>hello</td><td>messages</td><td>press</td><td>sound4</td><td>voltage</td></tr>
-<tr><td>big</td><td>drawing</td><td>help</td><td>meter</td><td>pressure</td><td>sound5</td><td>volts</td></tr>
-<tr><td>birth</td><td>drizzle</td><td>henry</td><td>micro</td><td>private</td><td>south</td><td>volume</td></tr>
-<tr><td>black</td><td>drop</td><td>here</td><td>middle</td><td>probe</td><td>southeast</td><td></td></tr>
-<tr><td>block</td><td>duplicate</td><td>hertz</td><td>mike</td><td>proceed</td><td>southwest</td><td><b>W</b></td></tr>
-<tr><td>blocked</td><td>dust</td><td>high</td><td>miles</td><td>proceeding</td><td>speech</td><td>wait</td></tr>
-<tr><td>blow</td><td></td><td>hit</td><td>mill</td><td>process</td><td>speed</td><td>wake</td></tr>
-<tr><td>blowing</td><td><b>E</b></td><td>hold</td><td>milli</td><td>processed</td><td>spray</td><td>wake_up</td></tr>
-<tr><td>blue</td><td>each</td><td>home</td><td>million</td><td>professor</td><td>squawk</td><td>warn</td></tr>
-<tr><td>board</td><td>early</td><td>hook</td><td>minus</td><td>program</td><td>stabilize</td><td>warning</td></tr>
-<tr><td>bonus</td><td>east</td><td>hot</td><td>minute</td><td>programming</td><td>stable</td><td>warning1</td></tr>
-<tr><td>book</td><td>echo</td><td>hotel</td><td>minutes</td><td>progress</td><td>stall</td><td>warning_tone</td></tr>
-<tr><td>boost</td><td>edit</td><td>hour</td><td>mis</td><td>pull</td><td>star</td><td>watch</td></tr>
-<tr><td>both</td><td>editing</td><td>hours</td><td>mismatched</td><td>purple</td><td>start</td><td>water</td></tr>
-<tr><td>bottom</td><td>eight</td><td>how</td><td>mist</td><td>push</td><td>state</td><td>watt</td></tr>
-<tr><td>bravo</td><td>eighteen</td><td>hundred</td><td>mix</td><td>put</td><td>stop</td><td>watts</td></tr>
-<tr><td>break</td><td>eighth</td><td></td><td>mobile</td><td></td><td>stopped</td><td>way</td></tr>
-<tr><td>breaking</td><td>eighty</td><td><b>I</b></td><td>modem</td><td><b>Q</b></td><td>storm</td><td>weather</td></tr>
-<tr><td>broke</td><td>elevation</td><td>ice</td><td>moderate</td><td>quarter</td><td>straight</td><td>wednesday</td></tr>
-<tr><td>broken</td><td>eleven</td><td>icing</td><td>module</td><td>quebec</td><td>stray</td><td>weight</td></tr>
-<tr><td>brown</td><td>emergency</td><td>id</td><td>monday</td><td>question</td><td>success</td><td>welcome</td></tr>
-<tr><td>buffer</td><td>empty</td><td>identification</td><td>month</td><td>quiet</td><td>successful</td><td>west</td></tr>
-<tr><td>build</td><td>end</td><td>identify</td><td>more</td><td></td><td>sunday</td><td>when</td></tr>
-<tr><td>bus</td><td>enter</td><td>identity</td><td>more_than</td><td><b>R</b></td><td>supervisor</td><td>where</td></tr>
-<tr><td>busy</td><td>equal</td><td>idle</td><td>morning</td><td>radar</td><td>supply</td><td>which</td></tr>
-<tr><td>button</td><td>equals</td><td>if</td><td>motor</td><td>radial</td><td>suspect</td><td>while</td></tr>
-<tr><td>by</td><td>equipment</td><td>im</td><td>move</td><td>radio</td><td>switch</td><td>whiskey</td></tr>
-<tr><td></td><td>error</td><td>immediate</td><td>moving</td><td>radios</td><td>synthesis</td><td>whistle</td></tr>
-<tr><td><b>C</b></td><td>establish</td><td>immediately</td><td>much</td><td>rain</td><td>system</td><td>white</td></tr>
-<tr><td>calendar</td><td>established</td><td>implemented</td><td></td><td>range</td><td>systems</td><td>will</td></tr>
-<tr><td>calibrate</td><td>evacuate</td><td>in</td><td><b>N</b></td><td>rate</td><td></td><td>wind</td></tr>
-<tr><td>call</td><td>evacuation</td><td>inbound</td><td>name</td><td>re</td><td><b>T</b></td><td>window</td></tr>
-<tr><td>calling</td><td>evening</td><td>inch</td><td>nano</td><td>reach</td><td>take</td><td>windows</td></tr>
-<tr><td>calm</td><td>example</td><td>increase</td><td>national</td><td>reached</td><td>tango</td><td>wing</td></tr>
-<tr><td>can</td><td>exceed</td><td>increasing</td><td>near</td><td>read</td><td>target</td><td>with</td></tr>
-<tr><td>cancel</td><td>exceeds</td><td>india</td><td>negative</td><td>ready</td><td>telephone</td><td>word</td></tr>
-<tr><td>cancelled</td><td>excellent</td><td>indicate</td><td>net</td><td>rear</td><td>temperature</td><td>work</td></tr>
-<tr><td>cannot</td><td>exit</td><td>indicated</td><td>network</td><td>receive</td><td>ten</td><td>world</td></tr>
-<tr><td>caution</td><td>expect</td><td>information</td><td>new</td><td>recognize</td><td>terminal</td><td>wrong</td></tr>
-<tr><td>ceiling</td><td>explosion</td><td>inspect</td><td>news</td><td>record</td><td>test</td><td></td></tr>
-<tr><td>celsius</td><td></td><td>inspector</td><td>next</td><td>recorded</td><td>testing</td><td><b>X</b></td></tr>
-<tr><td>center</td><td><b>F</b></td><td>instruments</td><td>night</td><td>red</td><td>text</td><td>xray</td></tr>
-<tr><td>centi</td><td>face</td><td>insufficient</td><td>nine</td><td>redial</td><td>than</td><td></td></tr>
-<tr><td>change</td><td>fail</td><td>intruder</td><td>niner</td><td>reject</td><td>thank</td><td><b>Y</b></td></tr>
-<tr><td>changed</td><td>failed</td><td>invalid</td><td>nineteen</td><td>relay</td><td>thankyou</td><td>yankee</td></tr>
-<tr><td>charlie</td><td>failure</td><td>is</td><td>ninety</td><td>release</td><td>that</td><td>year</td></tr>
-<tr><td>check</td><td>false</td><td>it</td><td>ninth</td><td>remain</td><td>the_a</td><td>yellow</td></tr>
-<tr><td>chime</td><td>fan</td><td>item</td><td>no</td><td>remark</td><td>the_b</td><td>yes</td></tr>
-<tr><td>chime1</td><td>farenheit</td><td>its</td><td>noisy</td><td>remote</td><td>thee</td><td>yesterday</td></tr>
-<tr><td>choice</td><td>fast</td><td></td><td>noon</td><td>repair</td><td>thee1</td><td>you</td></tr>
-<tr><td>circuit</td><td>feature</td><td><b>J</b></td><td>normal</td><td>repeat</td><td>their</td><td>your</td></tr>
-<tr><td>clear</td><td>february</td><td>january</td><td>north</td><td>repeat_er</td><td>then</td><td>youve</td></tr>
-<tr><td>clearance</td><td>feet</td><td>juliet</td><td>northeast</td><td>repeater</td><td>thin</td><td></td></tr>
-<tr><td>climb</td><td>female</td><td>july</td><td>northwest</td><td>report</td><td>thir_</td><td><b>Z</b></td></tr>
-<tr><td>clock</td><td>field</td><td>june</td><td>not</td><td>reported</td><td>third</td><td>zed</td></tr>
-<tr><td>close</td><td>fif_</td><td></td><td>note</td><td>reporting</td><td>thirt</td><td>zero</td></tr>
-<tr><td>closed</td><td>fifteen</td><td><b>K</b></td><td>notify</td><td>request</td><td>thirteen</td><td>zone</td></tr>
-<tr><td>club</td><td>fifth</td><td>keep</td><td>november</td><td>response</td><td>thirty</td><td>zulu</td></tr>
-<tr><td>code</td><td>fifty</td><td>key</td><td>now</td><td>reverse</td><td>this</td><td></td></tr>
+<tr><td>a_m</td><td>complete</td><td>flap</td><td>knots</td><td>now</td><td>romeo</td><td>thunderstorms</td></tr>
+<tr><td>abort</td><td>compute</td><td>floor</td><td>knowledge</td><td>number</td><td>room</td><td>thursday</td></tr>
+<tr><td>about</td><td>computer</td><td>flow</td><td>known</td><td></td><td>route</td><td>tic</td></tr>
+<tr><td>above</td><td>condition</td><td>flush</td><td></td><td><b>O</b></td><td>run</td><td>tic1</td></tr>
+<tr><td>accept</td><td>conference</td><td>fog</td><td><b>L</b></td><td>obscured</td><td></td><td>tick</td></tr>
+<tr><td>accepted</td><td>congratulations</td><td>follow</td><td>label</td><td>oclock</td><td><b>S</b></td><td>time</td></tr>
+<tr><td>access</td><td>connect</td><td>following</td><td>land</td><td>october</td><td>safe</td><td>timer</td></tr>
+<tr><td>accessing</td><td>contact</td><td>foot</td><td>large</td><td>of</td><td>safety</td><td>times</td></tr>
+<tr><td>acknowledge</td><td>continue</td><td>for</td><td>laser</td><td>off</td><td>same</td><td>to</td></tr>
+<tr><td>action</td><td>control</td><td>form</td><td>last</td><td>ohio</td><td>sample</td><td>toc</td></tr>
+<tr><td>add</td><td>copy</td><td>forty</td><td>late</td><td>ohm</td><td>sand</td><td>toc1</td></tr>
+<tr><td>address</td><td>correct</td><td>forward</td><td>later</td><td>ohms</td><td>santaclara</td><td>today</td></tr>
+<tr><td>adjust</td><td>count</td><td>four</td><td>launch</td><td>oil</td><td>saturday</td><td>tomorrow</td></tr>
+<tr><td>advanced</td><td>course</td><td>fourteen</td><td>lay</td><td>ok</td><td>save</td><td>tone</td></tr>
+<tr><td>advise</td><td>court</td><td>fourth</td><td>leader</td><td>old</td><td>say</td><td>tone_beep</td></tr>
+<tr><td>aerial</td><td>cross</td><td>foxtrot</td><td>lean</td><td>on</td><td>scatter</td><td>tone_beep1</td></tr>
+<tr><td>affirmative</td><td>crowd_noise</td><td>free</td><td>left</td><td>on_line</td><td>scattered</td><td>tone_beep3</td></tr>
+<tr><td>after</td><td>crystals</td><td>freedom</td><td>leg</td><td>one</td><td>schedule</td><td>tonight</td></tr>
+<tr><td>afternoon</td><td>current</td><td>freeze</td><td>less</td><td>one_half</td><td>score</td><td>too</td></tr>
+<tr><td>again</td><td>custom</td><td>freezing</td><td>less_than</td><td>only</td><td>second</td><td>too_low</td></tr>
+<tr><td>ahead</td><td>cycle</td><td>frequency</td><td>level</td><td>open</td><td>seconds</td><td>tool</td></tr>
+<tr><td>air</td><td></td><td>friday</td><td>license</td><td>openly</td><td>secret</td><td>top</td></tr>
+<tr><td>alarm</td><td><b>D</b></td><td>from</td><td>light</td><td>operate</td><td>sector</td><td>tornado</td></tr>
+<tr><td>alert</td><td>d_</td><td>front</td><td>lights</td><td>operation</td><td>secure</td><td>total</td></tr>
+<tr><td>all</td><td>danger</td><td>fuel</td><td>like</td><td>operator</td><td>security</td><td>tower</td></tr>
+<tr><td>aloft</td><td>date</td><td>full</td><td>lima</td><td>or</td><td>select</td><td>toy_game_tone</td></tr>
+<tr><td>alpha</td><td>day</td><td>function</td><td>limit</td><td>orange</td><td>send</td><td>traffic</td></tr>
+<tr><td>alternate</td><td>days</td><td></td><td>limited</td><td>order</td><td>sense</td><td>train_horn</td></tr>
+<tr><td>altimeter</td><td>dayton</td><td><b>G</b></td><td>line</td><td>organization</td><td>sent</td><td>transaction</td></tr>
+<tr><td>altitude</td><td>dc</td><td>game</td><td>lines</td><td>original</td><td>september</td><td>transfer</td></tr>
+<tr><td>amateur</td><td>december</td><td>gate</td><td>link</td><td>oscar</td><td>sequence</td><td>transferred</td></tr>
+<tr><td>american</td><td>decrease</td><td>gauge</td><td>list</td><td>other</td><td>service</td><td>transmit</td></tr>
+<tr><td>amount</td><td>decreasing</td><td>gear</td><td>lit</td><td>out</td><td>set</td><td>trim</td></tr>
+<tr><td>amp</td><td>degree</td><td>get</td><td>load</td><td>outer</td><td>seven</td><td>triple</td></tr>
+<tr><td>amps</td><td>degrees</td><td>give</td><td>local</td><td>output</td><td>seventeen</td><td>trouble</td></tr>
+<tr><td>an</td><td>delta</td><td>given</td><td>locate</td><td>over</td><td>seventh</td><td>true</td></tr>
+<tr><td>and_a</td><td>demonstration</td><td>glide</td><td>located</td><td>over_limit</td><td>seventy</td><td>try</td></tr>
+<tr><td>and_b</td><td>denied</td><td>go</td><td>location</td><td>overcast</td><td>severe</td><td>tuesday</td></tr>
+<tr><td>announce</td><td>deny</td><td>gold</td><td>lock</td><td></td><td>shall</td><td>turbulence</td></tr>
+<tr><td>answer</td><td>departure</td><td>golf</td><td>locked</td><td><b>P</b></td><td>she</td><td>turn</td></tr>
+<tr><td>applications</td><td>detail</td><td>good</td><td>long</td><td>p_m</td><td>shields</td><td>twelve</td></tr>
+<tr><td>approach</td><td>details</td><td>good_bye</td><td>look</td><td>papa</td><td>short</td><td>twenty</td></tr>
+<tr><td>approve</td><td>device</td><td>good_luck</td><td>loop</td><td>part</td><td>shot</td><td>twice</td></tr>
+<tr><td>approved</td><td>devices</td><td>gray</td><td>lose</td><td>partial</td><td>should</td><td>two</td></tr>
+<tr><td>april</td><td>dial</td><td>great</td><td>loss</td><td>partially</td><td>show</td><td>type</td></tr>
+<tr><td>area</td><td>difficult</td><td>green</td><td>lost</td><td>party</td><td>shower</td><td></td></tr>
+<tr><td>arrival</td><td>difficulties</td><td>greenwich</td><td>low</td><td>pass</td><td>showers</td><td><b>U</b></td></tr>
+<tr><td>as</td><td>difficulty</td><td>ground</td><td>lower</td><td>past</td><td>showing</td><td>unchanged</td></tr>
+<tr><td>as1</td><td>digit</td><td>group</td><td>luck</td><td>patch</td><td>shut</td><td>under</td></tr>
+<tr><td>ask</td><td>digital</td><td>gun_shot</td><td>lunch</td><td>path</td><td>side</td><td>uniform</td></tr>
+<tr><td>associate</td><td>digits</td><td>gust</td><td></td><td>pause_</td><td>sierra</td><td>unit</td></tr>
+<tr><td>associated</td><td>dinner</td><td>gusting</td><td><b>M</b></td><td>pellets</td><td>sight</td><td>unix</td></tr>
+<tr><td>asterisk</td><td>direction</td><td>gusting_to</td><td>machine</td><td>penalty</td><td>signal</td><td>unknown</td></tr>
+<tr><td>at</td><td>directory</td><td></td><td>made</td><td>per</td><td>signaling</td><td>unlimited</td></tr>
+<tr><td>attention</td><td>dish</td><td><b>H</b></td><td>main</td><td>percent</td><td>silver</td><td>until</td></tr>
+<tr><td>august</td><td>disk</td><td>had</td><td>maintain</td><td>period</td><td>single</td><td>up</td></tr>
+<tr><td>authorization</td><td>display</td><td>hail</td><td>make</td><td>permit</td><td>six</td><td>up_to</td></tr>
+<tr><td>auto</td><td>distance</td><td>half</td><td>makes</td><td>permitted</td><td>sixteen</td><td>use_s</td></tr>
+<tr><td>automatic</td><td>distribution</td><td>ham</td><td>male</td><td>phaser</td><td>sixth</td><td>use_z</td></tr>
+<tr><td>automatically</td><td>divide</td><td>hamfest</td><td>manage</td><td>phone</td><td>sixty</td><td>user</td></tr>
+<tr><td>auxilliary</td><td>divided</td><td>hamvention</td><td>manager</td><td>pick</td><td>sleet</td><td></td></tr>
+<tr><td>available</td><td>do</td><td>hang</td><td>manual</td><td>pico</td><td>slope</td><td><b>V</b></td></tr>
+<tr><td></td><td>document</td><td>hang_up</td><td>manually</td><td>place</td><td>slot</td><td>vacuum</td></tr>
+<tr><td><b>B</b></td><td>does</td><td>has</td><td>march</td><td>plan</td><td>slow</td><td>valid</td></tr>
+<tr><td>back</td><td>door</td><td>has_been</td><td>mark</td><td>play</td><td>small</td><td>valley</td></tr>
+<tr><td>bad</td><td>doors</td><td>have</td><td>marker</td><td>player</td><td>smoke</td><td>value</td></tr>
+<tr><td>balance</td><td>double</td><td>hazard</td><td>master</td><td>pleasant_tone</td><td>snow</td><td>variable</td></tr>
+<tr><td>ball_being_caught</td><td>down</td><td>hazardous</td><td>match</td><td>please</td><td>some</td><td>vary</td></tr>
+<tr><td>band</td><td>downwind</td><td>haze</td><td>matched</td><td>plus</td><td>soon</td><td>verify</td></tr>
+<tr><td>bank</td><td>drain</td><td>he</td><td>may</td><td>point</td><td>sorry</td><td>victor</td></tr>
+<tr><td>base</td><td>draw</td><td>head</td><td>mayday</td><td>points</td><td>sound</td><td>victory</td></tr>
+<tr><td>bat_hitting_ball</td><td>drawing</td><td>heading</td><td>me</td><td>police</td><td>sound2</td><td>violet</td></tr>
+<tr><td>battery</td><td>drizzle</td><td>heat</td><td>mean</td><td>position</td><td>sound4</td><td>visibility</td></tr>
+<tr><td>been</td><td>drop</td><td>heavy</td><td>measure</td><td>possible</td><td>sound5</td><td>voice</td></tr>
+<tr><td>before</td><td>duplicate</td><td>hello</td><td>measured</td><td>pound</td><td>south</td><td>volt</td></tr>
+<tr><td>begin</td><td>dust</td><td>help</td><td>meet</td><td>power</td><td>southeast</td><td>voltage</td></tr>
+<tr><td>behind</td><td></td><td>henry</td><td>meeting</td><td>practice</td><td>southwest</td><td>volts</td></tr>
+<tr><td>being</td><td><b>E</b></td><td>her</td><td>mega</td><td>press</td><td>speech</td><td>volume</td></tr>
+<tr><td>bell</td><td>each</td><td>here</td><td>memory</td><td>pressure</td><td>speech_synthesis</td><td></td></tr>
+<tr><td>below</td><td>early</td><td>hertz</td><td>message</td><td>private</td><td>speed</td><td><b>W</b></td></tr>
+<tr><td>between</td><td>east</td><td>hewlett_packard</td><td>messages</td><td>probe</td><td>spray</td><td>wait</td></tr>
+<tr><td>big</td><td>echo</td><td>high</td><td>meter</td><td>proceed</td><td>squawk</td><td>wake</td></tr>
+<tr><td>birth</td><td>edit</td><td>higher</td><td>micro</td><td>proceeding</td><td>stabilize</td><td>wake_up</td></tr>
+<tr><td>black</td><td>editing</td><td>him</td><td>middle</td><td>process</td><td>stable</td><td>walk</td></tr>
+<tr><td>block</td><td>effective</td><td>his</td><td>midpoint</td><td>processed</td><td>stall</td><td>want</td></tr>
+<tr><td>blocked</td><td>eight</td><td>hit</td><td>mike</td><td>professor</td><td>star</td><td>wanted</td></tr>
+<tr><td>blow</td><td>eighteen</td><td>hold</td><td>mile</td><td>program</td><td>start</td><td>warn</td></tr>
+<tr><td>blowing</td><td>eighth</td><td>home</td><td>miles</td><td>programming</td><td>state</td><td>warning</td></tr>
+<tr><td>blue</td><td>eighty</td><td>hook</td><td>mill</td><td>progress</td><td>still</td><td>warning1</td></tr>
+<tr><td>board</td><td>electronic</td><td>hot</td><td>milli</td><td>provide</td><td>stop</td><td>warning_tone</td></tr>
+<tr><td>bonus</td><td>elevation</td><td>hotel</td><td>milli1</td><td>pull</td><td>stopped</td><td>watch</td></tr>
+<tr><td>book</td><td>eleven</td><td>hour</td><td>million</td><td>purple</td><td>storm</td><td>water</td></tr>
+<tr><td>boost</td><td>else</td><td>hours</td><td>minus</td><td>push</td><td>straight</td><td>watt</td></tr>
+<tr><td>both</td><td>emergency</td><td>how</td><td>minute</td><td>put</td><td>stray</td><td>watts</td></tr>
+<tr><td>bottom</td><td>empty</td><td>hundred</td><td>minutes</td><td></td><td>success</td><td>way</td></tr>
+<tr><td>bravo</td><td>end</td><td></td><td>mis</td><td><b>Q</b></td><td>successful</td><td>we</td></tr>
+<tr><td>break</td><td>enter</td><td><b>I</b></td><td>mismatched</td><td>quarter</td><td>sudden</td><td>we_re</td></tr>
+<tr><td>breaking</td><td>entire</td><td>ice</td><td>miss</td><td>quebec</td><td>sufficient</td><td>weather</td></tr>
+<tr><td>broke</td><td>equal</td><td>icing</td><td>mist</td><td>question</td><td>sunday</td><td>wednesday</td></tr>
+<tr><td>broken</td><td>equals</td><td>id</td><td>mister</td><td>quiet</td><td>super</td><td>weight</td></tr>
+<tr><td>brown</td><td>equipment</td><td>identification</td><td>mix</td><td></td><td>supervise</td><td>welcome</td></tr>
+<tr><td>buffer</td><td>error</td><td>identify</td><td>mobile</td><td><b>R</b></td><td>supervisor</td><td>welcome1</td></tr>
+<tr><td>build</td><td>establish</td><td>identity</td><td>modem</td><td>radar</td><td>supply</td><td>well</td></tr>
+<tr><td>bus</td><td>established</td><td>idle</td><td>moderate</td><td>radial</td><td>suspect</td><td>were</td></tr>
+<tr><td>busy</td><td>evacuate</td><td>if</td><td>module</td><td>radio</td><td>switch</td><td>west</td></tr>
+<tr><td>but</td><td>evacuation</td><td>im</td><td>monday</td><td>radios</td><td>symbol</td><td>what</td></tr>
+<tr><td>button</td><td>even</td><td>immediate</td><td>month</td><td>rain</td><td>synthesis</td><td>when</td></tr>
+<tr><td>by</td><td>evening</td><td>immediately</td><td>more</td><td>raise</td><td>system</td><td>where</td></tr>
+<tr><td></td><td>ever</td><td>implement</td><td>more_than</td><td>range</td><td>systems</td><td>which</td></tr>
+<tr><td><b>C</b></td><td>example</td><td>implemented</td><td>morning</td><td>rate</td><td></td><td>while</td></tr>
+<tr><td>calendar</td><td>exceed</td><td>in</td><td>motor</td><td>re</td><td><b>T</b></td><td>whiskey</td></tr>
+<tr><td>calibrate</td><td>exceeds</td><td>inbound</td><td>move</td><td>reach</td><td>take</td><td>whistle</td></tr>
+<tr><td>call</td><td>excellent</td><td>inch</td><td>moving</td><td>reached</td><td>tango</td><td>white</td></tr>
+<tr><td>calling</td><td>exchange</td><td>increase</td><td>much</td><td>read</td><td>target</td><td>who</td></tr>
+<tr><td>calm</td><td>exit</td><td>increasing</td><td>my</td><td>ready</td><td>telephone</td><td>will</td></tr>
+<tr><td>can</td><td>expect</td><td>increasingto</td><td></td><td>rear</td><td>temperature</td><td>win</td></tr>
+<tr><td>cancel</td><td>explosion</td><td>india</td><td><b>N</b></td><td>receive</td><td>ten</td><td>wind</td></tr>
+<tr><td>cancelled</td><td>extension</td><td>indicate</td><td>name</td><td>recognize</td><td>terminal</td><td>window</td></tr>
+<tr><td>cannot</td><td></td><td>indicated</td><td>nano</td><td>record</td><td>test</td><td>windows</td></tr>
+<tr><td>caution</td><td><b>F</b></td><td>information</td><td>national</td><td>recorded</td><td>testing</td><td>wing</td></tr>
+<tr><td>ceiling</td><td>face</td><td>inner</td><td>near</td><td>red</td><td>text</td><td>with</td></tr>
+<tr><td>celsius</td><td>fail</td><td>inspect</td><td>need</td><td>redial</td><td>than</td><td>word</td></tr>
+<tr><td>center</td><td>failed</td><td>inspector</td><td>negative</td><td>region</td><td>thank</td><td>work</td></tr>
+<tr><td>centi</td><td>failure</td><td>instruments</td><td>net</td><td>reject</td><td>thankyou</td><td>world</td></tr>
+<tr><td>change</td><td>fair</td><td>insufficient</td><td>network</td><td>relay</td><td>that</td><td>would</td></tr>
+<tr><td>changed</td><td>false</td><td>intruder</td><td>new</td><td>release</td><td>the_a</td><td>wrong</td></tr>
+<tr><td>charlie</td><td>fan</td><td>invalid</td><td>news</td><td>remain</td><td>the_b</td><td></td></tr>
+<tr><td>check</td><td>farenheit</td><td>is</td><td>next</td><td>remains</td><td>thee</td><td><b>X</b></td></tr>
+<tr><td>chime</td><td>fast</td><td>issue</td><td>night</td><td>remark</td><td>thee1</td><td>xray</td></tr>
+<tr><td>chime1</td><td>feature</td><td>it</td><td>nine</td><td>remote</td><td>their</td><td></td></tr>
+<tr><td>choice</td><td>february</td><td>item</td><td>niner</td><td>repair</td><td>then</td><td><b>Y</b></td></tr>
+<tr><td>circuit</td><td>feet</td><td>its</td><td>nineteen</td><td>repeat</td><td>these</td><td>yankee</td></tr>
+<tr><td>clean</td><td>female</td><td></td><td>ninety</td><td>repeat_er</td><td>they</td><td>year</td></tr>
+<tr><td>clear</td><td>field</td><td><b>J</b></td><td>ninth</td><td>repeater</td><td>thin</td><td>yellow</td></tr>
+<tr><td>clearance</td><td>fif_</td><td>january</td><td>no</td><td>report</td><td>thing</td><td>yes</td></tr>
+<tr><td>climb</td><td>fifteen</td><td>juliet</td><td>no1</td><td>reported</td><td>thinly</td><td>yesterday</td></tr>
+<tr><td>clock</td><td>fifth</td><td>july</td><td>noisy</td><td>reporting</td><td>thir_</td><td>you</td></tr>
+<tr><td>close</td><td>fifty</td><td>june</td><td>noon</td><td>request</td><td>third</td><td>your</td></tr>
+<tr><td>closed</td><td>fill</td><td></td><td>normal</td><td>response</td><td>thirt</td><td>youve</td></tr>
+<tr><td>club</td><td>final</td><td><b>K</b></td><td>north</td><td>reverse</td><td>thirteen</td><td></td></tr>
+<tr><td>code</td><td>find</td><td>kansas</td><td>northeast</td><td>rich</td><td>thirty</td><td><b>Z</b></td></tr>
+<tr><td>cold</td><td>fire</td><td>keep</td><td>northwest</td><td>rig</td><td>this</td><td>zed</td></tr>
+<tr><td>come</td><td>fires</td><td>key</td><td>not</td><td>right</td><td>thisis</td><td>zero</td></tr>
+<tr><td>command</td><td>first</td><td>kick</td><td>note</td><td>road</td><td>thousand</td><td>zone</td></tr>
+<tr><td>communication</td><td>five</td><td>kilo</td><td>notify</td><td>roger</td><td>three</td><td>zulu</td></tr>
+<tr><td>communications</td><td>flame</td><td>knew</td><td>november</td><td>roll</td><td>thunderstorm</td><td></td></tr>
 </table>
 
 ---
@@ -2873,7 +2901,7 @@ A file holds words separated by spaces or line breaks:
 
 | Word | Result |
 | --- | --- |
-| A clip name | That clip. Use only clips installed in `/usr/local/share/usrp-rc/user_8k/` and `vocab_8k/`. |
+| A clip name | That clip. Use only the stock clips, listed in `/usr/local/share/usrp-rc/words.txt`, and the clips in `user_8k/`. |
 | `_` or `_NNN` | A pause, as in a message |
 | A number | The number, spoken. `1230` is "one thousand two hundred thirty", `-5` is "minus five" and `29.92` is "twenty nine point nine two". The maximum is 99999. |
 

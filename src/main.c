@@ -847,6 +847,7 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
+    const char *export_dir = NULL;
     bool check_only = false, ptt_off = false, rx_level = false, tx_level = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
@@ -857,11 +858,13 @@ int main(int argc, char *argv[])
             rx_level = true;
         } else if (strcmp(argv[i], "--tx-level") == 0) {
             tx_level = true;
+        } else if (strcmp(argv[i], "--export-voice") == 0 && i + 1 < argc) {
+            export_dir = argv[++i];
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level | --export-voice DIR] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
@@ -895,11 +898,15 @@ int main(int argc, char *argv[])
         return rc < 0 ? 1 : 0;
     }
 
-    const char *vocab_dirs[] = {
-        "user_8k", "vocab_8k",
-        DATADIR "/user_8k", DATADIR "/vocab_8k",
-    };
-    if (vocab_cache_create(&a->vocab, vocab_dirs, 4) != 0) {
+    if (export_dir) {
+        int rc = config_rc != 0 ? -1 : vocab_export(export_dir, a->cfg.audio.voice_clock);
+        config_free(&a->cfg);
+        free(a);
+        return rc < 0 ? 1 : 0;
+    }
+
+    const char *vocab_dirs[] = {"user_8k", DATADIR "/user_8k"};
+    if (vocab_cache_create(&a->vocab, vocab_dirs, 2) != 0) {
         LOGE("usrp-rc: failed to init vocab cache\n");
         return 1;
     }
@@ -972,6 +979,8 @@ int main(int argc, char *argv[])
     sigaction(SIGINT,  &sa, NULL);
     sigaction(SIGHUP,  &sa, NULL);   /* a stop like the others: PTT off on the way out */
     signal(SIGPIPE, SIG_IGN);
+
+    lpc_set_clock(a->cfg.audio.voice_clock);   /* now, not in the first word */
 
     a->epfd = epoll_create1(0);
     if (a->epfd < 0) {

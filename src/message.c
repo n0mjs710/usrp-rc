@@ -155,8 +155,8 @@ static int validate_var(const config_message_t *m, voice_var_t var, vocab_cache_
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
         int n = message_var_clips(var, &when, &stats, clips);
         for (int c = 0; c < n; c++) {
-            size_t len;
-            if (!vocab_get(vocab, clips[c], &len)) {
+            vocab_clip_t clip;
+            if (!vocab_find(vocab, clips[c], &clip)) {
                 LOGE("config: messages.%s: a variable needs the voice clip '%s'\n", m->name, clips[c]);
                 return 1;
             }
@@ -213,13 +213,13 @@ int message_validate(const config_t *cfg, vocab_cache_t *vocab)
                 }
             } else if (e->type == ELEM_VOICE) {
                 for (int w = 0; w < e->n_voice_words; w++) {
-                    size_t n;
+                    vocab_clip_t clip;
                     if (e->voice_words[w].var == VOICE_VAR_EXTERNAL
                         || e->voice_words[w].var == VOICE_VAR_MESSAGE) {
                         continue;   /* a producer checks its own words; config checks references */
                     } else if (e->voice_words[w].var != VOICE_VAR_NONE) {
                         errors += validate_var(m, e->voice_words[w].var, vocab);
-                    } else if (!e->voice_words[w].is_gap && !vocab_get(vocab, e->voice_words[w].clip, &n)) {
+                    } else if (!e->voice_words[w].is_gap && !vocab_find(vocab, e->voice_words[w].clip, &clip)) {
                         LOGE("config: line %d: messages.%s: no voice clip named '%s'\n",
                              m->line, m->name, e->voice_words[w].clip);
                         errors++;
@@ -260,13 +260,13 @@ int message_check_macros(const config_t *cfg, vocab_cache_t *vocab)
 
 static void append_clip(const config_t *cfg, vocab_cache_t *vocab, const char *clip, playlist_t *l)
 {
-    size_t n;
-    const int16_t *cached = vocab_get(vocab, clip, &n);
-    if (!cached) {
+    vocab_clip_t c;
+    if (!vocab_find(vocab, clip, &c))
         LOGE("message: voice clip '%s' not found\n", clip);
-        return;
-    }
-    playlist_clip(l, cached, n, cfg->audio.voice_level);
+    else if (c.word)
+        playlist_word(l, c.word, cfg->audio.voice_clock, cfg->audio.voice_level);
+    else
+        playlist_clip(l, c.samples, c.n, cfg->audio.voice_level);
 }
 
 playlist_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
@@ -402,7 +402,7 @@ static ext_state_t ext_read(const config_t *cfg, vocab_cache_t *vocab, const cha
             char *save = NULL;
             for (char *tok = strtok_r(text, " \t\r\n", &save); tok && x->state == EXT_FRESH;
                  tok = strtok_r(NULL, " \t\r\n", &save)) {
-                size_t len;
+                vocab_clip_t clip;
                 const char *num[CFG_MAX_VOICE_WORDS];
                 int k;
                 if (x->n == CFG_MAX_VOICE_WORDS) {
@@ -420,7 +420,7 @@ static ext_state_t ext_read(const config_t *cfg, vocab_cache_t *vocab, const cha
                         x->w[x->n].gap_ms = -2;
                         strcpy(x->w[x->n++].clip, num[i]);
                     }
-                } else if (strlen(tok) >= CFG_NAME_STR || !vocab_get(vocab, tok, &len)) {
+                } else if (strlen(tok) >= CFG_NAME_STR || !vocab_find(vocab, tok, &clip)) {
                     x->state = EXT_DROPPED;
                     snprintf(x->why, sizeof(x->why), "no clip '%.40s'", tok);
                 } else {

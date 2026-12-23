@@ -38,7 +38,10 @@ These changes apply when you update from 2.0.
    disable the rusrp `usrp-reflector` service before you install the new one.
 3. `link.opus_frame_ms` must be 20, 40 or 60 also with `codec = pcm`. Before, `--check`
    accepted any value from 20 to 60 with PCM.
-4. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
+4. `make install` removes `/usr/local/share/usrp-rc/vocab_8k/`. If you put clips of your own
+   there, move them to `user_8k/` before the installation. Install the new version of each
+   producer that you use: the old one looks for its clips in `vocab_8k/`.
+5. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
    `debug` is an error. Before, the reflector used `info` and started.
 
 ### New functions
@@ -62,6 +65,11 @@ These changes apply when you update from 2.0.
   the journal shows only at a clean stop.
 - A CW ID changes level while it plays: `audio.impolite_morse_level` under repeated audio,
   `audio.morse_level` without it. Before, it kept the level it started with (MANUAL.md 8.1).
+- `usrp-rc` now makes the stock voice from its LPC data as it plays (MANUAL.md 7.2). The
+  clip names are the same, with 113 new ones. The voice is approximately 3% slower and
+  lower than before. For the speed of 2.0, set `voice_clock = 8240` in `[audio]`.
+- The producers check their words against `words.txt`. Their `--wav` option now needs
+  `--vocab` (`producers/metar/README.md`).
 
 ## 2.0 (December 2026)
 

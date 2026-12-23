@@ -697,44 +697,26 @@ static void test_commands(void)
     command_session_destroy(r.s);
 }
 
-/* Real speech: every clip in the stock vocabulary, one long "transmission". */
+/* Real speech: every word of the stock voice, one long "transmission". */
 static void test_speech_false_detects(void)
 {
     printf("\nfalse detection on speech\n");
-    vocab_cache_t *vocab;
-    const char *dirs[] = {"vocab_8k"};
-    DIR *dir = opendir("vocab_8k");
-    if (!dir || vocab_cache_create(&vocab, dirs, 1) != 0) {
-        check(0, "vocab_8k/ is readable (run from the repo root)");
-        return;
-    }
-
     decode_run_t r = new_run();
     long samples = 0;
-    int clips = 0;
-    struct dirent *e;
-    while ((e = readdir(dir))) {
-        char name[256];
-        snprintf(name, sizeof(name), "%s", e->d_name);
-        char *dot = strstr(name, ".wav");
-        if (!dot)
-            continue;
-        *dot = 0;
+    for (int w = 0; w < WORDS_N; w++) {
+        playlist_t l = {0};
         size_t n;
-        const int16_t *pcm = vocab_get(vocab, name, &n);
-        if (!pcm)
-            continue;
-        clips++;
+        playlist_word(&l, &WORDS[w], 8000, 1.0);
+        int16_t *pcm = playlist_flatten(&l, &n);
         samples += (long)n;
         for (size_t i = 0; i + 160 <= n; i += 160)
             decode_frame(pcm + i, &r);
+        free(pcm);
     }
-    closedir(dir);
 
-    printf("  %d clips, %ld s of speech, %d false digit(s)\n", clips, samples / 8000, r.non);
-    check(clips > 100 && r.non == 0, "speech doesn't produce digits");
+    printf("  %d words, %ld s of speech, %d false digit(s)\n", WORDS_N, samples / 8000, r.non);
+    check(r.non == 0, "speech doesn't produce digits");
     dtmf_decoder_destroy(r.d);
-    vocab_cache_destroy(vocab);
 }
 
 static void test_clips(void)

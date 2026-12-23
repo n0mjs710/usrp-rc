@@ -15,7 +15,7 @@
  * name references (ct_link_on_message, initial_ids, etc.). None of these are free
  * text -- they're names you make up and refer back to -- so 32 bytes (31
  * usable characters) is deliberately tight to keep config_t's size down;
- * the longest real clip name in vocab_8k/ is 18 characters. Longer values
+ * the longest real stock clip name is 18 characters. Longer values
  * are a config error. Use CFG_STR instead for fields that hold actual
  * content (e.g. CW text) rather than a name. */
 #define CFG_NAME_STR         32
@@ -193,6 +193,7 @@ typedef struct {
     double   morse_level;
     double   impolite_morse_level;
     double   voice_level;
+    int      voice_clock;       /* Hz, of the stock voice's speech chip */
     double   tone_level;     /* tones without their own @LEVEL */
     int      voice_gap_ms;   /* default pause length for a bare "_" word */
     int      ste_delay_ms;

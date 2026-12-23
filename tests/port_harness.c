@@ -9,8 +9,7 @@
  *
  * Not a general-purpose test framework -- just enough scaffolding to
  * script and assert on the specific scenarios this fix is meant to cover.
- * Run from the repo root (paths to tests/harness.conf and vocab_8k/ are
- * relative); `make check` does this for you.
+ * Run from the repo root (the path to tests/harness.conf is relative); `make check` does this for you.
  */
 
 #include "test.h"
@@ -2016,9 +2015,8 @@ int main(void)
     }
 
     vocab_cache_t *vocab;
-    const char *dirs[] = { "vocab_8k" };
-    if (vocab_cache_create(&vocab, dirs, 1) != 0) {
-        fprintf(stderr, "harness: failed to load vocab_8k/ -- run from the repo root\n");
+    if (vocab_cache_create(&vocab, NULL, 0) != 0) {
+        fprintf(stderr, "harness: out of memory\n");
         return 1;
     }
 

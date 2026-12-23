@@ -5,12 +5,11 @@
 - So does [MANUAL.md](MANUAL.md#58-receive-level) 5.8, the number after the link.
 - "MANUAL.md N.N" in any file names a section that exists.
 - The Contents of MANUAL.md lists each numbered heading of levels 2 and 3, in order, and
-  Appendix B lists the clips in vocab_8k/. --fix writes both.
+  Appendix B lists the words in src/words.inc. --fix writes both.
 
 Run from the repo root: python3 -I tests/docs_check.py [--fix]
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -106,7 +105,7 @@ def table(cols):
 
 
 def clip_names():
-    return sorted(f[:-4].lower() for f in os.listdir("vocab_8k") if f.endswith(".wav"))
+    return sorted(n.lower() for n in re.findall(r"^WORD\((\w+),", open("src/words.inc", encoding="ascii").read(), re.M))
 
 
 def standard_voice():
@@ -120,7 +119,7 @@ def standard_voice():
 
 
 def clip_tables(text):
-    """Appendix B as vocab_8k/ gives it: the standard voice by letter, the female voice
+    """Appendix B as src/words.inc gives it: the standard voice by letter, the female voice
     and the word endings, each read down the columns."""
     names = clip_names()
     female = [n for n in names if n.startswith("f_")]
