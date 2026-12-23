@@ -13,7 +13,11 @@
  * The working copy is a text plus a list of edits, each to one item (section, key). Every
  * edit changes one line, so the rest of the file stays as it is. */
 
-typedef enum { CE_PLAIN, CE_HEAD, CE_DIM, CE_NOTE, CE_ERROR } ce_style_t;
+typedef enum { CE_PLAIN, CE_HEAD, CE_DIM, CE_NOTE, CE_ERROR, CE_SET } ce_style_t;
+
+/* Around a word in a line that must stand out. A terminal shows it in reverse. */
+#define CE_TAG_ON  "\x01"
+#define CE_TAG_OFF "\x02"
 
 typedef struct {
     long long time;         /* saved, as time_t */

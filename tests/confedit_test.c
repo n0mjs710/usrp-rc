@@ -154,6 +154,7 @@ static void test_session(void)
 
     SAYS("undo 9", "undo N");
     enter("audio");
+    SAYS("", "voice_level           " CE_TAG_ON "default" CE_TAG_OFF "  0.9");
     enter("voice_level");
     SAYS("9", "voice_level");
     ce_cancel(e);

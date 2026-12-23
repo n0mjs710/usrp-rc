@@ -229,7 +229,7 @@ static void at(int row) { out("\033[%d;1H\033[2K", row); }
 static int log_rows(void) { return R - 4 > 1 ? R - 4 : 1; }
 
 /* At most `width` columns of text, control characters shown as '?'. UTF-8 sequences
- * count one column and are never cut. Returns the columns used. */
+ * count one column and are never cut. A tag shows in reverse. Returns the columns used. */
 static int put_cols(const char *s, int width)
 {
     int cols = 0;
@@ -238,6 +238,11 @@ static int put_cols(const char *s, int width)
             if (cols == width)
                 break;
             cols++;
+        }
+        if (*p == CE_TAG_ON[0] || *p == CE_TAG_OFF[0]) {
+            fputs(*p == CE_TAG_ON[0] ? "\033[7m" : "\033[27m", stdout);
+            cols--;
+            continue;
         }
         fputc(*p < 0x20 || *p == 0x7F ? '?' : *p, stdout);
     }
@@ -333,7 +338,7 @@ static void draw_status(void)
 
 static const char *style_on(ce_style_t s)
 {
-    return s == CE_HEAD ? "\033[1m" : s == CE_DIM ? "\033[2m" : s == CE_NOTE ? "\033[1m" : s == CE_ERROR ? "\033[7m" : "";
+    return s == CE_HEAD ? "\033[1m" : s == CE_DIM ? "\033[2m" : s == CE_NOTE || s == CE_SET ? "\033[1m" : s == CE_ERROR ? "\033[7m" : "";
 }
 
 /* A line into the scroll region: it enters at the bottom and the rest move up. */

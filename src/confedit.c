@@ -475,14 +475,19 @@ static void show_menu(confedit_t *e)
     ini_t es = items_of(e->text);
     const char *key, *value, *def;
     int width = 0, n = 0;
-    for (; item(e, &es, n, &key, &value, &def); n++)
+    bool tags = false;   /* a column for the settings that the file does not have */
+    for (; item(e, &es, n, &key, &value, &def); n++) {
         if ((int)strlen(key) > width)
             width = (int)strlen(key);
+        tags |= !value;
+    }
     if (e->section[0])
         say(e, CE_HEAD, "[%s]", e->section);
-    for (int i = 0; item(e, &es, i, &key, &value, &def); i++)
-        say(e, value ? CE_PLAIN : CE_DIM, "%3d) %-*s  %s%s", i + 1, width, key,
-            shown(key, value ? value : def), value ? "" : def[0] ? "   (default)" : "(not set)");
+    for (int i = 0; item(e, &es, i, &key, &value, &def); i++) {
+        const char *v = shown(key, value ? value : def);
+        say(e, value && def ? CE_SET : CE_PLAIN, "%3d) %-*s  %s%s", i + 1, width, key,
+            !tags ? "" : value ? "         " : CE_TAG_ON "default" CE_TAG_OFF "  ", v[0] ? v : "(empty)");
+    }
     if (!n)
         say(e, CE_DIM, " nothing yet: add NAME");
     ini_free(&es);
@@ -567,7 +572,7 @@ static void show_changes(confedit_t *e)
         config_setting_info_t f;
         bool is_setting = setting(x->section, x->key, &f);
         const char *def = is_setting && f.def ? f.def : "";
-        const char *no_value = def[0] ? " (default)" : "(not set)";
+        const char *no_value = def[0] ? " (default)" : "(empty)";
         if (is_setting && strcmp(x->key, "passphrase") != 0)
             say(e, CE_PLAIN, "%3d) %s:  %s%s  ->  %s%s%s", i + 1, x->key, x->was ? x->was : def,
                 x->was ? "" : no_value, x->now ? x->now : def, x->now ? "" : no_value, restart);

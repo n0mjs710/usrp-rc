@@ -500,10 +500,10 @@ not committed stay in the editor.
 crx> config
 config> audio
 [audio]
-  1) controller_gain  0.5
-  2) morse_wpm        20    (default)
+  1) controller_gain           0.5
+  2) morse_wpm        default  20
   ...
-  7) synth_level      0.7   (default)
+  7) synth_level      default  0.7
 config audio> 7
  synth_level: 0 to 2; default 0.7
  synth_level = 0.6
@@ -517,6 +517,10 @@ config audio*> commit
  saved, and in use
 config audio>
 ```
+
+The menu shows every setting of a section. Those in the file are in bold. `default`, in reverse
+video, shows that the setting is not in the file: the value is the default. An edit puts it in
+the file.
 
 `usrp-crx -f FILE` edits a different file.
 
