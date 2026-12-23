@@ -26,6 +26,14 @@
 
 #define TICK_MS 20
 
+/* malloc'd samples as audio to play. */
+static playlist_t owned(int16_t *samples, size_t n)
+{
+    playlist_t l = {0};
+    playlist_own(&l, samples, n);
+    return l;
+}
+
 static uint64_t g_now;
 
 /* ── PTT transition capture ──────────────────────────────────────────── */
@@ -500,7 +508,7 @@ static bool scenario_command_reply(config_t *base, vocab_cache_t *vocab)
 
     key_local(p, true);
     wait_ms(p, 150);
-    port_queue_reply(p, reply, REPLY_SAMPLES, g_now);
+    port_queue_reply(p, owned(reply, REPLY_SAMPLES), g_now);
     key_local(p, false);
 
     int first_run = 0, runs = 0, run_ms = 0;
@@ -521,7 +529,7 @@ static bool scenario_command_reply(config_t *base, vocab_cache_t *vocab)
     for (size_t i = 0; i < REPLY_SAMPLES; i++) reply[i] = 1000;
     key_local(p, true);
     wait_ms(p, 150);
-    port_queue_reply(p, reply, REPLY_SAMPLES, g_now);
+    port_queue_reply(p, owned(reply, REPLY_SAMPLES), g_now);
     key_local(p, false);
     wait_ms(p, 60);          /* still inside ct_delay */
     key_local(p, true);
@@ -537,7 +545,7 @@ static bool scenario_command_reply(config_t *base, vocab_cache_t *vocab)
     for (size_t i = 0; i < REPLY_SAMPLES; i++) reply[i] = 1000;
     key_local(p, true);
     wait_ms(p, 150);
-    port_queue_reply(p, reply, REPLY_SAMPLES, g_now);
+    port_queue_reply(p, owned(reply, REPLY_SAMPLES), g_now);
     key_local(p, false);
     wait_ms(p, 260);         /* 60 ms into the reply */
     key_local(p, true);
@@ -554,7 +562,7 @@ static bool scenario_command_reply(config_t *base, vocab_cache_t *vocab)
     cap_start();
     key_local(p, true);
     wait_ms(p, 40);          /* under the 100 ms threshold */
-    port_queue_reply(p, reply, REPLY_SAMPLES, g_now);
+    port_queue_reply(p, owned(reply, REPLY_SAMPLES), g_now);
     key_local(p, false);
     run_ms = 0;
     for (int t = 0; t < 1000; t += TICK_MS)
@@ -1207,7 +1215,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     RUN_CAPTURED(&cfg, {
         key_local(p, true); wait_ms(p, 2000); key_local(p, false);      /* an ID is owed */
         wait_ms(p, 300);
-        port_set_repeater_down(p, true, test_reply(800), 800, g_now);
+        port_set_repeater_down(p, true, owned(test_reply(800), 800), g_now);
         CHECK(port_ptt(p), "going down keys up for the reply");
         wait_until_idle(p, 8000);
     });
@@ -1229,7 +1237,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     CHECK(!strstr(log, "id: "), "... and no ID plays");
     free(log);
 
-    port_set_repeater_down(p, false, test_reply(800), 800, g_now);
+    port_set_repeater_down(p, false, owned(test_reply(800), 800), g_now);
     CHECK(port_ptt(p), "coming up keys up for the reply");
     wait_until_idle(p, 8000);
     key_local(p, true); wait_ms(p, 20);
@@ -1242,7 +1250,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     port_restore_repeater_down(p);
     key_local(p, true); wait_ms(p, 500);
     CHECK(!port_ptt(p), "restored down at startup, nothing is repeated");
-    port_set_repeater_down(p, false, test_reply(800), 800, g_now);
+    port_set_repeater_down(p, false, owned(test_reply(800), 800), g_now);
     wait_ms(p, 20);
     CHECK(port_local_gate_open(p) && port_ptt(p), "up while still keyed: the station is repeated at once");
     key_local(p, false);
@@ -1252,7 +1260,7 @@ static bool scenario_repeater_down(config_t *base, vocab_cache_t *vocab)
     /* Up when already up is an ordinary reply: it doesn't restart the time-out timer. */
     RUN_CAPTURED(&cfg, {
         key_local(p, true); wait_ms(p, 6000);
-        port_set_repeater_down(p, false, test_reply(800), 800, g_now);
+        port_set_repeater_down(p, false, owned(test_reply(800), 800), g_now);
         wait_ms(p, 5000);
         key_local(p, false);
         wait_until_idle(p, 8000);
@@ -1343,7 +1351,7 @@ static bool scenario_id_in_tail(config_t *base, vocab_cache_t *vocab)
         wait_ms(p, 2000);
         key_local(p, false);
         wait_ms(p, 40);
-        port_set_repeater_down(p, true, NULL, 0, g_now);
+        port_set_repeater_down(p, true, (playlist_t){0}, g_now);
         wait_ms(p, 40);
         CHECK(!port_ptt(p), "down with no reply and no ID owed: the transmitter drops");
     });
@@ -1456,7 +1464,7 @@ static bool scenario_echo(config_t *base, vocab_cache_t *vocab)
     /* Going down clears the arming. */
     p = fresh_port(&cfg, vocab);
     port_arm_echo(p);
-    port_set_repeater_down(p, true, NULL, 0, g_now);
+    port_set_repeater_down(p, true, (playlist_t){0}, g_now);
     CHECK(!port_take_echo(p), "going down clears the arming");
     port_destroy(p);
 
@@ -1619,7 +1627,7 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
     free(log);
 
     cap_start();
-    port_set_repeater_down(p, true, NULL, 0, g_now);
+    port_set_repeater_down(p, true, (playlist_t){0}, g_now);
     wait_until_idle(p, 8000);
     port_force_id(p, LIST_MANDATORY_IDS, g_now);
     CHECK(port_ptt(p), "down, a forced ID still keys up: down stops repeating, not the controller");
@@ -1634,6 +1642,70 @@ static bool scenario_forced_id(config_t *base, vocab_cache_t *vocab)
 }
 
 /* The test tone: made as it plays, cut by a keyup, and the ID waits for it. */
+/* The loudest sample of the CW ID over `ms`, after the first `skip` ms. The harness repeats
+ * silence, so the ID is all there is. */
+static int id_peak(port_t *p, int skip, int ms)
+{
+    int peak = 0;
+    for (int t = 0; t < ms; t += TICK_MS) {
+        int16_t frame[160] = {0};
+        g_now += TICK_MS;
+        port_check_timers(p, g_now);
+        if (!port_local_gate_open(p) && !port_link_gate_open(p))
+            port_ctrl_pull(p, frame, g_now);
+        port_mix_apply(p, frame, g_now);
+        for (int i = 0; i < 160 && t >= skip; i++)
+            peak = abs(frame[i]) > peak ? abs(frame[i]) : peak;
+    }
+    return peak;
+}
+
+static bool scenario_cw_ducks(config_t *base, vocab_cache_t *vocab)
+{
+    printf("\n[32] a CW ID ducks under repeated audio, and only then\n");
+    bool ok = true;
+    config_t cfg = *base;
+    cfg.audio.morse_wpm   = 5;       /* 720 ms dahs: a tone in every window */
+    cfg.timers.id_interval = 3600.0;
+    int full = (int)(cfg.audio.morse_level * cfg.audio.controller_gain * 32767.0);
+    int low  = (int)(cfg.audio.impolite_morse_level * cfg.audio.controller_gain * 32767.0);
+    #define NEAR(a, b) (abs((a) - (b)) < full / 50)
+
+    port_t *p = fresh_port(&cfg, vocab);
+    port_force_id(p, LIST_MANDATORY_IDS, g_now);
+    int a = id_peak(p, 0, 1000);
+    CHECK(NEAR(a, full), "nobody talking: morse_level (%d)", a);
+    port_on_local_keyup(p, true, g_now);
+    a = id_peak(p, TICK_MS, 1000);
+    CHECK(NEAR(a, low), "keyed over: impolite_morse_level from the second frame (%d)", a);
+    port_on_local_keyup(p, false, g_now);
+    a = id_peak(p, 0, 1000);
+    CHECK(NEAR(a, full), "unkeyed: morse_level again (%d)", a);
+    port_on_link_keyup(p, true, g_now);
+    a = id_peak(p, TICK_MS, 1000);
+    CHECK(NEAR(a, low), "the link counts the same (%d)", a);
+    port_destroy(p);
+
+    cfg.timers.id_interval = 8.0;    /* runs out after this 5 s ID, under the keyup */
+    p = fresh_port(&cfg, vocab);
+    port_force_id(p, LIST_MANDATORY_IDS, g_now);
+    wait_until_idle(p, 20000);
+    port_on_local_keyup(p, true, g_now);
+    a = id_peak(p, 0, 5000);
+    CHECK(NEAR(a, low), "an ID that starts under a user is low from its first sample (%d)", a);
+    port_destroy(p);
+
+    cfg.timers.id_interval = 3600.0;
+    p = fresh_port(&cfg, vocab);
+    port_force_id(p, LIST_IMPOLITE, g_now);
+    a = id_peak(p, 0, 1000);
+    CHECK(NEAR(a, low), "the impolite ID on command is low with nobody talking (%d)", a);
+    port_destroy(p);
+    #undef NEAR
+    printf(ok ? "[32] PASS\n" : "[32] FAIL\n");
+    return ok;
+}
+
 static bool scenario_test_tone(config_t *base, vocab_cache_t *vocab)
 {
     printf("\n[27] the test tone plays its time, a keyup stops it, and the ID waits for it\n");
@@ -1978,6 +2050,7 @@ int main(void)
         scenario_timeout_over_impolite_id,
         scenario_forced_id,
         scenario_timeout_warning,
+        scenario_cw_ducks,
         scenario_test_tone,
         scenario_kerchunk_answered,
         scenario_link_ct_by_name,

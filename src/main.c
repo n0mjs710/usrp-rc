@@ -11,8 +11,6 @@
 #include "crx.h"
 #include "schedule.h"
 #include "stats.h"
-#include "tone.h"
-#include "sbuf.h"
 #include "util.h"
 #include "log.h"
 #include "version.h"
@@ -74,9 +72,8 @@ typedef struct {
     bool     local_to_link;   /* this local transmission goes to the link, as decided at its keyup */
     uint64_t link_off_deadline;   /* link.auto_off_min; 0 = not running */
 
-    int16_t *regen;           /* DTMF regen on its way to the link; NULL = none */
-    size_t   regen_len;
-    size_t   regen_pos;
+    playlist_t regen;         /* DTMF regen on its way to the link */
+    bool     regen_on;
     uint64_t regen_deadline;
 
     int16_t *echo;            /* echo test recording, ECHO_SAMPLES; allocated on first use */
@@ -158,11 +155,11 @@ static bool local_to_link_now(const app_t *a)
 static void update_link_tx(app_t *a)
 {
     bool want = a->link && link_mode(a) == LINK_MODE_TX && !port_repeater_down(a->port)
-             && (a->regen || local_to_link_now(a));
+             && (a->regen_on || local_to_link_now(a));
     if (!link_key(a->link, want))
         return;
     if (want)
-        LOGI("link: KEY -> peer%s\n", a->regen ? " (DTMF)" : "");
+        LOGI("link: KEY -> peer%s\n", a->regen_on ? " (DTMF)" : "");
     else
         LOGI("link: UNKEY -> peer\n");
 }
@@ -170,7 +167,7 @@ static void update_link_tx(app_t *a)
 static void local_key_edge(app_t *a, uint64_t now)
 {
     a->local_to_link = true;
-    if (a->regen) {
+    if (a->regen_on) {
         LOGI("link: still sending DTMF, this transmission stays local\n");
         a->local_to_link = false;
     }
@@ -191,23 +188,22 @@ static void local_key_edge(app_t *a, uint64_t now)
  * repeater may not be transmitting yet. */
 static void regen_stop(app_t *a, const char *why)
 {
-    if (!a->regen)
+    if (!a->regen_on)
         return;
     LOGI("link: DTMF %s\n", why);
-    free(a->regen);
-    a->regen = NULL;
+    a->regen_on = false;
+    playlist_clear(&a->regen);
     a->regen_deadline = 0;
     update_link_tx(a);
 }
 
-static void regen_start(app_t *a, int16_t *samples, size_t n, uint64_t now)
+static void regen_start(app_t *a, playlist_t tones, uint64_t now)
 {
     regen_stop(a, "cut short");
-    if (!samples)
+    if (!tones.n)
         return;
-    a->regen = samples;
-    a->regen_len = n;
-    a->regen_pos = 0;
+    a->regen = tones;
+    a->regen_on = true;
     a->regen_deadline = now;
     update_link_tx(a);
 }
@@ -216,13 +212,10 @@ static void regen_tick(app_t *a, uint64_t now)
 {
     (void)now;
     int16_t frame[AUDIO_FRAME] = {0};
-    size_t left = a->regen_len - a->regen_pos;
-    size_t take = left < AUDIO_FRAME ? left : AUDIO_FRAME;
-    memcpy(frame, a->regen + a->regen_pos, take * sizeof(int16_t));
-    a->regen_pos += take;
+    playlist_take(&a->regen, frame, AUDIO_FRAME);
     link_send(a->link, frame);
     a->regen_deadline += AUDIO_FRAME_MS;
-    if (a->regen_pos >= a->regen_len)
+    if (!playlist_left(&a->regen))
         regen_stop(a, "sent");
 }
 
@@ -317,8 +310,8 @@ static void reply_with_message(app_t *a, const char *name)
 {
     if (!name[0])
         return;
-    rendered_audio_t r = message_render(&a->cfg, a->vocab, name, -1.0);
-    port_queue_reply(a->port, r.samples, r.n, monotonic_ms());
+    playlist_t r = message_render(&a->cfg, a->vocab, name, false);
+    port_queue_reply(a->port, r, monotonic_ms());
 }
 
 /* Repeater down survives a restart, so a power cut doesn't quietly put a repeater back
@@ -398,8 +391,8 @@ static void run_command(app_t *a, const command_t *c)
         int n = 0;
         for (const char *d = c->digits; *d; d++)
             clips[n++] = command_digit_clip(*d);
-        rendered_audio_t r = message_render_clips(&a->cfg, a->vocab, clips, n);
-        port_queue_reply(a->port, r.samples, r.n, monotonic_ms());
+        playlist_t r = message_render_clips(&a->cfg, a->vocab, clips, n);
+        port_queue_reply(a->port, r, monotonic_ms());
         break;
     }
     case COMMAND_TIME:
@@ -431,20 +424,18 @@ static void run_command(app_t *a, const command_t *c)
         break;
     case COMMAND_REGEN: {
         const config_dtmf_t *d = &a->cfg.dtmf;
-        size_t n;
         if (link_mode(a) == LINK_MODE_TX && a->link && !port_repeater_down(a->port)) {
             /* Silence before the unkey, or ASL never sees the last digit end and
              * stays keyed. */
-            int16_t *t = tone_render_dtmf(c->digits, d->regen_lead_ms, d->regen_tone_ms,
-                                          d->regen_gap_ms, 2 * d->regen_gap_ms,
-                                          d->regen_level, &n);
-            regen_start(a, t, n, monotonic_ms());
+            playlist_t up = {0};
+            playlist_dtmf(&up, c->digits, d->regen_lead_ms, d->regen_tone_ms, d->regen_gap_ms,
+                          2 * d->regen_gap_ms, d->regen_level);
+            regen_start(a, up, monotonic_ms());
         }
-        int16_t *t = tone_render_dtmf(c->digits, 0, d->regen_tone_ms, d->regen_gap_ms,
-                                      0, d->regen_level, &n);
-        if (t)
-            pcm_scale(t, n, a->cfg.audio.controller_gain);
-        port_queue_reply(a->port, t, n, monotonic_ms());
+        playlist_t l = {0};
+        playlist_dtmf(&l, c->digits, 0, d->regen_tone_ms, d->regen_gap_ms, 0, d->regen_level);
+        playlist_gain(&l, a->cfg.audio.controller_gain);
+        port_queue_reply(a->port, l, monotonic_ms());
         break;
     }
     case COMMAND_FORCE_ID:
@@ -489,10 +480,10 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_REPEATER_DOWN: {
         bool down = c->type == COMMAND_REPEATER_DOWN;
         const char *name = down ? a->cfg.events.repeater_down_message : a->cfg.events.repeater_up_message;
-        rendered_audio_t r = {0};
+        playlist_t r = {0};
         if (name[0])
-            r = message_render(&a->cfg, a->vocab, name, -1.0);
-        port_set_repeater_down(a->port, down, r.samples, r.n, monotonic_ms());
+            r = message_render(&a->cfg, a->vocab, name, false);
+        port_set_repeater_down(a->port, down, r, monotonic_ms());
         if (down)
             link_cut(a);
         update_link_tx(a);
@@ -599,7 +590,9 @@ static void local_unkey_edge(app_t *a, uint64_t now)
         run_command(a, &c);
     if (echo) {
         LOGI("echo: playing back %.1f s\n", (double)echo_len / AUDIO_RATE);
-        port_queue_reply(a->port, echo, echo_len, now);
+        playlist_t l = {0};
+        playlist_own(&l, echo, echo_len);
+        port_queue_reply(a->port, l, now);
     }
 }
 
@@ -968,8 +961,10 @@ int main(int argc, char *argv[])
         return 1;
     }
     if (a->cmd && a->cfg.dtmf.cover_message[0]) {
-        rendered_audio_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, -1.0);
-        command_session_set_cover(a->cmd, r.samples, r.n);
+        playlist_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, false);
+        size_t n;
+        int16_t *cover = playlist_flatten(&r, &n);
+        command_session_set_cover(a->cmd, cover, n);
     }
 
     struct sigaction sa = { .sa_handler = sig_handler };

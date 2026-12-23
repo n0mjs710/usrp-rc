@@ -19,7 +19,6 @@
 
 #include "port.h"
 #include "message.h"
-#include "sbuf.h"
 #include "log.h"
 
 #include <math.h>
@@ -49,8 +48,7 @@ typedef enum {
 } id_kind_t;
 
 typedef struct {
-    sbuf_t       buf;
-    size_t       pos;
+    playlist_t   list;
     port_cont_fn on_drain;
     id_kind_t    id;   /* what kind of ID is in the buffer, until it drains */
 } ctrl_buf_t;
@@ -99,17 +97,12 @@ struct port {
 
     /* An ID under the repeated audio: the impolite ID, or a CW ID keyed over. It is
      * mixed into every frame sent, and impolite_id_after_mix() runs when it ends. */
-    int16_t     *mix_buf;
-    size_t       mix_len;
-    size_t       mix_pos;
+    playlist_t   mix;
 
     /* The time-out warning, one cycle of timeout_warning_message, mixed again and again
-     * while a repeated source is near its time-out. Rendered when it starts, freed when
-     * it ends. An ID in mix_buf plays first. */
+     * while a repeated source is near its time-out. An ID in the mix plays first. */
     bool         warning;
-    int16_t     *warn_buf;
-    size_t       warn_len;
-    size_t       warn_pos;
+    playlist_t   warn;
 
     link_mode_t  link_mode;   /* the one copy: main.c sets and reads it here */
 
@@ -119,19 +112,14 @@ struct port {
     int          tails_since_message;
     uint64_t     tail_last_ms;
 
-    /* command reply waiting for the tail; malloc'd, NULL = none */
-    int16_t     *reply;
-    size_t       reply_len;
+    /* command reply waiting for the tail; empty = none */
+    playlist_t   reply;
     id_kind_t    reply_id;   /* a forced ID: it counts as sent once it starts */
-    bool         reply_test; /* the reply is the first second of the test tone */
+    bool         reply_test; /* the reply is the test tone */
 
-    /* The test tone: made one second at a time as the ctrl buffer drains, so a long
-     * tone takes no memory. A keyup stops it, as any controller audio. */
-    struct {
-        bool   on;
-        double amp, rc, rs, pc, ps;   /* level, and the phasor's step and state */
-        size_t done, total;           /* samples */
-    } test;
+    /* The test tone is playing. A keyup stops it, as any controller audio. */
+    bool         test_on;
+    size_t       test_from;    /* where it starts in the ctrl list */
 
     /* The keyup stopped the test tone, so it is never answered as a kerchunk. */
     bool         keyup_stopped_test;
@@ -150,63 +138,46 @@ struct port {
 
 static void pad(port_t *p, int ms)
 {
-    sbuf_append_silence(&p->ctrl.buf, (size_t)AUDIO_MS(ms));
+    playlist_silence(&p->ctrl.list, (size_t)AUDIO_MS(ms));
 }
 
 /* Every item of controller audio comes through here. keyup_delay_ms goes ahead of one
  * that keys the transmitter, and message_gap_ms ahead of one that follows other audio.
  * A timer's silence already is that gap. */
-static void ctrl_buf_queue(port_t *p, const int16_t *samples, size_t n)
+static void ctrl_buf_queue(port_t *p, playlist_t *audio)
 {
     if (!p->ptt)
         pad(p, p->cfg->audio.keyup_delay_ms);
     else if (p->last_audio != LAST_NONE)
         pad(p, p->cfg->audio.message_gap_ms);
-    sbuf_append(&p->ctrl.buf, samples, n);
+    playlist_append(&p->ctrl.list, audio);
     p->last_audio = LAST_CTRL;
 }
 
 static bool ctrl_buf_playing(const port_t *p)
 {
-    return p->ctrl.pos < p->ctrl.buf.len;
+    return playlist_left(&p->ctrl.list) > 0;
 }
 
 static bool mix_playing(const port_t *p)
 {
-    return p->mix_pos < p->mix_len;
-}
-
-#define TEST_CHUNK AUDIO_RATE   /* one second */
-#define TEST_RAMP  40     /* 5 ms on and off, as tone_render() */
-
-static void test_fill(port_t *p, int16_t *out, size_t n)
-{
-    for (size_t i = 0; i < n; i++, p->test.done++) {
-        size_t k = p->test.done, left = p->test.total - k;
-        double env = 1.0;
-        if (k < TEST_RAMP)
-            env = 0.5 - 0.5 * cos(M_PI * (double)k / TEST_RAMP);
-        else if (left <= TEST_RAMP)
-            env = 0.5 - 0.5 * cos(M_PI * (double)(left - 1) / TEST_RAMP);
-        out[i] = (int16_t)lround(p->test.ps * p->test.amp * env * 32767.0);
-        double c = p->test.pc * p->test.rc - p->test.ps * p->test.rs;
-        p->test.ps = p->test.ps * p->test.rc + p->test.pc * p->test.rs;
-        p->test.pc = c;
-    }
+    return playlist_left(&p->mix) > 0;
 }
 
 static void test_stop(port_t *p, const char *why)
 {
-    if (p->test.on)
-        LOGI("test: tone %s after %zu s\n", why, p->test.done / TEST_CHUNK);
-    p->test.on = false;
+    if (p->test_on) {
+        size_t pos = p->ctrl.list.pos;
+        LOGI("test: tone %s after %zu s\n", why,
+             pos > p->test_from ? (pos - p->test_from) / AUDIO_RATE : 0);
+    }
+    p->test_on = false;
 }
 
 static void ctrl_buf_clear(port_t *p)
 {
     test_stop(p, "STOPPED");
-    p->ctrl.buf.len  = 0;
-    p->ctrl.pos      = 0;
+    playlist_clear(&p->ctrl.list);
     p->ctrl.on_drain = NULL;
     p->ctrl.id       = ID_NONE;
 }
@@ -224,45 +195,25 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[AUDIO_FRAME], uint64_t no
      * whatever chains on next are silently lost, producing an audible
      * dropout at every message handoff. */
     while (filled < AUDIO_FRAME) {
-        size_t avail = c->buf.len - c->pos;
-        size_t n     = avail < (AUDIO_FRAME - filled) ? avail : (AUDIO_FRAME - filled);
-        if (n > 0) {
-            memcpy(out + filled, c->buf.data + c->pos, n * sizeof(int16_t));
-            c->pos += n;
-            filled += n;
-        }
-
-        if (c->pos < c->buf.len)
-            break;   /* frame full; remaining buffer carries to the next tick */
-
-        /* The test tone goes on before anything that waits for the buffer to drain. */
-        if (p->test.on && p->test.done < p->test.total) {
-            size_t left = p->test.total - p->test.done;
-            size_t m = left < TEST_CHUNK ? left : TEST_CHUNK;
-            c->buf.len = 0;
-            c->pos     = 0;
-            sbuf_reserve(&c->buf, m);
-            test_fill(p, c->buf.data, m);
-            c->buf.len = m;
-            continue;
-        }
+        filled += playlist_take(&c->list, out + filled, AUDIO_FRAME - filled);
+        if (playlist_left(&c->list))
+            break;   /* frame full; the rest carries to the next tick */
         test_stop(p, "DONE");
 
-        /* Fires on_drain once pos catches up to len -- including
+        /* Fires on_drain once the list has played -- including
          * immediately, when a message rendered to nothing (missing/failed
-         * clip) and len was already 0. A `len > 0` guard here would
+         * clip) and the list was already empty. A guard here would
          * silently swallow that case: on_drain would never fire, and a
          * standalone ID job's PTT would never release, keying the
          * transmitter on silence indefinitely. */
-        c->buf.len = 0;
-        c->pos     = 0;
+        playlist_clear(&c->list);
         c->id      = ID_NONE;
         port_cont_fn cb = c->on_drain;
         c->on_drain = NULL;
         if (!cb)
             break;
         cb(p, now);
-        if (c->buf.len == 0)
+        if (!playlist_left(&c->list))
             break;   /* nothing new queued */
     }
 
@@ -350,23 +301,20 @@ static const char *id_next(port_t *p, config_list_t l)
 }
 
 /* False if there was nothing to play. */
-static bool queue_message(port_t *p, const char *name, double morse_level_override)
+static bool queue_message(port_t *p, const char *name, bool cw_low)
 {
     if (!name || !name[0])
         return false;
-    rendered_audio_t r = message_render(p->cfg, p->vocab, name, morse_level_override);
-    if (!r.samples)
+    playlist_t r = message_render(p->cfg, p->vocab, name, cw_low);
+    if (!r.n)
         return false;
-    ctrl_buf_queue(p, r.samples, r.n);
-    free(r.samples);
+    ctrl_buf_queue(p, &r);
     return true;
 }
 
 static void reply_discard(port_t *p)
 {
-    free(p->reply);
-    p->reply     = NULL;
-    p->reply_len = 0;
+    playlist_clear(&p->reply);
     p->reply_id  = ID_NONE;
     p->reply_test = false;
 }
@@ -407,17 +355,19 @@ static id_kind_t id_kind(const port_t *p, const char *name)
 static void queue_id(port_t *p, const char *name, uint64_t now)
 {
     id_sent(p, id_kind(p, name), now);
-    queue_message(p, name, -1.0);
+    queue_message(p, name, false);
 }
 
 /* The waiting reply starts now. */
 static void reply_play(port_t *p, uint64_t now)
 {
-    ctrl_buf_queue(p, p->reply, p->reply_len);
+    size_t len = p->reply.n;
+    ctrl_buf_queue(p, &p->reply);
     if (p->reply_id != ID_NONE)
         id_sent(p, p->reply_id, now);
     if (p->reply_test) {
-        p->test.on = true;
+        p->test_on   = true;
+        p->test_from = p->ctrl.list.n - len;
         LOGI("test: tone STARTED\n");
     }
     reply_discard(p);
@@ -440,16 +390,9 @@ static void id_keyed_over(port_t *p, uint64_t now)
     }
     if (mix_playing(p))
         return;   /* already identifying under the audio */
-    size_t n = p->ctrl.buf.len - p->ctrl.pos;
-    int16_t *rest = malloc(n * sizeof(int16_t));
-    if (!rest)
-        return;
-    memcpy(rest, p->ctrl.buf.data + p->ctrl.pos, n * sizeof(int16_t));
     LOGI("id: keyed over, CW carries on underneath\n");
-    free(p->mix_buf);
-    p->mix_buf = rest;
-    p->mix_len = n;
-    p->mix_pos = 0;
+    p->mix = p->ctrl.list;              /* all of it, from where it is now */
+    p->ctrl.list = (playlist_t){0};
 }
 
 static void port_transition(port_t *p, port_state_t new_state, uint64_t now)
@@ -488,7 +431,7 @@ static const char *courtesy_tone(const port_t *p)
 static void play_courtesy_tone(port_t *p, uint64_t now)
 {
     p->local_tot_used_s = 0.0;
-    queue_message(p, courtesy_tone(p), -1.0);
+    queue_message(p, courtesy_tone(p), false);
     p->link_source[0] = '\0';
     if (ctrl_buf_playing(p))
         p->ctrl.on_drain = ct_after_drain;
@@ -509,7 +452,7 @@ static void impolite_id_after_mix(port_t *p, uint64_t now)
         return;
     }
     if (p->state == PORT_TAIL) {
-        if (p->reply) {
+        if (p->reply.n) {
             schedule_ct_delay(p, now);   /* the reply goes first, as on any other tail */
             return;
         }
@@ -523,13 +466,9 @@ static void do_impolite_id(port_t *p, uint64_t now)
     LOGI("id: impolite  '%s'\n", name);
     p->id_owed = false;   /* sent once it starts, like any ID */
     schedule_id(p, now);
-    rendered_audio_t r = message_render(p->cfg, p->vocab, name,
-                                        p->cfg->audio.impolite_morse_level);
-    free(p->mix_buf);
-    p->mix_buf = r.samples;
-    p->mix_len = r.n;
-    p->mix_pos = 0;
-    if (!r.samples)
+    playlist_clear(&p->mix);
+    p->mix = message_render(p->cfg, p->vocab, name, false);
+    if (!p->mix.n)
         impolite_id_after_mix(p, now);
 }
 
@@ -613,7 +552,7 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
         LOGI("kerchunk: '%s'\n", name);
         if (p->id_deadline == 0)
             schedule_id(p, now);
-        queue_message(p, name, -1.0);
+        queue_message(p, name, false);
     }
     p->ctrl.on_drain = message_then_ct;
 }
@@ -641,7 +580,7 @@ void port_start(port_t *p, uint64_t now)
         LOGI("port: no startup_message configured — starting quietly in IDLE\n");
         return;
     }
-    if (queue_message(p, p->cfg->events.startup_message, -1.0))
+    if (queue_message(p, p->cfg->events.startup_message, false))
         p->ctrl.on_drain = startup_id;
     else
         startup_id(p, now);
@@ -671,7 +610,7 @@ static void on_ct_delay(port_t *p, uint64_t now)
         return;
     }
 
-    if (p->reply) {
+    if (p->reply.n) {
         reply_play(p, now);
         p->ctrl.on_drain = message_then_ct;
         return;
@@ -706,7 +645,7 @@ static bool tail_play(port_t *p, uint64_t now)
     const char *name = next_name(p, LIST_TAIL_MESSAGES);
     p->tails_since_message = 0;
     p->tail_last_ms = now;
-    if (!queue_message(p, name, -1.0)) {
+    if (!queue_message(p, name, false)) {
         LOGI("tail: '%s' SILENT, nothing to say\n", name);
         return false;
     }
@@ -731,7 +670,7 @@ static void on_hang(port_t *p, uint64_t now)
     if (p->echo_armed) {
         p->echo_armed = false;
         LOGI("echo: cancelled, no keyup before the tail ended\n");
-        if (queue_message(p, p->cfg->events.echo_cancel_message, -1.0)) {
+        if (queue_message(p, p->cfg->events.echo_cancel_message, false)) {
             p->ctrl.on_drain = on_hang;
             return;
         }
@@ -773,7 +712,7 @@ static void on_timeout(port_t *p, port_source_t source, uint64_t now)
     port_transition(p, PORT_TIMEOUT, now);
     ctrl_buf_clear(p);
     reply_discard(p);
-    queue_message(p, p->cfg->events.timeout_message, -1.0);
+    queue_message(p, p->cfg->events.timeout_message, false);
 }
 
 static void on_id(port_t *p, uint64_t now)
@@ -785,7 +724,7 @@ static void on_id(port_t *p, uint64_t now)
     if (!p->id_owed)
         return;
     /* The ID would spoil a measurement: it waits for the test tone to end. */
-    if (p->test.on) {
+    if (p->test_on) {
         p->id_deadline = now + 1000;
         return;
     }
@@ -801,14 +740,14 @@ static void on_id(port_t *p, uint64_t now)
 static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
 {
     p->cos_up_ms         = now;
-    p->keyup_ptt         = p->ptt && !p->test.on;
+    p->keyup_ptt         = p->ptt && !p->test_on;
     p->hang_deadline     = 0;
     p->ct_delay_deadline = 0;
 
     /* A keyup interrupts a reply that hasn't started; one already playing is
      * cut when the transition to ACTIVE clears the ctrl buffer. */
     reply_discard(p);
-    p->keyup_stopped_test = p->test.on;
+    p->keyup_stopped_test = p->test_on;
 
     const char *src = source == SRC_LOCAL ? "local" : "link";
     const char *action = source == SRC_LOCAL
@@ -829,7 +768,7 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
      * it was entered, and an ID under the keyup finishes in a tail like any other.
      * Only a keyup with the transmitter down can be a kerchunk. */
     bool kerchunk = duration_s < p->cfg->timers.kerchunk
-                 && !p->keyup_ptt && !p->reply && !mix_playing(p);
+                 && !p->keyup_ptt && !p->reply.n && !mix_playing(p);
     if (kerchunk && !kerchunk_answered(p, source)) {
         LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
                 duration_s, p->cfg->timers.kerchunk);
@@ -864,7 +803,7 @@ static void timeout_released(port_t *p, port_source_t source, uint64_t now)
         return;
     LOGI("state: TIMEOUT -> TAIL  (recovered)\n");
     port_transition(p, PORT_TAIL, now);
-    queue_message(p, p->cfg->events.timeout_cancel_message, -1.0);
+    queue_message(p, p->cfg->events.timeout_cancel_message, false);
     p->ctrl.on_drain = ct_after_drain;
 }
 
@@ -960,15 +899,12 @@ bool port_take_echo(port_t *p)
     return armed;
 }
 
-static void queue_reply(port_t *p, int16_t *samples, size_t n, id_kind_t id, bool test, uint64_t now)
+static void queue_reply(port_t *p, playlist_t audio, id_kind_t id, bool test, uint64_t now)
 {
     reply_discard(p);
-    if (!samples || n == 0) {
-        free(samples);
+    if (!audio.n)
         return;
-    }
-    p->reply      = samples;
-    p->reply_len  = n;
+    p->reply      = audio;
     p->reply_id   = id;
     p->reply_test = test;
     if (p->state != PORT_IDLE)
@@ -980,36 +916,23 @@ static void queue_reply(port_t *p, int16_t *samples, size_t n, id_kind_t id, boo
     update_ptt(p);
 }
 
-void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now)
+void port_queue_reply(port_t *p, playlist_t audio, uint64_t now)
 {
-    queue_reply(p, samples, n, ID_NONE, false, now);
+    queue_reply(p, audio, ID_NONE, false, now);
 }
 
 void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
 {
-    double w = 2.0 * M_PI * hz / AUDIO_RATE;
-    p->test.on    = false;
-    p->test.amp   = amp;
-    p->test.rc    = cos(w);
-    p->test.rs    = sin(w);
-    p->test.pc    = 1.0;
-    p->test.ps    = 0.0;
-    p->test.done  = 0;
-    p->test.total = (size_t)seconds * TEST_CHUNK;
-    size_t n = p->test.total < TEST_CHUNK ? p->test.total : TEST_CHUNK;
-    int16_t *first = malloc(n * sizeof(int16_t));
-    if (first)
-        test_fill(p, first, n);
-    queue_reply(p, first, n, ID_NONE, true, now);
+    playlist_t tone = {0};
+    playlist_tone(&tone, hz, 0.0, (size_t)seconds * AUDIO_RATE, amp);
+    queue_reply(p, tone, ID_NONE, true, now);
 }
 
 void port_force_id(port_t *p, config_list_t id, uint64_t now)
 {
     const char *name;
-    double level = -1.0;
     if (id == LIST_IMPOLITE) {
         name = p->cfg->events.impolite_id;
-        level = p->cfg->audio.impolite_morse_level;
     } else if (id == LIST_MANDATORY_IDS) {
         name = mandatory_id_next(p);
     } else {
@@ -1018,8 +941,7 @@ void port_force_id(port_t *p, config_list_t id, uint64_t now)
     if (!name || !name[0])
         return;
     LOGI("id: FORCED  '%s'\n", name);
-    rendered_audio_t r = message_render(p->cfg, p->vocab, name, level);
-    queue_reply(p, r.samples, r.n, id_kind(p, name), false, now);
+    queue_reply(p, message_render(p->cfg, p->vocab, name, id == LIST_IMPOLITE), id_kind(p, name), false, now);
 }
 
 /* The next message of a list, on command. It takes its turn in the rotation; the tail
@@ -1041,14 +963,14 @@ static void quiesce(port_t *p, uint64_t now)
     p->local_timed_out = p->link_timed_out = false;
     p->local_tot_used_s = 0.0;
     p->id_deadline = 0;
-    p->mix_len = p->mix_pos = 0;
+    playlist_clear(&p->mix);
     p->echo_armed = false;
     reply_discard(p);
     ctrl_buf_clear(p);
     port_transition(p, PORT_IDLE, now);
 }
 
-void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint64_t now)
+void port_set_repeater_down(port_t *p, bool down, playlist_t reply, uint64_t now)
 {
     if (down) {
         bool was_down = p->down;
@@ -1058,21 +980,20 @@ void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint
 
         /* The reply is a transmission, so the station identifies on its way down,
          * and then nothing more is owed. */
-        if ((reply && n) || p->id_owed) {
-            if (reply && n)
-                ctrl_buf_queue(p, reply, n);
+        if (reply.n || p->id_owed) {
+            if (reply.n)
+                ctrl_buf_queue(p, &reply);
             const char *id = mandatory_id_next(p);
             LOGI("id: mandatory  '%s'  (repeater going down)\n", id);
             queue_id(p, id, now);
         }
-        free(reply);
         update_ptt(p);
         return;
     }
 
     if (!p->down) {
         LOGI("port: repeater UP (already up)\n");
-        port_queue_reply(p, reply, n, now);
+        port_queue_reply(p, reply, now);
         return;
     }
     p->down = false;
@@ -1088,7 +1009,7 @@ void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint
             start_link_timer(p, now);
         cos_active_edge(p, p->local_rx ? SRC_LOCAL : SRC_LINK, now);
     }
-    port_queue_reply(p, reply, n, now);
+    port_queue_reply(p, reply, now);
     update_ptt(p);
 }
 
@@ -1228,9 +1149,7 @@ static const char *warning_source(const port_t *p, uint64_t now)
 
 static void warning_stop(port_t *p)
 {
-    free(p->warn_buf);
-    p->warn_buf = NULL;
-    p->warn_len = p->warn_pos = 0;
+    playlist_clear(&p->warn);
     p->warning = false;
 }
 
@@ -1245,38 +1164,29 @@ static void warning_apply(port_t *p, int16_t *payload, uint64_t now)
     if (!p->warning) {
         p->warning = true;
         LOGI("timeout: WARNING  source=%s\n", src);
-        rendered_audio_t r = message_render(p->cfg, p->vocab, p->cfg->events.timeout_warning_message,
-                                            -1.0);
-        p->warn_buf = r.samples;
-        p->warn_len = r.samples ? r.n : 0;
-        p->warn_pos = 0;
+        p->warn = message_render(p->cfg, p->vocab, p->cfg->events.timeout_warning_message, false);
     }
-    for (size_t done = 0; done < AUDIO_FRAME && p->warn_len; ) {
-        size_t n = p->warn_len - p->warn_pos;
-        if (n > AUDIO_FRAME - done)
-            n = AUDIO_FRAME - done;
-        mix_into(payload + done, p->warn_buf + p->warn_pos, n);
-        done += n;
-        p->warn_pos += n;
-        if (p->warn_pos >= p->warn_len)
-            p->warn_pos = 0;
+    int16_t frame[AUDIO_FRAME];
+    size_t done = 0;
+    while (done < AUDIO_FRAME && p->warn.n) {
+        done += playlist_take(&p->warn, frame + done, AUDIO_FRAME - done);
+        if (!playlist_left(&p->warn))
+            playlist_rewind(&p->warn);
     }
+    mix_into(payload, frame, done);
 }
 
 void port_mix_apply(port_t *p, int16_t *payload, uint64_t now)
 {
-    if (p->mix_pos >= p->mix_len) {
+    if (!mix_playing(p)) {
         warning_apply(p, payload, now);
         return;
     }
-    size_t n = p->mix_len - p->mix_pos;
-    if (n > AUDIO_FRAME)
-        n = AUDIO_FRAME;
-    mix_into(payload, p->mix_buf + p->mix_pos, n);
-    p->mix_pos += n;
-    if (p->mix_pos >= p->mix_len) {
-        p->mix_len = 0;
-        p->mix_pos = 0;
+    playlist_duck(&p->mix, cos_active(p));
+    int16_t frame[AUDIO_FRAME];
+    mix_into(payload, frame, playlist_take(&p->mix, frame, AUDIO_FRAME));
+    if (!mix_playing(p)) {
+        playlist_clear(&p->mix);
         impolite_id_after_mix(p, now);
         update_ptt(p);
     }
@@ -1315,9 +1225,9 @@ void port_destroy(port_t *p)
 {
     if (!p)
         return;
-    free(p->ctrl.buf.data);
-    free(p->warn_buf);
-    free(p->mix_buf);
-    free(p->reply);
+    playlist_clear(&p->ctrl.list);
+    playlist_clear(&p->warn);
+    playlist_clear(&p->mix);
+    playlist_clear(&p->reply);
     free(p);
 }

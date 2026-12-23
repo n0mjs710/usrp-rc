@@ -17,9 +17,10 @@ through `gpio.c`, the audio processing in `fm_dsp.c`). The board's pins, and the
 the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`.
 `main.c` does not know which interface it has.
 
-Controller audio (tones, CW, voice clips) is rendered into a buffer when the state
-machine decides to play it, then drained as 20 ms / 160-sample frames. Rendering
-happens in the main loop and takes a few milliseconds at most. The only other thread
+Controller audio (tones, CW, voice clips) is a playlist (`src/playlist.{c,h}`): a list of
+silences, clips and tones. `message_render()` builds the list when the state machine
+decides to play a message, so its variables are read then. The samples are made as they
+are taken, 20 ms / 160 samples at a time, in the main loop. The only other thread
 is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
 audio.
 

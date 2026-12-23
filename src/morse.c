@@ -1,10 +1,6 @@
 #include "morse.h"
-#include "tone.h"
-#include "sbuf.h"
 #include "log.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 
@@ -45,36 +41,32 @@ int morse_has_code(char ch)
     return ch == ' ' || lookup((char)toupper((unsigned char)ch)) != NULL;
 }
 
-static void sbuf_append_silence_s(sbuf_t *b, double seconds)
+static void silence(playlist_t *l, double seconds)
 {
-    sbuf_append_silence(b, (size_t)(seconds * AUDIO_RATE));
+    playlist_silence(l, (size_t)(seconds * AUDIO_RATE));
 }
 
-int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
-                      size_t *out_n)
+void morse_render(playlist_t *l, const char *text, int wpm, double pitch_hz, double level,
+                  double ducked)
 {
-    *out_n = 0;
-    if (!text || !text[0] || wpm <= 0)
-        return NULL;
+    if (wpm <= 0)
+        return;
 
     double dit  = 1.2 / (double)wpm;   /* seconds */
     double dah  = dit * 3.0;
     double ele  = dit;
     double chr  = dit * 3.0;
     double word = dit * 7.0;
-
-    sbuf_t buf = {0};
-    int    first_char_in_word = 1;
-    size_t ndit, ndah;
-    int16_t *tdit = tone_render(pitch_hz, 0.0, (int)(dit * 1000.0), level, &ndit);
-    int16_t *tdah = tone_render(pitch_hz, 0.0, (int)(dah * 1000.0), level, &ndah);
+    size_t ndit = (size_t)AUDIO_MS((int)(dit * 1000.0));
+    size_t ndah = (size_t)AUDIO_MS((int)(dah * 1000.0));
+    bool   first_char_in_word = true;
 
     for (const char *p = text; *p; p++) {
         char ch = (char)toupper((unsigned char)*p);
 
         if (ch == ' ') {
-            sbuf_append_silence_s(&buf, word);
-            first_char_in_word = 1;
+            silence(l, word);
+            first_char_in_word = true;
             continue;
         }
 
@@ -85,26 +77,13 @@ int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
         }
 
         if (!first_char_in_word)
-            sbuf_append_silence_s(&buf, chr);
-        first_char_in_word = 0;
+            silence(l, chr);
+        first_char_in_word = false;
 
         for (int i = 0; pattern[i]; i++) {
             if (i > 0)
-                sbuf_append_silence_s(&buf, ele);
-            if (pattern[i] == '-')
-                sbuf_append(&buf, tdah, tdah ? ndah : 0);
-            else
-                sbuf_append(&buf, tdit, tdit ? ndit : 0);
+                silence(l, ele);
+            playlist_ducking_tone(l, pitch_hz, pattern[i] == '-' ? ndah : ndit, level, ducked);
         }
     }
-
-    free(tdit);
-    free(tdah);
-    if (buf.len == 0) {
-        free(buf.data);
-        return NULL;
-    }
-
-    *out_n = buf.len;
-    return buf.data;
 }

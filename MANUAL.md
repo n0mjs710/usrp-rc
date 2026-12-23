@@ -941,8 +941,8 @@ page = dtmf: 123 _1500 456#:80/80
 ### 7.6 Levels
 
 `[audio]` sets one level for each segment type: `voice_level`, `morse_level`, `tone_level`
-(tone and DTMF segments without `@LEVEL`), and `impolite_morse_level` for CW in an
-impolite ID. `controller_gain` then multiplies all controller audio. A level above 1.0 can
+(tone and DTMF segments without `@LEVEL`), and `impolite_morse_level` for a CW ID under
+repeated audio ([8.1](#81-identification)). `controller_gain` then multiplies all controller audio. A level above 1.0 can
 clip.
 
 1. Set `controller_gain` for the transmitter deviation. Start well below 1.0: a steady tone
@@ -1085,7 +1085,7 @@ nothing. No event falls back to another event's message.
 | `mandatory_ids` | When the ID timer (`timers.id_interval`) expires and no station transmits. The courtesy tone and the end of the hang wait for it. | Yes |
 | `kerchunk_ids` | In place of an initial ID, after a local kerchunk. See [6.2](#62-kerchunk). | Yes |
 | `anxious_ids` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires | Yes |
-| `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. CW plays at `audio.impolite_morse_level`. **Required.** | No |
+| `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. **Required.** | No |
 
 A setting with a list rotates: each ID is the next name in the list. A control operator
 can also send each type of ID by DTMF ([11.7](#117-control-operator-commands)).
@@ -1109,9 +1109,18 @@ warns about an empty `mandatory_ids`. Always set `mandatory_ids`.
 | ID type | Result of a key-up |
 | --- | --- |
 | Voice | The ID stops. The impolite ID plays in its place. |
-| CW | The ID continues under the repeated audio. |
+| CW | The ID continues under the repeated audio, at the lower level. |
 
 Either way, the ID counts as sent.
+
+#### CW ID level
+
+The level of a CW ID changes while it plays:
+
+| Repeated audio | Level |
+| --- | --- |
+| Yes, from the receiver or the link | `audio.impolite_morse_level` |
+| No | `audio.morse_level` |
 
 #### US rules
 
@@ -2196,7 +2205,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `morse_wpm` | `20` | 5-60 | CW speed, in words per minute. Above 20 with a CW ID causes a warning. See [8.1](#81-identification). |
 | `morse_pitch` | `700` | 100-3400 | CW frequency, in Hz |
 | `morse_level` | `0.9` | 0-2 | CW level |
-| `impolite_morse_level` | `0.3` | 0-2 | CW level for an impolite ID |
+| `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
 | `voice_level` | `0.9` | 0-2 | Voice clip level |
 | `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |

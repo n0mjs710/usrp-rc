@@ -39,6 +39,7 @@ SRCS = src/main.c \
        src/link.c \
        src/jitter_buffer.c \
        src/tone.c \
+       src/playlist.c \
        src/morse.c \
        src/vocab.c \
        src/message.c \
@@ -65,6 +66,7 @@ HARNESS_SRCS = src/port.c \
                src/usrp_protocol.c \
                src/vocab.c \
                src/tone.c \
+               src/playlist.c \
                src/morse.c \
                src/message.c \
                src/schedule.c \
@@ -113,10 +115,15 @@ $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
-                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/ini.o $(BUILDDIR)/src/usrp_protocol.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
+                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/playlist.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/ini.o $(BUILDDIR)/src/usrp_protocol.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
                  $(BUILDDIR)/src/log.o
 
 $(DTMF_TEST): $(BUILDDIR)/tests/dtmf_test.o $(DTMF_TEST_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
+PLAYLIST_TEST = $(BUILDDIR)/tests/playlist_test
+
+$(PLAYLIST_TEST): $(BUILDDIR)/tests/playlist_test.o $(BUILDDIR)/src/playlist.o $(BUILDDIR)/src/tone.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 STATS_TEST = $(BUILDDIR)/tests/stats_test
@@ -171,13 +178,14 @@ bench: $(BENCH) $(RBNANO_LOOP)
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
        $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(USRP_TEST)
 	./$(LINK_TEST)
 	./$(DTMF_TEST)
+	./$(PLAYLIST_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
 	./$(FRAME_TEST)

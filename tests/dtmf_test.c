@@ -5,7 +5,7 @@
 #include "test.h"
 #include "../src/dtmf.h"
 #include "../src/command.h"
-#include "../src/tone.h"
+#include "../src/playlist.h"
 #include "../src/config.h"
 #include "../src/vocab.h"
 #include "../src/log.h"
@@ -270,7 +270,9 @@ static void test_generator(void)
 
     const char *keys = "123A456B789C*0#D";
     size_t n;
-    int16_t *t = tone_render_dtmf(keys, 200, 100, 100, 200, 0.5, &n);
+    playlist_t l = {0};
+    playlist_dtmf(&l, keys, 200, 100, 100, 200, 0.5);
+    int16_t *t = playlist_flatten(&l, &n);
     check(n == 8 * (200 + 16 * 100 + 15 * 100 + 200),
           "length is lead + tones + gaps between + trail");
 
@@ -601,11 +603,11 @@ static void test_commands(void)
     r = new_session();
     {
         size_t n;
-        int16_t *beep = tone_render(440.0, 0.0, 100, 0.5, &n);
-        int16_t *cycle = calloc(8000, sizeof(int16_t));
-        memcpy(cycle, beep, n * sizeof(int16_t));
-        free(beep);
-        command_session_set_cover(r.s, cycle, 8000);
+        playlist_t l = {0};
+        playlist_tone(&l, 440.0, 0.0, 800, 0.5);
+        playlist_silence(&l, 7200);
+        int16_t *cycle = playlist_flatten(&l, &n);
+        command_session_set_cover(r.s, cycle, n);
     }
     int16_t out[160];
     int on = 0, starts = 0, prev = 0;

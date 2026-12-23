@@ -60,6 +60,8 @@ These changes apply when you update from 2.0.
 - The startup lines (messages defined, the radio and link, `ready`) and `stopping` go
   to the log at `info`, as all other lines. Before, they went to standard output, which
   the journal shows only at a clean stop.
+- A CW ID changes level while it plays: `audio.impolite_morse_level` under repeated audio,
+  `audio.morse_level` without it. Before, it kept the level it started with (MANUAL.md 8.1).
 
 ## 2.0 (December 2026)
 

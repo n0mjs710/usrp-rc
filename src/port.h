@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "config.h"
+#include "playlist.h"
 #include "vocab.h"
 #include <stdint.h>
 #include <stdbool.h>
@@ -34,8 +35,8 @@ void port_on_link_keyup(port_t *p, bool active, uint64_t now);
 
 /* Queue a spoken command reply. It plays in the tail after the transmission, ahead
  * of the courtesy tone, and a new keyup interrupts it. Idle, it is a transmission of
- * its own. Takes ownership of samples. */
-void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now);
+ * its own. Takes the audio. */
+void port_queue_reply(port_t *p, playlist_t audio, uint64_t now);
 
 /* The test tone, as a reply: a sine at `amp` of full scale for `seconds`, made as it
  * plays. A keyup stops it, and the ID waits for it to end. */
@@ -80,7 +81,7 @@ bool port_link_gate_open(const port_t *p);    /* link RX -> TX (local has priori
  * and link to local. The receiver is still decoded for commands. Going down, the
  * reply plays and the station identifies; coming up, the reply plays. Both take
  * ownership of the reply, which may be NULL. */
-void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint64_t now);
+void port_set_repeater_down(port_t *p, bool down, playlist_t reply, uint64_t now);
 /* Down at startup, from the saved state: nothing is transmitted. Call before port_start. */
 void port_restore_repeater_down(port_t *p);
 bool port_repeater_down(const port_t *p);

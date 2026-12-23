@@ -1,9 +1,8 @@
 #pragma once
 
 #include "config.h"
+#include "playlist.h"
 #include "vocab.h"
-#include <stdint.h>
-#include <stddef.h>
 #include <time.h>
 
 /* Enough clips for any runtime variable, the longest being a number up to 99,999:
@@ -20,32 +19,24 @@ typedef struct {
 typedef void (*message_stats_fn)(void *arg, message_stats_t *out);
 void message_set_stats_source(message_stats_fn fn, void *arg);
 
-typedef struct {
-    int16_t *samples;   /* malloc'd; NULL if empty */
-    size_t   n;
-} rendered_audio_t;
-
 /* True if the named message has a voice part: a keyup over such an ID swaps it for
  * the impolite ID. */
 int message_has_voice(const config_t *cfg, const char *name);
 
-/* Render a named message to 8 kHz mono s16 samples.
- * morse_level_override: if >= 0.0, used instead of cfg->audio.morse_level
- * for CW elements in this message (impolite-ID ducking). Pass -1.0 for the
- * configured level. Returns {NULL, 0} if the message is missing/empty.
- * Caller must free(result.samples). */
-rendered_audio_t message_render(const config_t *cfg, vocab_cache_t *vocab,
-                                const char *name, double morse_level_override);
+/* A named message as audio to play. Its variables are read now, not as they play.
+ * CW plays at morse_level, and at impolite_morse_level while the list is ducked; with
+ * cw_low, always at impolite_morse_level. Empty if the message is missing or empty. */
+playlist_t message_render(const config_t *cfg, vocab_cache_t *vocab,
+                                const char *name, bool cw_low);
 
 /* True if the producer variable var ("producer.field") has current words. It logs a
  * change of state, as when the variable plays. */
 bool message_field_current(const config_t *cfg, vocab_cache_t *vocab, const char *var);
 
 /* Render voice clips by name, for replies built at run time rather than defined
- * in the config. A clip that doesn't exist is logged and skipped. Caller must
- * free(result.samples). */
-rendered_audio_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
-                                      const char *const *clips, int nclips);
+ * in the config. A clip that doesn't exist is logged and skipped. */
+playlist_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
+                                const char *const *clips, int nclips);
 
 /* The clips that speak a runtime variable. Returns how many. */
 int message_var_clips(voice_var_t var, const struct tm *when, const message_stats_t *stats,

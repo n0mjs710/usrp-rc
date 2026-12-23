@@ -1063,7 +1063,7 @@ int main(void)
               && !config_find_message(&s_cfg, "bumble_bee"), "a catalog tone is kept only if assigned");
         check(config_find_message(&s_cfg, "time_readback") != NULL,
               "a default event's built-in reply is kept");
-        check(message_render(&s_cfg, vocab, "yellow_jacket", -1.0).n == 1200,
+        check(message_render(&s_cfg, vocab, "yellow_jacket", false).n == 1200,
               "and the rendered message still works");
 
         char many[4096] = BASE "[messages]\n";
@@ -1154,7 +1154,7 @@ int main(void)
               && config_find_message(&s_cfg, "wxna") && config_find_message(&s_cfg, "temp")
               && !config_find_message(&s_cfg, "unused"), "a read slot, a fallback and a referenced message are kept");
 
-        #define LEN(name) message_render(&s_cfg, vc, name, -1.0).n
+        #define LEN(name) message_render(&s_cfg, vc, name, false).n
         struct timeval old[2] = {{.tv_sec = time(NULL) - 120}, {.tv_sec = time(NULL) - 120}};
 
         write_file(fa, "TEMPERATURE\n");
@@ -1197,7 +1197,7 @@ int main(void)
         unlink(fb);
         check(LEN("both") == 2 * neg_n, "a missing file plays the fallback");
         check(LEN("none") == 0, "no fallback: silent");
-        check(message_render(&s_cfg, vc, "id", -1.0).n == temp_n + neg_n,
+        check(message_render(&s_cfg, vc, "id", false).n == temp_n + neg_n,
               "a referenced message with nothing to say leaves the rest");
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60\n"
@@ -1246,7 +1246,7 @@ int main(void)
                   "a = dtmf: 12\nb = dtmf: 12:50/25\nc = dtmf: 1 _500 2\nd = dtmf: 1:50/0 2:50/0\n");
         const config_elem_t *e = element("a", 0);
         check(e && e->type == ELEM_DTMF && strcmp(e->keys, "12") == 0, "keys are one part");
-        #define DLEN(name) message_render(&s_cfg, NULL, name, -1.0).n
+        #define DLEN(name) message_render(&s_cfg, NULL, name, false).n
         check(DLEN("a") == 2 * (100 + 60) * 8,
               "the regen timing by default, each key with its off time");
         check(DLEN("b") == 2 * (50 + 25) * 8, ":ON/OFF sets the timing");
