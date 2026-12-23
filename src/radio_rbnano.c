@@ -184,7 +184,7 @@ static int rbnano_create(radio_t **out, const config_t *cfg, int epfd, const rad
 
     if ((r->ptt_fd = gpio_open(PIN_PTT, true, false, 0, "ptt")) < 0)
         goto fail;
-    if ((r->led_fd = gpio_open(PIN_RX_LED, true, false, 0, "rx led")) < 0)
+    if ((r->led_fd = gpio_open(PIN_RX_LED, true, true, 0, "rx led")) < 0)
         goto fail;
     if (c->rx_carrier == RX_CARRIER_COS
         && (r->cos_fd = gpio_open(PIN_COS, false, true, DEBOUNCE_MS, "cos")) < 0)
@@ -439,7 +439,7 @@ int radio_rbnano_ptt_off(void)
     if (fd < 0)
         return -1;
     gpio_close(fd);
-    gpio_close(gpio_open(PIN_RX_LED, true, false, 0, "rx led"));
+    gpio_close(gpio_open(PIN_RX_LED, true, true, 0, "rx led"));
     return 0;
 }
 

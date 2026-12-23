@@ -504,7 +504,7 @@ Connections on the NanoPi NEO:
 | PTT | `PA6` | Output | High |
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
-| RX active LED | `PG7` | Output | High, while the receiver is active (`rx_access` met) |
+| RX active LED | `PG7` | Output | Low, while the receiver is active (`rx_access` met) |
 
 Inputs have internal pull-ups and a 20 ms debounce. PTT and the LED are inactive at start
 and at stop. After any exit, a crash included, the service runs `usrp-rc --ptt-off`

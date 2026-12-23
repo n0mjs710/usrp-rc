@@ -12,7 +12,7 @@
  *   PTT            PA6,  active high
  *   COS            PG11, active low
  *   CTCSS detect   PG6,  active low (the uart1 overlay must be off)
- *   RX active LED  PG7,  active high, on while the receiver is qualified (uart1 off)
+ *   RX active LED  PG7,  active low,  on while the receiver is qualified (uart1 off)
  *   Receive audio  MIC1, the codec's one input
  *   Main TX audio  line out left
  *   AUX TX audio   line out right, through the board's low-pass filter, for CTCSS */
