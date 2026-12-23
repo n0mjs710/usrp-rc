@@ -2676,6 +2676,25 @@ column before.
 | `F_` clips | Female voice. The time variables use these clips. |
 | Clips that start with `_` | Word endings, for example `_S` and `_TEEN`. They are clips, not pauses. A pause is `_` with only digits after it. |
 
+### Female voice
+
+<table>
+<tr><td>f_a_m</td><td>f_evening</td><td>f_four</td><td>f_nine</td><td>f_p_m</td><td>f_ten</td><td>f_time</td></tr>
+<tr><td>f_afternoon</td><td>f_fifteen</td><td>f_fourteen</td><td>f_nineteen</td><td>f_seven</td><td>f_the</td><td>f_twelve</td></tr>
+<tr><td>f_eight</td><td>f_fifty</td><td>f_good</td><td>f_oclock</td><td>f_seventeen</td><td>f_thirteen</td><td>f_twenty</td></tr>
+<tr><td>f_eighteen</td><td>f_five</td><td>f_is</td><td>f_oh</td><td>f_six</td><td>f_thirty</td><td>f_two</td></tr>
+<tr><td>f_eleven</td><td>f_forty</td><td>f_morning</td><td>f_one</td><td>f_sixteen</td><td>f_three</td><td></td></tr>
+</table>
+
+### Word endings
+
+Add an ending after a word: `voice: KEY UP _S`.
+
+<table>
+<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_ty</td><td></td><td></td></tr>
+<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_th</td><td></td><td></td><td></td></tr>
+</table>
+
 ### Standard voice
 
 <table>
@@ -2810,25 +2829,6 @@ column before.
 <tr><td>closed</td><td>fifteen</td><td><b>K</b></td><td>notify</td><td>request</td><td>thirteen</td><td>zone</td></tr>
 <tr><td>club</td><td>fifth</td><td>keep</td><td>november</td><td>response</td><td>thirty</td><td>zulu</td></tr>
 <tr><td>code</td><td>fifty</td><td>key</td><td>now</td><td>reverse</td><td>this</td><td></td></tr>
-</table>
-
-### Female voice
-
-<table>
-<tr><td>f_a_m</td><td>f_evening</td><td>f_four</td><td>f_nine</td><td>f_p_m</td><td>f_ten</td><td>f_time</td></tr>
-<tr><td>f_afternoon</td><td>f_fifteen</td><td>f_fourteen</td><td>f_nineteen</td><td>f_seven</td><td>f_the</td><td>f_twelve</td></tr>
-<tr><td>f_eight</td><td>f_fifty</td><td>f_good</td><td>f_oclock</td><td>f_seventeen</td><td>f_thirteen</td><td>f_twenty</td></tr>
-<tr><td>f_eighteen</td><td>f_five</td><td>f_is</td><td>f_oh</td><td>f_six</td><td>f_thirty</td><td>f_two</td></tr>
-<tr><td>f_eleven</td><td>f_forty</td><td>f_morning</td><td>f_one</td><td>f_sixteen</td><td>f_three</td><td></td></tr>
-</table>
-
-### Word endings
-
-Add an ending after a word: `voice: KEY UP _S`.
-
-<table>
-<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_ty</td><td></td><td></td></tr>
-<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_th</td><td></td><td></td><td></td></tr>
 </table>
 
 ---

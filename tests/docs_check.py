@@ -69,26 +69,31 @@ def contents(text):
 CLIP_COLUMNS = 7
 
 
-def flow(groups):
+def flow(groups, height):
     """Cells for a table read down each column: the groups in order, a blank cell between
-    two groups. A column never starts with a blank or ends with a header; a column that
-    starts inside a group repeats its header, marked (cont.)."""
-    total = sum(len(g) for g in groups) + len(groups) - 1
-    height = -(-total // CLIP_COLUMNS)
-    while True:
-        cols, col = [], []
-        for g in groups:
-            if col:
-                col.append("")
-            for i, cell in enumerate(g):
-                if len(col) == height or (i == 0 and len(col) == height - 1 and len(g) > 1):
-                    cols.append(col[:-1] if col and col[-1] == "" else col)
-                    col = [] if i == 0 else [f"{g[0]} <i>(cont.)</i>"]
-                col.append(cell)
-        cols.append(col)
-        if len(cols) <= CLIP_COLUMNS:
-            return cols
+    two groups. height(n) is the number of rows in column n. A column never starts with a
+    blank or ends with a header; a column that starts inside a group repeats its header,
+    marked (cont.)."""
+    cols, col = [], []
+    for g in groups:
+        if col:
+            col.append("")
+        for i, cell in enumerate(g):
+            h = height(len(cols))
+            if len(col) >= h or (i == 0 and len(col) == h - 1 and len(g) > 1):
+                cols.append(col[:-1] if col and col[-1] == "" else col)
+                col = [] if i == 0 else [f"{g[0]} <i>(cont.)</i>"]
+            col.append(cell)
+    cols.append(col)
+    return cols
+
+
+def fit(groups):
+    """flow() in CLIP_COLUMNS columns of the same height, as short as possible."""
+    height = -(-(sum(len(g) for g in groups) + len(groups) - 1) // CLIP_COLUMNS)
+    while len(cols := flow(groups, lambda n: height)) > CLIP_COLUMNS:
         height += 1
+    return cols
 
 
 def table(cols):
@@ -100,22 +105,29 @@ def table(cols):
     return "\n".join(out + ["</table>"])
 
 
+def clip_names():
+    return sorted(f[:-4].lower() for f in os.listdir("vocab_8k") if f.endswith(".wav"))
+
+
+def standard_voice():
+    """The standard voice clips by first letter, each group headed by its letter."""
+    groups = {}
+    for n in clip_names():
+        if not n.startswith(("f_", "_")):
+            groups.setdefault(n[0], []).append(n)
+    return [[f"<b>{letter.upper()}</b>"] + [w for w in words if w != letter]
+            for letter, words in groups.items()]
+
+
 def clip_tables(text):
     """Appendix B as vocab_8k/ gives it: the standard voice by letter, the female voice
     and the word endings, each read down the columns."""
-    names = sorted(f[:-4].lower() for f in os.listdir("vocab_8k") if f.endswith(".wav"))
+    names = clip_names()
     female = [n for n in names if n.startswith("f_")]
     endings = [n for n in names if n.startswith("_")]
-    groups = {}
-    for n in names:
-        if n not in female and n not in endings:
-            groups.setdefault(n[0], []).append(n)
-    standard = []
-    for letter, words in groups.items():
-        standard.append([f"<b>{letter.upper()}</b>"] + [w for w in words if w != letter])
     per_column = lambda cells: [cells[i:i + -(-len(cells) // CLIP_COLUMNS)]
                                 for i in range(0, len(cells), -(-len(cells) // CLIP_COLUMNS))]
-    for heading, cols in (("### Standard voice", flow(standard)),
+    for heading, cols in (("### Standard voice", fit(standard_voice())),
                           ("### Female voice", per_column(female)),
                           ("### Word endings", per_column(endings))):
         a = text.index("<table>", text.index(heading))

@@ -78,7 +78,7 @@ HARNESS      = $(BUILDDIR)/tests/port_harness
 # only — not part of the normal build).
 VOCAB_SRC ?= /home/cort/rc/vocab_pcm
 
-.PHONY: all clean install uninstall vocab check rbnano-loop bench
+.PHONY: all clean install uninstall vocab check rbnano-loop bench manual-pdf
 
 all: $(TARGET) $(CRX)
 
@@ -189,6 +189,13 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_T
 	$(MAKE) -C reflector check
 	cd producers/metar && python3 -m unittest -q test_metar
 	cd producers/nws && python3 -m unittest -q test_nws
+
+# MANUAL.md for print. Needs WeasyPrint and Python-Markdown (Debian: weasyprint,
+# python3-markdown). About 1.5 minutes on a Pi.
+manual-pdf: $(BUILDDIR)/MANUAL.pdf
+$(BUILDDIR)/MANUAL.pdf: MANUAL.md tools/manual_pdf.py tests/docs_check.py
+	@mkdir -p $(@D)
+	python3 -I tools/manual_pdf.py MANUAL.md $@
 
 -include $(DEPFILES)
 -include $(wildcard $(BUILDDIR)/tests/*.d)
