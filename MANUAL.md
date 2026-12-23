@@ -583,11 +583,14 @@ The line shows the current value, ready to edit. Enter accepts it. Esc cancels.
 
 | In | Tab completes |
 | --- | --- |
-| `[messages]` | Segment types. In `voice:`, stock and site clips, variables and messages. |
+| `[messages]` | Segment types. In `voice:`, variables, messages as `{msg:NAME}`, site clips and stock words. |
 | `[macros]` | Settings, their choices, and message names |
 | `[schedule]` | Days, macros, producers, and message names |
 | Settings that name messages | Message names |
 | Settings with choices | The choices |
+
+If there are more than 120 stock words to show, Tab shows only their number. Push Tab again
+to list them, and Page Up to look back.
 
 ```text
 config messages> add net_start

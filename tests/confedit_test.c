@@ -257,6 +257,11 @@ static void test_session(void)
     TAB("cw: ID | voice: hell", "cw: ID | voice: HELLO ");
     TAB("voice:HELL", "voice:HELLO ");
     TAB("voice: {msg:hel", "voice: {msg:hello} ");
+    tab("voice: ");
+    CHECK(strstr(said, "{msg:hello}") && strstr(said, "stock words: type a letter") && !strstr(said, "ZULU"),
+          "the first Tab: %s", said);
+    tab("voice: ");
+    CHECK(strstr(said, "ZULU"), "Tab again lists the words");
     ce_cancel(e);
     enter("macros");
     enter("add y");

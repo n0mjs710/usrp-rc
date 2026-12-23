@@ -69,6 +69,7 @@ struct confedit {
     int     try_s;       /* ST_COMMENT: commit confirmed; 0 = commit */
     ce_apply_t asked;    /* ST_WAIT */
     uint64_t trial_until;
+    char    *tabbed;     /* the line at the last Tab: the same again shows all */
 };
 
 /* ── text ───────────────────────────────────────────────────────────────── */
@@ -1107,12 +1108,26 @@ const char *ce_fill(const confedit_t *e) { return e->fill ? e->fill : ""; }
 /* ── completion ─────────────────────────────────────────────────────────── */
 
 typedef struct {
+    char       *s;
+    const char *group;   /* a heading, or NULL */
+    int         order;   /* of the group */
+} match_t;
+
+typedef struct {
     const char *prefix;
     size_t      n;
     bool        any_case;
-    char      **v;
+    const char *group;   /* of what is offered next */
+    int         order;
+    match_t    *v;
     int         count;
 } matches_t;
+
+static void group(matches_t *m, const char *name)
+{
+    m->group = name;
+    m->order++;
+}
 
 static void offer(matches_t *m, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void offer(matches_t *m, const char *fmt, ...)
@@ -1125,16 +1140,18 @@ static void offer(matches_t *m, const char *fmt, ...)
     if ((m->any_case ? strncasecmp(s, m->prefix, m->n) : strncmp(s, m->prefix, m->n)) != 0)
         return;
     for (int i = 0; i < m->count; i++)
-        if (strcmp(m->v[i], s) == 0)
+        if (strcmp(m->v[i].s, s) == 0)
             return;
     m->v = xrealloc(m->v, (size_t)(m->count + 1) * sizeof(*m->v));
-    m->v[m->count++] = copy(s);
+    m->v[m->count++] = (match_t){copy(s), m->group, m->order};
 }
 
 static void offer_messages(matches_t *m, const confedit_t *e, const char *before, const char *after)
 {
+    bool itself = strcmp(e->section, "messages") == 0;
     for (int i = 0; i < e->cfg->nmessages; i++)
-        offer(m, "%s%s%s", before, e->cfg->messages[i].name, after);
+        if (!itself || strcmp(e->cfg->messages[i].name, e->key) != 0)
+            offer(m, "%s%s%s", before, e->cfg->messages[i].name, after);
 }
 
 /* line up to the word, which starts at `at`. Fills m. Returns where the word starts: after
@@ -1190,20 +1207,21 @@ static size_t offers(const confedit_t *e, const char *line, size_t at, size_t po
         } else if (strncmp(line + seg, "voice:", 6) == 0) {
             m->any_case = true;
             FROM(at);
+            group(m, "variables");
             offer(m, "{call}");
             for (size_t i = 0; config_voice_variable(i); i++)
                 offer(m, "%s", config_voice_variable(i));
             for (int i = 0; i < e->cfg->external.nproducers; i++)
                 offer(m, "{%s.", e->cfg->external.producers[i].name);
-            if (m->n >= 5)
-                offer_messages(m, e, "{msg:", "}");
-            else
-                offer(m, "{msg:");
-            for (int i = 0; m->n && i < WORDS_N; i++)
-                offer(m, "%s", WORDS[i].name);
+            group(m, "messages");
+            offer_messages(m, e, "{msg:", "}");
+            group(m, "site clips");
             const char *name;
             for (int i = 0; (name = vocab_site_name(e->vocab, i)); i++)
                 offer(m, "%s", name);
+            group(m, "stock words");
+            for (int i = 0; i < WORDS_N; i++)
+                offer(m, "%s", WORDS[i].name);
         }
         return at;
     }
@@ -1289,10 +1307,38 @@ static size_t offers(const confedit_t *e, const char *line, size_t at, size_t po
 
 static int by_text(const void *a, const void *b)
 {
-    return strcmp(*(char *const *)a, *(char *const *)b);
+    const match_t *x = a, *y = b;
+    return x->order != y->order ? x->order - y->order : strcmp(x->s, y->s);
 }
 
+/* A group with more than this is only counted, until Tab is pushed again. */
 #define SHOW_MOST 120
+
+static void show_matches(confedit_t *e, const matches_t *m, bool all)
+{
+    bool headings = m->v[0].order != m->v[m->count - 1].order;
+    for (int from = 0, to; from < m->count; from = to) {
+        size_t width = 0;
+        for (to = from; to < m->count && m->v[to].order == m->v[from].order; to++)
+            if (strlen(m->v[to].s) > width)
+                width = strlen(m->v[to].s);
+        const char *name = m->v[from].group ? m->v[from].group : "names";
+        if (to - from > SHOW_MOST && !all) {
+            say(e, CE_NOTE, " %d %s: type a letter, or push Tab again to list them", to - from, name);
+            continue;
+        }
+        if (headings)
+            say(e, CE_HEAD, " %s", name);
+        char row[200] = "";
+        for (int i = from; i < to; i++) {
+            snprintf(row + strlen(row), sizeof(row) - strlen(row), "  %-*s", (int)width, m->v[i].s);
+            if (strlen(row) + width + 2 > 76 || i == to - 1) {
+                say(e, CE_DIM, "%s", row);
+                row[0] = '\0';
+            }
+        }
+    }
+}
 
 void ce_complete(confedit_t *e, char *line, size_t cap, size_t *pos)
 {
@@ -1312,18 +1358,17 @@ void ce_complete(confedit_t *e, char *line, size_t cap, size_t *pos)
         return;
     }
     qsort(m.v, (size_t)m.count, sizeof(*m.v), by_text);
-    size_t common = strlen(m.v[0]);
+    size_t common = strlen(m.v[0].s);
     for (int i = 1; i < m.count; i++) {
         size_t k = 0;
-        while (k < common && m.v[i][k] == m.v[0][k])
+        while (k < common && m.v[i].s[k] == m.v[0].s[k])
             k++;
         common = k;
     }
     char with[180];
-    char last = common ? m.v[0][common - 1] : 0;
-    bool space = m.count == 1 && last != '=' && last != '.' && strcmp(m.v[0], "{msg:") != 0
-              && line[*pos] != ' ';
-    snprintf(with, sizeof(with), "%.*s%s", (int)common, m.v[0], space ? " " : "");
+    char last = common ? m.v[0].s[common - 1] : 0;
+    bool space = m.count == 1 && last != '=' && last != '.' && line[*pos] != ' ';
+    snprintf(with, sizeof(with), "%.*s%s", (int)common, m.v[0].s, space ? " " : "");
     size_t typed = *pos - start, len = strlen(line), add = strlen(with);
     if (add >= typed && (add > typed || memcmp(with, line + start, typed) != 0)
         && len - typed + add < cap) {
@@ -1331,24 +1376,12 @@ void ce_complete(confedit_t *e, char *line, size_t cap, size_t *pos)
         memcpy(line + start, with, add);
         *pos = start + add;
     } else if (m.count > 1) {
-        size_t width = 0;
-        for (int i = 0; i < m.count; i++)
-            if (strlen(m.v[i]) > width)
-                width = strlen(m.v[i]);
-        char row[200] = "";
-        int shown_n = m.count < SHOW_MOST ? m.count : SHOW_MOST;
-        for (int i = 0; i < shown_n; i++) {
-            snprintf(row + strlen(row), sizeof(row) - strlen(row), "  %-*s", (int)width, m.v[i]);
-            if (strlen(row) + width + 2 > 76 || i == shown_n - 1) {
-                say(e, CE_DIM, "%s", row);
-                row[0] = '\0';
-            }
-        }
-        if (m.count > shown_n)
-            say(e, CE_DIM, "  and %d more: type another letter", m.count - shown_n);
+        show_matches(e, &m, e->tabbed && strcmp(e->tabbed, line) == 0);
+        free(e->tabbed);
+        e->tabbed = copy(line);
     }
     for (int i = 0; i < m.count; i++)
-        free(m.v[i]);
+        free(m.v[i].s);
     free(m.v);
 }
 
@@ -1462,5 +1495,6 @@ void ce_destroy(confedit_t *e)
     free(e->text);
     free(e->key);
     free(e->fill);
+    free(e->tabbed);
     free(e);
 }
