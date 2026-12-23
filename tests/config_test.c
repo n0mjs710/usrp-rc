@@ -748,6 +748,27 @@ int main(void)
     load_text(BASE "[messages]\na = voice: REPEATER | cw: W1XYZ/R\n");
     check(message_validate(&s_cfg, vocab) == 0, "valid content passes");
 
+    vocab_cache_t *site;
+    const char *site_dirs[] = {"user_8k"};
+    if (vocab_cache_create(&site, site_dirs, 1) != 0)
+        return 1;
+    load_text(BASE "[messages]\na = voice: CHIME_HIGH A CHIME_LOW | cw: A | voice: CHIME_HIGH\n");
+    int site_bad = 0, borrowed = 0, freed = 0;
+    for (int i = 0; i < 3; i++) {
+        site_bad += message_validate(&s_cfg, site);
+        playlist_t l = message_render(&s_cfg, site, "a", false);
+        for (int k = 0; k < l.nitems; k++)
+            if (l.items[k].type == ITEM_CLIP) {
+                borrowed++;
+                freed += l.items[k].clip.own != NULL;
+            }
+        if (!freed)
+            playlist_clear(&l);
+    }
+    check(site_bad == 0 && borrowed == 9 && freed == 0,
+          "site clips play in a message, and stay the vocabulary's (%d, %d would be freed)", borrowed, freed);
+    vocab_cache_destroy(site);
+
     vocab_cache_destroy(vocab);
 
     printf("[9] schedule\n");

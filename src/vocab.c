@@ -164,6 +164,7 @@ static void load_dir(struct vocab_cache *vc, const char *dir)
         memcpy(c->name, name, sizeof(c->name));   /* name[] is already NUL-padded */
         c->samples = samples;
         c->n       = n;
+        c->word    = NULL;
     }
     closedir(d);
 
