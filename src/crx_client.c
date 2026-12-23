@@ -1,13 +1,14 @@
-/* usrp-crx: the control terminal for usrp-rc.
+/* usrp-crx: the control terminal and the configuration editor for usrp-rc.
  *
  *   usrp-crx              a session: the log scrolls above, the state and the entry
- *                         line sit below
+ *                         line sit below. "config" changes to the editor, and "crx" back
  *   usrp-crx 123 01       one entry: prints what it caused, and exits 0 if a command
  *                         ran, 1 if none did, 2 if usrp-rc can't be reached
  *
  * Plain ANSI and libc only, for any terminal over any SSH link. The protocol is in
  * src/crx.h. */
 
+#include <ctype.h>
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -24,13 +25,20 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "crx.h"    /* the protocol's numbers; nothing of the daemon is linked */
+#include "confstore.h"
+#include "crx.h"    /* the protocol's numbers */
+#include "ini.h"
+#include "log.h"
 #include "util.h"   /* monotonic_ms(): the daemon's clock, which the ID time is on */
 
 #define KEEP           200    /* log lines kept, to redraw after a resize */
 #define LINE           256
+#define KEEP_CONF      2000   /* rows of the editor kept, to look back at */
+#define ENTRY          1400   /* characters in a line of the editor */
 #define HISTORY        50
 #define RETRY_MS       2000
+
+#define DEFAULT_CONFIG SYSCONFDIR "/usrp-rc/usrp-rc.conf"
 
 static int connect_to(const char *path)
 {
@@ -144,6 +152,9 @@ static int one_shot(const char *path, const char *entry)
  *   row  R-2        status
  *   row  R-1        rule
  *   row  R          crx> entry
+ *
+ * The editor has the same screen, with what it shows in place of the log. Both keep all
+ * they have while the other is on the screen.
  */
 
 static struct termios g_saved;
@@ -156,8 +167,29 @@ static bool g_utf8;
 static char g_log[KEEP][LINE];
 static int  g_nlog, g_loghead;
 
-static char g_entry[CRX_ENTRY + 1];
-static int  g_elen;
+static bool g_log_on = true;
+
+typedef struct {
+    char   s[ENTRY];
+    size_t pos;
+} entry_t;
+static entry_t g_entry;             /* of the control terminal */
+
+static bool        g_conf;          /* the editor is on the screen */
+static confedit_t *g_ce;            /* NULL until it is asked for */
+static entry_t     g_centry;
+static confstore_t g_store;
+static const char *g_file = DEFAULT_CONFIG;
+static char        g_read_only[400];
+static struct { char *text; ce_style_t style; } g_crow[KEEP_CONF];
+static int         g_ncrow, g_crowhead;
+static int         g_back;          /* rows looked back */
+static char       *g_chist[HISTORY];
+static int         g_nchist, g_chpos;
+
+static char     g_daemon_file[400]; /* the configuration file usrp-rc uses */
+static uint64_t g_trial;
+static char     g_trial_path[300];
 
 static char g_hist[HISTORY][CRX_ENTRY + 1];
 static int  g_nhist, g_hpos;
@@ -219,11 +251,21 @@ static void rule(int row)
         fputs(g_utf8 ? "─" : "-", stdout);
 }
 
+/* The entry line: as much of the entry as fits, with the cursor on it. */
 static void draw_prompt(void)
 {
+    char prompt[80] = "crx> ";
+    const entry_t *e = g_conf ? &g_centry : &g_entry;
+    if (g_conf)
+        ce_prompt(g_ce, monotonic_ms(), prompt, sizeof(prompt));
+    int plen = (int)strlen(prompt), room = C - plen - 1;
+    if (room < 10)
+        room = 10;
+    size_t from = e->pos > (size_t)room ? e->pos - (size_t)room : 0;
     at(R);
-    fputs("crx> ", stdout);
-    put_cols(g_entry, C - 6);
+    fputs(prompt, stdout);
+    put_cols(e->s + from, room);
+    out("\033[%d;%dH", R, plen + (int)(e->pos - from) + 1);
 }
 
 static const char *dot(void) { return g_utf8 ? "·" : "-"; }
@@ -289,11 +331,18 @@ static void draw_status(void)
     put_cols(text, C - used);
 }
 
-/* A log line into the scroll region: it enters at the bottom and the rest move up. */
-static void show_line(const char *text)
+static const char *style_on(ce_style_t s)
 {
-    out("\033[%d;1H\n", log_rows());
+    return s == CE_HEAD ? "\033[1m" : s == CE_DIM ? "\033[2m" : s == CE_NOTE ? "\033[1m" : s == CE_ERROR ? "\033[7m" : "";
+}
+
+/* A line into the scroll region: it enters at the bottom and the rest move up. */
+static void show_line(const char *text, ce_style_t style)
+{
+    out("\033[%d;1H\n%s", log_rows(), style_on(style));
     put_cols(text, C);
+    if (style != CE_PLAIN)
+        fputs("\033[0m", stdout);
 }
 
 static void add_line(const char *text)
@@ -302,7 +351,61 @@ static void add_line(const char *text)
     g_loghead = (g_loghead + 1) % KEEP;
     if (g_nlog < KEEP)
         g_nlog++;
-    show_line(text);
+    if (!g_conf && g_log_on)
+        show_line(text, CE_PLAIN);
+}
+
+/* A row of the editor. */
+static void add_row(const char *text, size_t n, ce_style_t style)
+{
+    char *t = malloc(n + 1);
+    if (!t)
+        return;
+    memcpy(t, text, n);
+    t[n] = '\0';
+    free(g_crow[g_crowhead].text);
+    g_crow[g_crowhead].text = t;
+    g_crow[g_crowhead].style = style;
+    g_crowhead = (g_crowhead + 1) % KEEP_CONF;
+    if (g_ncrow < KEEP_CONF)
+        g_ncrow++;
+    if (g_conf) {
+        if (g_back)
+            g_winch = 1;   /* back to the end */
+        g_back = 0;
+        show_line(t, style);
+    }
+}
+
+/* A line of the editor, in rows as wide as the screen, cut at spaces. */
+static void on_editor(void *arg, ce_style_t style, const char *line)
+{
+    (void)arg;
+    size_t width = (size_t)C, indent = 0;
+    char row[600];
+    if (width > sizeof(row) - 1)
+        width = sizeof(row) - 1;
+    for (;;) {
+        while (indent && *line == ' ')
+            line++;
+        size_t n = strlen(line), room = width - indent;
+        if (n > room) {
+            n = room;
+            while (n > room / 2 && line[n] != ' ')
+                n--;
+            if (n == room / 2)
+                n = room;
+            while (n < strlen(line) && ((unsigned char)line[n] & 0xC0) == 0x80)
+                n--;   /* not inside a character */
+        }
+        memset(row, ' ', indent);
+        memcpy(row + indent, line, n);
+        add_row(row, indent + n, style);
+        line += n;
+        if (!*line)
+            return;
+        indent = 6;
+    }
 }
 
 static bool recently_shown(const char *text)
@@ -330,10 +433,25 @@ static void draw_all(void)
 {
     get_size();
     out("\033[r\033[2J\033[1;%dr", log_rows());
-    int rows = log_rows(), n = g_nlog < rows ? g_nlog : rows;
-    for (int i = 0; i < n; i++) {
-        at(rows - n + 1 + i);
-        put_cols(g_log[(g_loghead - n + i + KEEP) % KEEP], C);
+    int rows = log_rows();
+    if (g_conf) {
+        int n = g_ncrow - g_back < rows ? g_ncrow - g_back : rows;
+        for (int i = 0; i < n; i++) {
+            int k = (g_crowhead - g_back - n + i + 2 * KEEP_CONF) % KEEP_CONF;
+            at(rows - n + 1 + i);
+            fputs(style_on(g_crow[k].style), stdout);
+            put_cols(g_crow[k].text, C);
+            fputs("\033[0m", stdout);
+        }
+    } else if (!g_log_on) {
+        at(rows);
+        put_cols(" the log is off: type log to show it", C);
+    } else {
+        int n = g_nlog < rows ? g_nlog : rows;
+        for (int i = 0; i < n; i++) {
+            at(rows - n + 1 + i);
+            put_cols(g_log[(g_loghead - n + i + KEEP) % KEEP], C);
+        }
     }
     rule(R - 3);
     draw_status();
@@ -427,6 +545,8 @@ static void disconnect(int conn, const char *why)
     g_st.have = false;
     snprintf(g_why, sizeof(g_why), "%s", why);
     g_next_try = monotonic_ms() + RETRY_MS;
+    if (g_ce)
+        ce_gone(g_ce);
 }
 
 static void try_connect(void)
@@ -459,6 +579,35 @@ static void parse_status(char *s)
     }
 }
 
+static void set_entry(entry_t *e, const char *text);
+
+static void tell_trial(void)
+{
+    char *text = g_trial ? ini_read_file(g_trial_path) : NULL;
+    ce_trial(g_ce, g_trial, text);
+    free(text);
+}
+
+/* A line about the configuration. */
+static void on_config_line(const char *line)
+{
+    unsigned long long until = 0;
+    if (strncmp(line, "@config ", 8) == 0) {
+        snprintf(g_daemon_file, sizeof(g_daemon_file), "%.*s", (int)sizeof(g_daemon_file) - 1, line + 8);
+    } else if (sscanf(line, "@trial %llu %299s", &until, g_trial_path) >= 1) {
+        g_trial = until;
+        if (g_ce && strcmp(g_daemon_file, g_store.path) == 0)
+            tell_trial();
+    } else if (g_ce && strncmp(line, "@error ", 7) == 0) {
+        ce_problem(g_ce, line + 7);
+    } else if (g_ce && strncmp(line, "@reload ok", 10) == 0) {
+        ce_applied(g_ce, true, line[10] ? line + 11 : "");
+        set_entry(&g_centry, ce_fill(g_ce));
+    } else if (g_ce && strcmp(line, "@reload fail") == 0) {
+        ce_applied(g_ce, false, "");
+    }
+}
+
 static void on_socket(void)
 {
     ssize_t n = recv(g_sock, g_rd.buf + g_rd.len, sizeof(g_rd.buf) - g_rd.len, MSG_DONTWAIT);
@@ -469,7 +618,7 @@ static void on_socket(void)
     if (n > 0)
         g_rd.len += (size_t)n;
 
-    char line[LINE];
+    char line[1100];
     while (g_sock >= 0 && next_line(&g_rd, line, sizeof(line))) {
         if (strcmp(line, "@live") == 0) {
             g_backlog = false;
@@ -479,7 +628,7 @@ static void on_socket(void)
             bool taken = strncmp(line + 5, "taken over", 10) == 0;
             disconnect(taken ? TAKEN : RETRYING, line + 5);
         } else if (line[0] == '@') {
-            continue;   /* @done, and whatever a later daemon adds */
+            on_config_line(line);   /* the rest: @done, and whatever a later daemon adds */
         } else if (!(g_backlog && recently_shown(line))) {
             add_line(line);
         }
@@ -488,42 +637,259 @@ static void on_socket(void)
 
 /* ── keys ────────────────────────────────────────────────────────────────── */
 
+static void set_entry(entry_t *e, const char *text)
+{
+    snprintf(e->s, sizeof(e->s), "%s", text);
+    e->pos = strlen(e->s);
+}
+
+/* What can be typed in the control terminal besides DTMF keys. */
+static const char *const WORDS_[] = {"config", "log", NULL};
+
+static bool dtmf_key(char k) { return k && strchr("0123456789*#ABCDabcd ", k); }
+
+/* The word that text starts, if text can't be DTMF. */
+static const char *word_of(const char *text)
+{
+    bool dtmf = true;
+    for (const char *p = text; *p; p++)
+        dtmf &= dtmf_key(*p);
+    for (int i = 0; !dtmf && WORDS_[i]; i++)
+        if (strncasecmp(WORDS_[i], text, strlen(text)) == 0)
+            return WORDS_[i];
+    return NULL;
+}
+
+/* ── the editor ────────────────────────────────────────────────────────── */
+
+static char *store_read(void *arg, char *why, size_t n) { return confstore_read(arg, why, n); }
+static bool store_save(void *arg, const char *t, char *why, size_t n) { return confstore_save(arg, t, why, n); }
+static bool store_version(void *arg, int i, ce_version_t *v) { return confstore_version(arg, i, v); }
+static char *store_text(void *arg, int i) { return confstore_version_text(arg, i); }
+
+static bool send_all(const char *s, size_t n)
+{
+    while (n) {
+        ssize_t w = send(g_sock, s, n, MSG_NOSIGNAL);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0)
+            return false;
+        s += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+static bool to_daemon(void *arg, ce_apply_t what, int seconds, const char *text)
+{
+    (void)arg;
+    if (g_conn != CONNECTED || strcmp(g_daemon_file, g_store.path) != 0)
+        return false;
+    char line[64];
+    snprintf(line, sizeof(line), what == CE_USE ? "@reload\n" : what == CE_RESTART ? "@restart\n"
+             : what == CE_REVERT ? "@revert\n" : "@try %d %zu\n", seconds, text ? strlen(text) : 0);
+    return send_all(line, strlen(line)) && (what != CE_TRY || send_all(text, strlen(text)));
+}
+
+static void no_log(void *arg, log_level_t level, const char *text)
+{
+    (void)arg;
+    (void)level;
+    (void)text;
+}
+
+static void open_editor(void)
+{
+    g_conf = true;
+    g_winch = 1;
+    if (g_ce)
+        return;
+    if (confstore_open(&g_store, g_file) != 0) {
+        char why[500];
+        snprintf(why, sizeof(why), "config: %s: %s", g_file, strerror(errno));
+        g_conf = false;
+        add_line(why);
+        return;
+    }
+    char line[500];
+    snprintf(line, sizeof(line), " %s", g_store.path);
+    on_editor(NULL, CE_HEAD, line);
+    bool su = geteuid() == 0;
+    if (!confstore_writable(&g_store, g_read_only, sizeof(g_read_only))) {
+        snprintf(line, sizeof(line), " READ ONLY: %s", g_read_only);
+        on_editor(NULL, CE_ERROR, line);
+    }
+    if (su) {
+        on_editor(NULL, CE_ERROR, " THE USER IS root: an error in this program could damage the whole system.");
+        on_editor(NULL, CE_ERROR, " Use a member of the group usrp-rc.");
+    }
+    vocab_cache_t *vocab = NULL;
+    const char *dirs[] = {"user_8k", DATADIR "/user_8k"};
+    log_capture(no_log, NULL);
+    vocab_cache_create(&vocab, dirs, 2);
+    log_capture(NULL, NULL);
+    const ce_io_t io = {
+        .arg = &g_store, .out = on_editor, .read = store_read, .save = store_save,
+        .version = store_version, .version_text = store_text, .apply = to_daemon,
+    };
+    if (ce_create(&g_ce, &io, vocab, g_read_only[0] ? g_read_only : NULL, su) != 0) {
+        g_conf = false;
+        vocab_cache_destroy(vocab);
+        snprintf(line, sizeof(line), "config: can't open %s", g_store.path);
+        add_line(line);
+        return;
+    }
+    if (g_trial && strcmp(g_daemon_file, g_store.path) == 0)
+        tell_trial();
+}
+
+static void editor_enter(const char *typed)
+{
+    char prompt[80];
+    ce_prompt(g_ce, monotonic_ms(), prompt, sizeof(prompt));
+    bool secret = strncmp(prompt, " passphrase", 11) == 0;
+    char line[ENTRY + 100];
+    snprintf(line, sizeof(line), "%s%s", prompt, secret ? "(set)" : typed);
+    on_editor(NULL, CE_PLAIN, line);
+
+    if (strncmp(prompt, "config", 6) == 0 && typed[0]
+        && !(g_nchist && strcmp(g_chist[g_nchist - 1], typed) == 0)) {
+        if (g_nchist == HISTORY) {
+            free(g_chist[0]);
+            memmove(g_chist, g_chist + 1, sizeof(g_chist[0]) * (HISTORY - 1));
+            g_nchist--;
+        }
+        g_chist[g_nchist++] = strdup(typed);
+    }
+    g_chpos = g_nchist;
+
+    switch (ce_enter(g_ce, typed)) {
+    case CE_STAY:
+        break;
+    case CE_CRX:
+        g_conf = false;
+        g_winch = 1;
+        break;
+    case CE_EXIT:
+        g_quit = 1;
+        break;
+    }
+    set_entry(&g_centry, ce_fill(g_ce));
+}
+
+/* ── the entry line ────────────────────────────────────────────────────── */
+
 static void enter(void)
 {
+    if (g_conf) {
+        char typed[ENTRY];
+        strcpy(typed, g_centry.s);
+        editor_enter(typed);
+        return;
+    }
+    const char *word = word_of(g_entry.s);
+    if (word) {
+        set_entry(&g_entry, "");
+        if (strcmp(word, "config") == 0) {
+            open_editor();
+        } else {
+            g_log_on = !g_log_on;
+            g_winch = 1;
+        }
+        return;
+    }
     if (g_conn == TAKEN) {
         try_connect();
         return;
     }
-    if (!g_elen)
+    if (!g_entry.s[0])
         return;
     if (g_conn != CONNECTED) {
         fputc('\a', stdout);   /* kept on the line, to send once connected */
         return;
     }
-    if (!send_line(g_sock, g_entry)) {
+    if (!send_line(g_sock, g_entry.s)) {
         disconnect(RETRYING, "disconnected: connection lost");
         return;
     }
-    hist_add(g_entry, true);
+    hist_add(g_entry.s, true);
     g_hpos = g_nhist;
-    g_elen = 0;
-    g_entry[0] = '\0';
+    set_entry(&g_entry, "");
 }
 
 static void recall(int step)
 {
+    if (g_conf) {
+        char prompt[80];
+        ce_prompt(g_ce, 0, prompt, sizeof(prompt));
+        int pos = g_chpos + step;
+        if (strncmp(prompt, "config", 6) != 0 || pos < 0 || pos > g_nchist)
+            return;
+        g_chpos = pos;
+        set_entry(&g_centry, pos < g_nchist ? g_chist[pos] : "");
+        return;
+    }
     int pos = g_hpos + step;
     if (pos < 0 || pos > g_nhist)
         return;
     g_hpos = pos;
-    snprintf(g_entry, sizeof(g_entry), "%s", pos < g_nhist ? g_hist[pos] : "");
-    g_elen = (int)strlen(g_entry);
+    set_entry(&g_entry, pos < g_nhist ? g_hist[pos] : "");
+}
+
+static void type_key(entry_t *e, char k)
+{
+    size_t n = strlen(e->s), most = g_conf ? sizeof(e->s) - 1 : CRX_ENTRY;
+    if (n >= most || (unsigned char)k < 0x20) {
+        fputc('\a', stdout);
+        return;
+    }
+    memmove(e->s + e->pos + 1, e->s + e->pos, n - e->pos + 1);
+    e->s[e->pos++] = k;
+    if (g_conf)
+        return;
+    /* Only DTMF keys, or the start of a word. */
+    bool dtmf = true;
+    for (char *p = e->s; *p; p++)
+        dtmf &= dtmf_key(*p);
+    if (!dtmf && !word_of(e->s)) {
+        memmove(e->s + e->pos - 1, e->s + e->pos, n - e->pos + 2);
+        e->pos--;
+        fputc('\a', stdout);
+        return;
+    }
+    for (char *p = e->s; *p; p++)
+        *p = (char)(dtmf ? toupper((unsigned char)*p) : tolower((unsigned char)*p));
+}
+
+static void look_back(int rows)
+{
+    if (!g_conf)
+        return;
+    int most = g_ncrow - log_rows();
+    g_back += rows;
+    if (g_back > most)
+        g_back = most;
+    if (g_back < 0)
+        g_back = 0;
+    g_winch = 1;
+}
+
+static int g_esc;   /* 0 none, 1 after ESC, 2 after ESC [ */
+
+static void escape_key(void)
+{
+    g_esc = 0;
+    if (g_conf) {
+        ce_cancel(g_ce);
+        set_entry(&g_centry, "");
+    }
 }
 
 static void on_keys(void)
 {
-    static int esc;   /* 0 none, 1 after ESC, 2 after ESC [ */
-    unsigned char buf[64];
+    static int  param;
+    unsigned char buf[256];
     ssize_t n = read(STDIN_FILENO, buf, sizeof(buf));
     if (n <= 0) {
         if (n == 0 || errno != EINTR)
@@ -532,43 +898,88 @@ static void on_keys(void)
     }
     for (ssize_t i = 0; i < n; i++) {
         unsigned char k = buf[i];
-        if (esc == 1) {
-            esc = k == '[' || k == 'O' ? 2 : 0;
-            continue;
-        }
-        if (esc == 2) {
-            if (k >= 0x40 && k <= 0x7E) {
-                esc = 0;
-                if (k == 'A')
-                    recall(-1);
-                else if (k == 'B')
-                    recall(+1);
+        entry_t *e = g_conf ? &g_centry : &g_entry;
+        size_t len = strlen(e->s);
+        if (g_esc == 1) {
+            if (k == '[' || k == 'O') {
+                g_esc = 2;
+                param = 0;
+                continue;
             }
+            escape_key();
+            if (k == 0x1B)
+                continue;
+            e = g_conf ? &g_centry : &g_entry;
+            len = strlen(e->s);
+        }
+        if (g_esc == 2) {
+            if (k >= '0' && k <= '9')
+                param = param * 10 % 1000 + (k - '0');
+            if (k < 0x40 || k > 0x7E)
+                continue;
+            g_esc = 0;
+            if (k == 'A')
+                recall(-1);
+            else if (k == 'B')
+                recall(+1);
+            else if (k == 'C' && e->pos < len)
+                e->pos++;
+            else if (k == 'D' && e->pos)
+                e->pos--;
+            else if (k == 'H' || (k == '~' && (param == 1 || param == 7)))
+                e->pos = 0;
+            else if (k == 'F' || (k == '~' && (param == 4 || param == 8)))
+                e->pos = len;
+            else if (k == '~' && param == 3 && e->pos < len)
+                memmove(e->s + e->pos, e->s + e->pos + 1, len - e->pos);
+            else if (k == '~' && param == 5)
+                look_back(log_rows() - 1);
+            else if (k == '~' && param == 6)
+                look_back(1 - log_rows());
             continue;
         }
-        if (k == 0x1B)
-            esc = 1;
-        else if (k == '\r' || k == '\n')
+        if (k == 0x1B) {
+            g_esc = 1;
+        } else if (k == '\r' || k == '\n') {
             enter();
-        else if (k == 0x03 || k == 0x04)
-            g_quit = 1;
-        else if (k == 0x7F || k == 0x08) {
-            if (g_elen)
-                g_entry[--g_elen] = '\0';
+        } else if (k == 0x03 || (k == 0x04 && !len)) {
+            char prompt[80] = "";
+            if (g_conf)
+                ce_prompt(g_ce, 0, prompt, sizeof(prompt));
+            if (!g_conf && g_ce && ce_changed(g_ce) && !g_read_only[0]) {
+                g_conf = true;   /* there are changes: the editor asks */
+                g_winch = 1;
+                editor_enter("exit");
+            } else if (g_conf && strncmp(prompt, "config", 6) == 0) {
+                editor_enter("exit");
+            } else if (g_conf && strncmp(prompt, " stop", 5) != 0 && strncmp(prompt, " wait", 5) != 0) {
+                escape_key();
+            } else {
+                g_quit = 1;
+            }
+        } else if (k == 0x7F || k == 0x08) {
+            if (e->pos) {
+                memmove(e->s + e->pos - 1, e->s + e->pos, len - e->pos + 1);
+                e->pos--;
+            }
+        } else if (k == 0x01) {
+            e->pos = 0;
+        } else if (k == 0x05) {
+            e->pos = len;
         } else if (k == 0x15) {
-            g_elen = 0;
-            g_entry[0] = '\0';
+            set_entry(e, "");
+        } else if (k == 0x17) {          /* Ctrl+W: the word before the cursor */
+            size_t to = e->pos;
+            while (to && e->s[to - 1] == ' ') to--;
+            while (to && e->s[to - 1] != ' ') to--;
+            memmove(e->s + to, e->s + e->pos, len - e->pos + 1);
+            e->pos = to;
         } else if (k == 0x0C) {
             g_winch = 1;
-        } else if (strchr("0123456789*#ABCDabcd ", k) && k) {
-            if (g_elen < CRX_ENTRY) {
-                g_entry[g_elen++] = (char)(k >= 'a' && k <= 'd' ? k - 'a' + 'A' : k);
-                g_entry[g_elen] = '\0';
-            } else {
-                fputc('\a', stdout);
-            }
+        } else if (k == '\t' && g_conf) {
+            ce_complete(g_ce, e->s, sizeof(e->s), &e->pos);
         } else {
-            fputc('\a', stdout);   /* not a DTMF key */
+            type_key(e, (char)k);
         }
     }
 }
@@ -617,11 +1028,14 @@ static int session(void)
         struct pollfd p[2] = {{.fd = STDIN_FILENO, .events = POLLIN},
                               {.fd = g_sock, .events = POLLIN}};
         int np = g_sock >= 0 ? 2 : 1;
-        if (poll(p, (nfds_t)np, 1000) < 0) {
+        int ready = poll(p, (nfds_t)np, g_esc == 1 ? 50 : 1000);
+        if (ready < 0) {
             if (errno == EINTR)
                 continue;
             break;
         }
+        if (ready == 0 && g_esc == 1)
+            escape_key();   /* nothing came after it: the key itself */
         if (p[0].revents & (POLLIN | POLLHUP | POLLERR))
             on_keys();
         if (np == 2 && g_sock >= 0 && (p[1].revents & (POLLIN | POLLHUP | POLLERR)))
@@ -634,20 +1048,28 @@ static int session(void)
 int main(int argc, char **argv)
 {
     g_path = CRX_SOCKET;
+    bool here = false;
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
             g_path = argv[++i];
+            here = true;
+        } else if (strcmp(argv[i], "-f") == 0 && i + 1 < argc) {
+            g_file = argv[++i];
+            here = true;
         } else {
             fprintf(stderr,
-                    "usage: usrp-crx [-s socket]            a session\n"
+                    "usage: usrp-crx [-s socket] [-f file]  a session; file: the configuration to edit\n"
                     "       usrp-crx [-s socket] KEYS ...   one entry, for example: usrp-crx 123 01\n"
                     "exit status of one entry: 0 a command ran, 1 none did, 2 no connection\n");
             return strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0 ? 0 : 2;
         }
     }
-    if (i == argc)
+    if (i == argc) {
+        /* As the service: not the clips and tones of a source directory. */
+        if (!here && chdir("/") != 0) {}
         return session();
+    }
 
     char entry[CRX_ENTRY + 1] = "";
     for (; i < argc; i++) {

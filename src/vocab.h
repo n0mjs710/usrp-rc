@@ -31,6 +31,9 @@ int vocab_cache_create(vocab_cache_t **out, const char *const *dirs, int ndirs);
  * there is neither. The samples belong to the cache. */
 bool vocab_find(const vocab_cache_t *vc, const char *name, vocab_clip_t *out);
 
+/* The names of the site clips, sorted. NULL past the last. */
+const char *vocab_site_name(const vocab_cache_t *vc, int i);
+
 /* Writes each stock word to <dir>/<NAME>.wav as it sounds at a chip clock. 0, or -1 on an
  * error, logged. */
 int vocab_export(const char *dir, int clock);

@@ -15,6 +15,11 @@ void port_destroy(port_t *p);
 
 /* Called when a transmission that counts as usage ends: not kerchunks or time spent
  * timed out, since neither is traffic being repeated. */
+/* A reload: messages render from this vocabulary from now on. The old one must stay until
+ * port_holds_audio() is false: a message that plays may use its clips. */
+void port_set_vocab(port_t *p, vocab_cache_t *vocab);
+bool port_holds_audio(const port_t *p);
+
 void port_set_activity_callback(port_t *p, void (*cb)(void *arg, bool link, double seconds),
                                 void *arg);
 

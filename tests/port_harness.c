@@ -13,6 +13,7 @@
  */
 
 #include "test.h"
+#include "../src/log.h"
 #include "../src/config.h"
 #include "../src/port.h"
 #include "../src/vocab.h"
@@ -2013,6 +2014,7 @@ int main(void)
         fprintf(stderr, "harness: failed to load tests/harness.conf -- run from the repo root\n");
         return 1;
     }
+    log_set_level(base.log.level);
 
     vocab_cache_t *vocab;
     if (vocab_cache_create(&vocab, NULL, 0) != 0) {

@@ -85,9 +85,12 @@ all: $(TARGET) $(CRX)
 $(TARGET): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-# The control terminal client: libc only, nothing of the daemon's.
-$(CRX): $(BUILDDIR)/src/crx_client.o
-	$(CC) $(LDFLAGS) -o $@ $^
+# The control terminal, with the configuration editor. It checks the configuration with the
+# daemon's own code.
+CRX_OBJS = $(patsubst %,$(BUILDDIR)/src/%.o,confedit config ini message vocab words lpc \
+             tone playlist morse schedule usrp_protocol fm_dsp log)
+$(CRX): $(BUILDDIR)/src/crx_client.o $(BUILDDIR)/src/confstore.o $(CRX_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 $(BUILDDIR)/src/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -148,6 +151,11 @@ LINK_TEST_OBJS = $(BUILDDIR)/src/link.o $(BUILDDIR)/src/jitter_buffer.o $(BUILDD
 $(LINK_TEST): $(BUILDDIR)/tests/link_test.o $(LINK_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
+CONFEDIT_TEST = $(BUILDDIR)/tests/confedit_test
+
+$(CONFEDIT_TEST): $(BUILDDIR)/tests/confedit_test.o $(BUILDDIR)/src/confstore.o $(CRX_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
 SETTINGS_LIST = $(BUILDDIR)/tests/settings_list
 
 $(SETTINGS_LIST): $(BUILDDIR)/tests/settings_list.o $(CONFIG_TEST_OBJS)
@@ -182,7 +190,7 @@ bench: $(BENCH) $(RBNANO_LOOP)
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
 check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(WORDS_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
-       $(SETTINGS_LIST) bench
+       $(CONFEDIT_TEST) $(CRX) $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(USRP_TEST)
@@ -192,6 +200,8 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(WORDS
 	./$(WORDS_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(CONFEDIT_TEST)
+	python3 -I tests/reload_test.py $(TARGET) $(CRX)
 	./$(FRAME_TEST)
 	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
@@ -210,6 +220,7 @@ $(BUILDDIR)/MANUAL.pdf: MANUAL.md tools/manual_pdf.py tests/docs_check.py
 	python3 -I tools/manual_pdf.py MANUAL.md $@
 
 -include $(DEPFILES)
+-include $(wildcard $(BUILDDIR)/src/*.d)
 -include $(wildcard $(BUILDDIR)/tests/*.d)
 
 clean:
@@ -233,7 +244,7 @@ install: $(TARGET) $(CRX)
 	@for f in user_8k/chime_high.wav user_8k/chime_low.wav; do \
 		[ -e $(DESTDIR)$(DATADIR)/$$f ] || install -m644 $$f $(DESTDIR)$(DATADIR)/$$f; \
 	done
-	@# Members of this group may use the control terminal, usrp-crx. The MMDVM suite
+	@# Members of this group may use the control terminal and configuration editor. The MMDVM suite
 	@# runs as user mmdvm, the usual operator account on such a host, so it joins.
 	@if [ -z "$(DESTDIR)" ] && ! getent group usrp-rc >/dev/null; then \
 		groupadd --system usrp-rc && echo "usrp-rc: created group usrp-rc for usrp-crx"; \
@@ -241,6 +252,7 @@ install: $(TARGET) $(CRX)
 	@if [ -z "$(DESTDIR)" ] && id -u mmdvm >/dev/null 2>&1 && ! id -nG mmdvm | grep -qw usrp-rc; then \
 		usermod -aG usrp-rc mmdvm && echo "usrp-rc: added user mmdvm to group usrp-rc"; \
 	fi
+	@# The group may also edit the configuration. The owner stays.
 	@if [ -z "$(DESTDIR)" ]; then \
 		if [ ! -f $(SYSCONFDIR)/usrp-rc/usrp-rc.conf ]; then \
 			cp $(SYSCONFDIR)/usrp-rc/usrp-rc.conf.sample $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
@@ -248,6 +260,9 @@ install: $(TARGET) $(CRX)
 		else \
 			echo "usrp-rc: existing config preserved at $(SYSCONFDIR)/usrp-rc/usrp-rc.conf"; \
 		fi; \
+		chgrp usrp-rc $(SYSCONFDIR)/usrp-rc $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
+		chmod g+rwxs $(SYSCONFDIR)/usrp-rc; \
+		chmod g+rw $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
 	fi
 
 uninstall:

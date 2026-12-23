@@ -109,8 +109,8 @@ built and installed separately: see [reflector/README.md](reflector/README.md).
    sudo systemctl daemon-reload
    ```
 
-4. `make install` creates the group `usrp-rc`, whose members can use the control
-   terminal, `usrp-crx`. If the user `mmdvm` exists, `make install` adds it to the group.
+4. `make install` creates the group `usrp-rc`. Its members can use the control terminal,
+   `usrp-crx`, and change the configuration in `/etc/usrp-rc`. If the user `mmdvm` exists, `make install` adds it to the group.
    For each other control operator:
 
    ```bash
@@ -124,10 +124,11 @@ built and installed separately: see [reflector/README.md](reflector/README.md).
 | Path | Contents |
 | --- | --- |
 | `/usr/local/bin/usrp-rc` | Program |
-| `/usr/local/bin/usrp-crx` | Control terminal. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9. |
+| `/usr/local/bin/usrp-crx` | Control terminal and configuration editor. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9 and 3.7. |
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
 | `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
 | `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
+| `/etc/usrp-rc/versions/` | Earlier versions of the configuration |
 | `/usr/local/share/usrp-rc/tones.conf` | Tone catalog |
 | `/usr/local/share/usrp-rc/words.txt` | List of the stock voice clips |
 | `/usr/local/share/usrp-rc/user_8k/` | Site voice clips |
@@ -295,6 +296,8 @@ section 3. At a new site, set at least `callsign`, the IDs in `[events]`, the li
 | Start the service, and start it at each boot | `sudo systemctl enable --now usrp-rc` |
 | Stop the service | `sudo systemctl stop usrp-rc` |
 | Restart the service | `sudo systemctl restart usrp-rc` |
+| Use a changed configuration, with no break on the air | `sudo systemctl reload usrp-rc` |
+| Change the configuration with menus | `usrp-crx`, then `config` (group `usrp-rc`) |
 | Monitor the log | `journalctl -u usrp-rc -f` |
 | Control terminal: DTMF entries, the log and the repeater state | `usrp-crx` (group `usrp-rc`) |
 | One DTMF entry, for example repeater down | `usrp-crx 123 01` |

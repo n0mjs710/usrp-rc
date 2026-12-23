@@ -1208,6 +1208,16 @@ int port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab)
     return 0;
 }
 
+void port_set_vocab(port_t *p, vocab_cache_t *vocab)
+{
+    p->vocab = vocab;
+}
+
+bool port_holds_audio(const port_t *p)
+{
+    return p->ctrl.list.items || p->mix.items || p->warn.items || p->reply.items;
+}
+
 void port_set_activity_callback(port_t *p, void (*cb)(void *arg, bool link, double seconds),
                                 void *arg)
 {

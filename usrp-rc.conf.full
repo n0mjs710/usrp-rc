@@ -3,6 +3,7 @@
 # Check before a restart: usrp-rc --check /etc/usrp-rc/usrp-rc.conf
 
 callsign = W1XYZ                     # required
+#comment =                            # what this version is for
 
 #[log]
 #level = info                        # error, warn, info, debug

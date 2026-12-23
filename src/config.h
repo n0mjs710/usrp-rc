@@ -468,6 +468,7 @@ typedef struct {
 
 typedef struct {
     char             callsign[CFG_CALLSIGN_STR];  /* letters and digits; {call} in messages */
+    char             comment[CFG_STR];   /* what this version is for; usrp-crx shows it */
     config_radio_t   radio;
     config_mmdvm_t   mmdvm;
     config_rbnano_t  rbnano;
@@ -518,6 +519,30 @@ const char *config_setting(size_t i, const char **section, const char **def);
  * parsing got, so a caller can carry on checking and report further problems,
  * but must not run with it. */
 int  config_load(config_t *cfg, const char *path);
+/* The same, from the text of a file. */
+int  config_parse(config_t *cfg, const char *text);
+
+/* For a reload: gives next the running value of each setting that is read only at startup.
+ * Returns how many are different, with their names in names, spaces between. */
+int  config_keep_startup(config_t *next, const config_t *running, char *names, size_t n);
+
+/* Is any setting different? Messages, macros and schedule entries are not compared. */
+bool config_settings_differ(const config_t *a, const config_t *b);
+
+/* What an editor needs to know of a setting. False past the last. */
+typedef struct {
+    const char *section, *key;
+    const char *def;               /* NULL: empty, 0 or not set */
+    const char *const *choices;    /* NULL-terminated, or NULL */
+    bool   number;                 /* from min to max */
+    double min, max;
+    bool   message, list;          /* a message name; a list of them */
+    bool   restart;                /* takes effect only at a restart */
+    bool   in_macro;               /* a macro can change it */
+} config_setting_info_t;
+bool config_setting_info(size_t i, config_setting_info_t *out);
+const char *const *config_sections(void);          /* NULL-terminated */
+const char *config_voice_variable(size_t i);       /* "{time}"; NULL past the last */
 
 /* Drop every message that no [events] setting, macro or schedule entry names. Run after
  * message_validate(), so unused messages are still checked. */

@@ -115,7 +115,7 @@ static vocab_clip_t *find(const struct vocab_cache *vc, int n, const char *name)
 {
     vocab_clip_t key;
     snprintf(key.name, sizeof(key.name), "%s", name);
-    return bsearch(&key, vc->clips, (size_t)n, sizeof(vocab_clip_t), by_name);
+    return n == 0 ? NULL : bsearch(&key, vc->clips, (size_t)n, sizeof(vocab_clip_t), by_name);
 }
 
 static void load_dir(struct vocab_cache *vc, const char *dir)
@@ -218,6 +218,11 @@ bool vocab_find(const vocab_cache_t *vc, const char *name, vocab_clip_t *out)
         return false;
     *out = c;
     return true;
+}
+
+const char *vocab_site_name(const vocab_cache_t *vc, int i)
+{
+    return vc && i < vc->n ? vc->clips[i].name : NULL;
 }
 
 static void wr_le(uint8_t *p, uint32_t v, int bytes)

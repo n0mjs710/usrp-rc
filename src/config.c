@@ -83,6 +83,7 @@ static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "r
 
 static const field_t FIELDS[] = {
     STR("",       "callsign",    callsign, NULL),
+    STR("",       "comment",     comment,  NULL),
     CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES, "info"),
 
     CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES, "mmdvm"),
@@ -220,6 +221,8 @@ static const field_t FIELDS[] = {
     STR("events", "timeout_warning_message", events.timeout_warning_message, "timeout_beeps"),
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
+
+static const char *not_in_macro(const field_t *f);
 
 #define MESSAGES_SECTION "messages"
 #define MACROS_SECTION "macros"
@@ -490,6 +493,85 @@ const char *config_setting(size_t i, const char **section, const char **def)
     *section = FIELDS[i].section;
     *def = FIELDS[i].def;
     return FIELDS[i].key;
+}
+
+/* Everything read once, at startup. A reload keeps these as they run. */
+static bool needs_restart(const field_t *f)
+{
+    static const char *const SECTIONS_[] = {"radio", "mmdvm", "rb-nano", "stats", "state", "crx", NULL};
+    static const char *const KEYS[] = {
+        "link.enabled", "link.remote_host", "link.remote_port", "link.local_port", "link.bind_address",
+        "link.codec", "link.opus_bitrate", "link.opus_frame_ms", "link.jitter_prefill_ms",
+        "link.name", "link.passphrase", "audio.ste_delay_ms", "audio.lead_trim_ms",
+        "dtmf.enabled", "dtmf.min_tone_ms", NULL,
+    };
+    for (int i = 0; SECTIONS_[i]; i++)
+        if (strcmp(f->section, SECTIONS_[i]) == 0)
+            return true;
+    char path[96];
+    make_path(path, sizeof(path), f->section, f->key);
+    for (int i = 0; KEYS[i]; i++)
+        if (strcmp(path, KEYS[i]) == 0)
+            return true;
+    return false;
+}
+
+static bool field_differs(const config_t *a, const config_t *b, const field_t *f)
+{
+    const char *x = (const char *)a + f->offset, *y = (const char *)b + f->offset;
+    return f->type == FT_STR ? strcmp(x, y) != 0 : memcmp(x, y, f->size) != 0;
+}
+
+int config_keep_startup(config_t *next, const config_t *running, char *names, size_t n)
+{
+    int count = 0;
+    size_t len = 0;
+    if (n)
+        names[0] = '\0';
+    for (size_t i = 0; i < NFIELDS; i++) {
+        const field_t *f = &FIELDS[i];
+        if (!needs_restart(f) || !field_differs(next, running, f))
+            continue;
+        count++;
+        if (len < n)
+            len += (size_t)snprintf(names + len, n - len, "%s%s.%s", len ? " " : "", f->section, f->key);
+        memcpy((char *)next + f->offset, (const char *)running + f->offset, f->size);
+    }
+    next->rbnano = running->rbnano;   /* and what its load works out */
+    return count;
+}
+
+bool config_settings_differ(const config_t *a, const config_t *b)
+{
+    for (size_t i = 0; i < NFIELDS; i++)
+        if (field_differs(a, b, &FIELDS[i]))
+            return true;
+    return false;
+}
+
+const char *const *config_sections(void)
+{
+    return SECTIONS;
+}
+
+bool config_setting_info(size_t i, config_setting_info_t *out)
+{
+    if (i >= NFIELDS)
+        return false;
+    const field_t *f = &FIELDS[i];
+    static const char *const BOOLS[] = {"true", "false", NULL};
+    *out = (config_setting_info_t){
+        .section = f->section, .key = f->key, .def = f->def,
+        .choices = f->type == FT_BOOL ? BOOLS : f->choices,
+        .number  = f->type == FT_INT || f->type == FT_DOUBLE || f->type == FT_PORT,
+        .min     = f->type == FT_PORT ? 1 : f->min,
+        .max     = f->type == FT_PORT ? 65535 : f->max,
+        .message = strcmp(f->section, "events") == 0 || strcmp(f->key, "cover_message") == 0,
+        .list    = f->type == FT_NAME_LIST,
+        .restart = needs_restart(f),
+        .in_macro = !not_in_macro(f),
+    };
+    return true;
 }
 
 /* read_NN in [dtmf]: the message the read prefix plays for keys NN. Returns false if
@@ -804,20 +886,31 @@ static void add_voice_callsign(config_elem_t *elem, const char *path, const char
     }
 }
 
+static const struct { const char *name; voice_var_t var; } VOICE_VARS[] = {
+    {"{time}", VOICE_VAR_TIME},
+    {"{ampm}", VOICE_VAR_AMPM},
+    {"{greeting}", VOICE_VAR_GREETING},
+    {"{day}", VOICE_VAR_DAY},
+    {"{date}", VOICE_VAR_DATE},
+    {"{year}", VOICE_VAR_YEAR},
+    {"{keyups}", VOICE_VAR_KEYUPS},
+    {"{keyups_local}", VOICE_VAR_KEYUPS_LOCAL},
+    {"{keyups_link}", VOICE_VAR_KEYUPS_LINK},
+    {"{minutes}", VOICE_VAR_MINUTES},
+    {"{minutes_local}", VOICE_VAR_MINUTES_LOCAL},
+    {"{minutes_link}", VOICE_VAR_MINUTES_LINK},
+};
+
+const char *config_voice_variable(size_t i)
+{
+    return i < sizeof(VOICE_VARS) / sizeof(VOICE_VARS[0]) ? VOICE_VARS[i].name : NULL;
+}
+
 static voice_var_t voice_var(const char *tok)
 {
-    if (strcmp(tok, "{time}") == 0)     return VOICE_VAR_TIME;
-    if (strcmp(tok, "{ampm}") == 0)     return VOICE_VAR_AMPM;
-    if (strcmp(tok, "{greeting}") == 0) return VOICE_VAR_GREETING;
-    if (strcmp(tok, "{day}") == 0)      return VOICE_VAR_DAY;
-    if (strcmp(tok, "{date}") == 0)     return VOICE_VAR_DATE;
-    if (strcmp(tok, "{year}") == 0)     return VOICE_VAR_YEAR;
-    if (strcmp(tok, "{keyups}") == 0)        return VOICE_VAR_KEYUPS;
-    if (strcmp(tok, "{keyups_local}") == 0)  return VOICE_VAR_KEYUPS_LOCAL;
-    if (strcmp(tok, "{keyups_link}") == 0)   return VOICE_VAR_KEYUPS_LINK;
-    if (strcmp(tok, "{minutes}") == 0)       return VOICE_VAR_MINUTES;
-    if (strcmp(tok, "{minutes_local}") == 0) return VOICE_VAR_MINUTES_LOCAL;
-    if (strcmp(tok, "{minutes_link}") == 0)  return VOICE_VAR_MINUTES_LINK;
+    for (size_t i = 0; i < sizeof(VOICE_VARS) / sizeof(VOICE_VARS[0]); i++)
+        if (strcmp(tok, VOICE_VARS[i].name) == 0)
+            return VOICE_VARS[i].var;
     return VOICE_VAR_NONE;
 }
 
@@ -835,7 +928,7 @@ static bool parse_producer_var(const char *tok, const char *path, const config_t
     }
     snprintf(name, CFG_NAME_STR, "%.*s", (int)(len - 2), tok + 1);
     if (!config_find_producer(cfg, name)) {
-        ini_err("%s: '%s' names no producer in [external]\n", path, tok);
+        ini_err_missing("%s: '%s' names no producer in [external]\n", path, tok);
         return false;
     }
     return true;
@@ -1770,9 +1863,9 @@ static void read_schedule(const ini_t *es, config_t *cfg)
                     if (ini_closer(tok, cfg->macros[m].name, hint))
                         hint = cfg->macros[m].name;
                 if (hint)
-                    ini_err("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
+                    ini_err_missing("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
                 else
-                    ini_err("%s: no macro named '%s'\n", path, tok);
+                    ini_err_missing("%s: no macro named '%s'\n", path, tok);
             }
         }
         if (ini_errors == before && out->macro < 0 && !out->announce[0])
@@ -1812,9 +1905,9 @@ static void check_message_ref(const config_t *cfg, const char *path, const char 
         if (ini_closer(name, cfg->messages[i].name, hint))
             hint = cfg->messages[i].name;
     if (hint)
-        ini_err("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
+        ini_err_missing("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
     else
-        ini_err("%s: no message named '%s'\n", path, name);
+        ini_err_missing("%s: no message named '%s'\n", path, name);
 }
 
 /* The names an [events] setting holds. Every [events] setting is a message name, so
@@ -2333,8 +2426,10 @@ static void validate(const ini_t *es, const config_t *cfg)
             const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset == offsetof(config_t, events.tail_messages) && o->nnames > 0)
                 tail_used = true;
-            if (o->offset == offsetof(config_t, timers.tail_every) && *(const int *)o->value > 0)
-                tail_counted = true;
+            int every = 0;
+            if (o->offset == offsetof(config_t, timers.tail_every))
+                memcpy(&every, o->value, sizeof(every));
+            tail_counted |= every > 0;
         }
     if (tail_used && !tail_counted)
         LOGW("config: a tail message is set, but timers.tail_every is 0, so it won't play\n");
@@ -2349,22 +2444,31 @@ static void validate(const ini_t *es, const config_t *cfg)
 
 int config_load(config_t *cfg, const char *path)
 {
+    char *text = ini_read_file(path);
+    if (!text) {
+        LOGE("config: cannot open %s: %s\n", path, strerror(errno));
+        config_defaults(cfg);
+        return -1;
+    }
+    int rc = config_parse(cfg, text);
+    free(text);
+    return rc;
+}
+
+int config_parse(config_t *cfg, const char *text)
+{
     ini_errors = 0;
     ini_line = 0;
     ini_file = NULL;
     config_defaults(cfg);
 
     ini_t es = {0};
-    if (ini_read(path, SECTIONS, &es) != 0) {
-        LOGE("config: cannot open %s: %s\n", path, strerror(errno));
-        return -1;
-    }
+    ini_parse(text, SECTIONS, &es);
 
     read_settings(&es, cfg);
     read_external(&es, cfg);
     read_link_ct(&es, cfg);
     check_callsign(&es, cfg);
-    log_set_level(cfg->log.level);
 
     load_tone_catalog(cfg);
     load_builtin_messages(cfg);
@@ -2398,6 +2502,7 @@ void config_prune_messages(config_t *cfg)
         if (!message_in_use(cfg, cfg->messages[i].name)) {
             LOGD("config: message '%s' isn't used, not keeping it\n", cfg->messages[i].name);
             free(cfg->messages[i].elements);
+            cfg->messages[i].nelements = 0;   /* the checks of the next ones still pass here */
             continue;
         }
         if (kept != i)

@@ -53,6 +53,8 @@ These changes apply when you update from 2.0.
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.7 |
+| Reload: a changed configuration operates without a restart | `systemctl reload usrp-rc` | 3.6 |
+| Configuration editor in `usrp-crx`: menus, checks, earlier versions, and changes on trial | `config` in `usrp-crx` | 3.7 |
 | `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
 
 ### Other changes
@@ -63,6 +65,8 @@ These changes apply when you update from 2.0.
 - The startup lines (messages defined, the radio and link, `ready`) and `stopping` go
   to the log at `info`, as all other lines. Before, they went to standard output, which
   the journal shows only at a clean stop.
+- `make install` lets the group `usrp-rc` write in `/etc/usrp-rc`, for the configuration
+  editor. The owner of the directory stays.
 - A CW ID changes level while it plays: `audio.impolite_morse_level` under repeated audio,
   `audio.morse_level` without it. Before, it kept the level it started with (MANUAL.md 8.1).
 - `usrp-rc` now makes the stock voice from its LPC data as it plays (MANUAL.md 7.2). The

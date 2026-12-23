@@ -14,18 +14,36 @@ int         ini_errors;
 int         ini_line;   /* line the current error refers to; 0 = none */
 const char *ini_file;   /* set while reading the tone catalog, so errors say which file */
 
+bool        ini_missing;
+
+static void err(const char *fmt, va_list ap)
+{
+    char text[900], line[24] = "";
+    vsnprintf(text, sizeof(text) - 1, fmt, ap);
+    if (!strchr(text, '\n'))
+        strcat(text, "\n");
+    if (ini_line)
+        snprintf(line, sizeof(line), "line %d: ", ini_line);
+    LOGE("config: %s%s%s%s", ini_file ? ini_file : "", ini_file ? " " : "", line, text);
+    ini_errors++;
+}
+
 void ini_err(const char *fmt, ...)
 {
-    LOGE("config: ");
-    if (ini_file)
-        LOGE("%s ", ini_file);
-    if (ini_line)
-        LOGE("line %d: ", ini_line);
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    err(fmt, ap);
     va_end(ap);
-    ini_errors++;
+}
+
+void ini_err_missing(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    ini_missing = true;
+    err(fmt, ap);
+    ini_missing = false;
+    va_end(ap);
 }
 
 static size_t edit_distance(const char *a, const char *b)
@@ -144,19 +162,46 @@ static void read_section_header(char *line, const char *const *sections, char *s
         ini_err("[%s]: unknown section\n", name);
 }
 
-int ini_read(const char *path, const char *const *sections, ini_t *es)
+char *ini_read_file(const char *path)
 {
     FILE *fp = fopen(path, "r");
     if (!fp)
-        return -1;
+        return NULL;
+    size_t n = 0, cap = 16384, got;
+    char *text = xrealloc(NULL, cap);
+    while ((got = fread(text + n, 1, cap - n - 1, fp)) > 0) {
+        n += got;
+        if (n + 1 == cap)
+            text = xrealloc(text, cap *= 2);
+    }
+    text[n] = '\0';
+    fclose(fp);
+    return text;
+}
 
+int ini_read(const char *path, const char *const *sections, ini_t *es)
+{
+    char *text = ini_read_file(path);
+    if (!text)
+        return -1;
+    ini_parse(text, sections, es);
+    free(text);
+    return 0;
+}
+
+void ini_parse(const char *text, const char *const *sections, ini_t *es)
+{
     char   *buf = NULL;
-    size_t  bufsz = 0;
     int     lineno = 0;
     char    section[16] = "";
     bool    skipping = false;
 
-    while (getline(&buf, &bufsz, fp) != -1) {
+    for (const char *next; *text; text = next) {
+        size_t len = strcspn(text, "\n");
+        next = text + len + (text[len] == '\n');
+        buf = xrealloc(buf, len + 1);
+        memcpy(buf, text, len);
+        buf[len] = '\0';
         ini_line = ++lineno;
         strip_comment(buf);
         char *line = ini_trim(buf);
@@ -206,7 +251,5 @@ int ini_read(const char *path, const char *const *sections, ini_t *es)
     }
 
     free(buf);
-    fclose(fp);
     ini_line = 0;
-    return 0;
 }

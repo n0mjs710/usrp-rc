@@ -215,6 +215,33 @@ generated: the Contents, from the numbered headings, and the Appendix B tables, 
 `src/words.inc`. After a heading or a word changes, `python3 -I tests/docs_check.py --fix`
 writes them.
 
+## Reload and trial
+
+Every module points at `app.cfg`, so a reload changes the contents at the same address. A
+thread reads and checks the new file, because a check takes longer than an audio frame. The
+main loop then applies it between frames (`reload_apply()` in `main.c`).
+`config_keep_startup()` keeps the running values of the settings that need a restart.
+`needs_restart()` in `config.c` is the one list of these.
+
+A trial does not touch the file. The daemon writes the text to `<crx.socket>.trial`, and
+reads the file again when the time ends. If the trial needs a restart, `usrp-rc` stops
+cleanly and executes itself with `USRP_RC_TRIAL` in the environment. Only that restart has
+the variable, so after a crash or a power failure the file operates.
+
+## Configuration editor
+
+| File | Contents |
+| --- | --- |
+| `confedit.c` | The menus, the edits, the checks and Tab. No files, no screen and no clock: all of it goes through `ce_io_t`. It can thus operate on a serial port with the text in flash. |
+| `confstore.c` | The configuration file and `versions/` |
+| `crx_client.c` | The terminal |
+
+- The working copy is the text as read and a list of edits, each to one item. `changes`,
+  `undo` and a file that something else changed all come from that.
+- The checks are the daemon's own `config_parse()` and `message_validate()`. An error on the
+  line of the edited item refuses the value. All other errors are notes until `commit`.
+- The menus come from the settings table in `config.c`. A new setting needs no work here.
+
 ## Macros and schedule
 
 The model is an old controller's EEPROM and RAM. `app_t.base` is the config as loaded and

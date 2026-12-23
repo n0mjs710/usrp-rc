@@ -9,6 +9,7 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
 | Task | Section |
 | --- | --- |
 | Apply a configuration change | [3.3](#33-apply-a-change) |
+| Change the configuration with menus | [3.7](#37-configuration-editor) |
 | Find the default or the range of a setting | [13](#13-settings-reference) |
 | Find a DTMF code | [2.1](#21-default-user-dtmf-commands), [11.7](#117-control-operator-commands) |
 | Change the ID, or how often it plays | [8.1](#81-identification) |
@@ -54,6 +55,8 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [3.3 Apply a change](#33-apply-a-change)
   - [3.4 Configuration errors](#34-configuration-errors)
   - [3.5 Command line](#35-command-line)
+  - [3.6 Reload](#36-reload)
+  - [3.7 Configuration editor](#37-configuration-editor)
 - [4. MMDVM interface](#4-mmdvm-interface): read 4 or 5, for the interface in use
   - [4.1 Function](#41-function)
   - [4.2 Versions](#42-versions)
@@ -366,6 +369,7 @@ operator assigns to that number.
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
 | `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
 | `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
+| `/etc/usrp-rc/versions/` | Earlier versions of the configuration, from the [configuration editor](#37-configuration-editor) |
 
 ### 3.2 Format
 
@@ -389,6 +393,8 @@ key = value   # a comment after a value
 
 ### 3.3 Apply a change
 
+Use the configuration editor ([3.7](#37-configuration-editor)), or a text editor:
+
 1. Edit the configuration:
 
    ```bash
@@ -402,10 +408,10 @@ key = value   # a comment after a value
    ```
 
 3. Correct all errors. Then do step 2 again.
-4. Restart the service:
+4. Reload the configuration ([3.6](#36-reload)):
 
    ```bash
-   sudo systemctl restart usrp-rc
+   sudo systemctl reload usrp-rc
    ```
 
 5. Monitor the log:
@@ -445,6 +451,200 @@ Without a file, `usrp-rc` reads `/etc/usrp-rc/usrp-rc.conf`. The service starts 
 
 `usrp-rc` reads `tones.conf` and `user_8k/` from the current directory first,
 then from `/usr/local/share/usrp-rc`. In the source directory, it uses the files there.
+
+### 3.6 Reload
+
+A reload makes a changed configuration file operate without a restart. The transmitter, the
+link and a transmission in progress continue.
+
+```bash
+sudo systemctl reload usrp-rc
+```
+
+The configuration editor does a reload at each `commit` ([3.7](#37-configuration-editor)).
+
+`usrp-rc` first examines the file as `--check` does. If the file has an error, nothing
+changes, and the log shows the errors.
+
+| Item | After a reload |
+| --- | --- |
+| Settings | The value in the file, also for a setting that a macro changed |
+| A window that was open and is still open | Its macro sets its settings again. It does not announce. |
+| A window that is now open, or no longer open | It opens or closes as usual ([9.6](#96-schedule-entries)). |
+| Link mode, repeater up or down | No change, unless a window opens or closes |
+| ID timer and usage statistics | No change |
+| A timer that is running | Keeps its old value until it starts again |
+| A message that is playing | Plays to its end |
+| Site voice clips | Read again from `user_8k/` |
+
+These settings take effect only at a restart. If one of them is different, the log shows its
+name, and all other changes operate:
+
+- `[radio]`, `[mmdvm]`, `[rb-nano]`, `[stats]`, `[state]` and `[crx]`
+- `[link]`: the addresses, the ports, the codec settings, `name`, `passphrase`, `enabled`
+  and `jitter_prefill_ms`
+- `[audio]`: `ste_delay_ms` and `lead_trim_ms`
+- `[dtmf]`: `enabled` and `min_tone_ms`
+
+### 3.7 Configuration editor
+
+The configuration editor is a part of the control terminal, `usrp-crx`
+([11.9](#119-control-terminal)). It shows the configuration as menus, examines each value,
+and makes a group of changes operate together. It changes only the lines that you change:
+comments, blank lines and the sequence of the file stay.
+
+In `usrp-crx`, enter `config` to go to the editor, and `crx` to go back. The changes that are
+not committed stay in the editor.
+
+```text
+crx> config
+config> audio
+[audio]
+  1) controller_gain  0.5
+  2) morse_wpm        20    (default)
+  ...
+  7) synth_level      0.7   (default)
+config audio> 7
+ synth_level: 0 to 2; default 0.7
+ synth_level = 0.6
+config audio*> commit
+ OK
+[audio]
+  1) synth_level:  0.7 (default)  ->  0.6
+ checked: OK
+ Enter commits. Esc: do not.
+ comment: voice was too loud
+ saved, and in use
+config audio>
+```
+
+`usrp-crx -f FILE` edits a different file.
+
+#### Prompt
+
+| Prompt | Meaning |
+| --- | --- |
+| `config>` | No changes |
+| `config*>` | There are changes that are not committed. |
+| `config(RO)>` | Read only: this user cannot write in the directory of the file. |
+| `config(SU)>` | The user is `root`. |
+| `config(TRIAL 0:42)>` | A configuration is on trial for 42 more seconds. |
+
+- `make install` lets the members of the group `usrp-rc` write in `/etc/usrp-rc`.
+- When read only, the editor shows the reason and refuses changes. All else operates.
+- As `root`, the editor shows a warning and operates. Use a member of the group `usrp-rc`: an
+  error in a program that runs as `root` can damage the whole system.
+
+#### Commands
+
+Enter with no entry shows the menu again. The first letters of a command or a section are
+sufficient if only one name starts with them.
+
+| Command | Function |
+| --- | --- |
+| A section, for example `link` | Go to that section |
+| A number, or the name of an item | Edit that item |
+| `add NAME` | Add a message, a macro, a schedule entry, a producer, a DTMF code or a link courtesy tone |
+| `delete N` | Delete item `N`. A setting goes back to its default. |
+| `up` | Go to the first menu |
+| `changes` | Show each change that is not committed |
+| `undo N` | Cancel change `N` of the `changes` list |
+| `check` | Examine the whole configuration, with the changes |
+| `commit` | Check, ask for a comment, then save and reload ([Commit](#commit)) |
+| `commit confirmed SECONDS` | Put the changes on trial ([Trial](#trial)) |
+| `revert` | End the trial now |
+| `discard` | Cancel all changes |
+| `versions` | Show the earlier versions, with their times and comments |
+| `rollback N` | Load version `N` as a change. `commit` then makes it operate. |
+| `crx` | Go to the control terminal |
+| `exit` | Stop. If there are changes, ask first. |
+| `?` | Show the commands |
+
+The section `[crx]` has the name of a command. Enter `[crx]` to go there.
+
+| Key | Function |
+| --- | --- |
+| Tab | Complete the word, or show what it can be |
+| Up, Down | Earlier commands |
+| Page Up, Page Down | Look back |
+| Ctrl+U, Ctrl+W | Delete the line, or the word before the cursor |
+| Ctrl+C | Cancel an edit. At a menu: `exit`. |
+
+#### Edit an item
+
+The line shows the current value, ready to edit. Enter accepts it. Esc cancels.
+
+- The editor refuses a value that is wrong by itself, and shows the reason: out of range, not
+  one of the choices, a word that is not a voice clip, a character with no Morse code.
+- The editor accepts a name that does not exist yet, and shows a note. Thus you can make a
+  schedule entry, its macro and its message in any sequence. `check` finds each name that
+  is still missing.
+- `link.passphrase` shows as `(set)`, except while you edit it.
+
+| In | Tab completes |
+| --- | --- |
+| `[messages]` | Segment types. In `voice:`, stock and site clips, variables and messages. |
+| `[macros]` | Settings, their choices, and message names |
+| `[schedule]` | Days, macros, producers, and message names |
+| Settings that name messages | Message names |
+| Settings with choices | The choices |
+
+```text
+config messages> add net_start
+ net_start = voice: THIS NET WILL STA<Tab>
+  STABILIZE  STABLE     STALL      STAR       START      STATE
+```
+
+#### Where changes go
+
+| Change | Place in the file |
+| --- | --- |
+| An item that the file has | On the same line. A comment at the end of the line stays. |
+| A new item | A new line at the end of its section |
+| A new section | At the end of the file |
+| A deleted item | Its line is removed. Comments near it stay. |
+
+The editor does not change comments, and a setting in a comment is not an item. To group or
+move lines, use a text editor.
+
+#### Commit
+
+The comment goes into the file as the top-level setting `comment`, and shows in `versions`.
+It can be empty.
+
+`commit` saves nothing if:
+
+- the check finds an error.
+- the file changed after the editor read it. Your changes stay, on top of the file as it is
+  now. Examine them with `changes`, then commit again.
+- a text editor has a lock file for the configuration. `vim` makes one, `nano` only with
+  `set locking` in its configuration.
+
+If a changed setting needs a restart ([3.6](#36-reload)), `commit` asks if `usrp-rc` must
+restart now. A restart stops the repeater for approximately one second.
+
+The editor replaces the file in one step, so a power failure leaves the old file or the new
+one, complete. The file before the commit goes to `/etc/usrp-rc/versions`. The last 20 stay.
+
+#### Trial
+
+Use a trial for a change that can stop your access to the repeater, for example the active
+level of the PTT line or a network address:
+
+```text
+config rb-nano*> commit confirmed 120
+```
+
+The changes operate, with a restart if they need one, but the file stays as it was. Then:
+
+| Event | Result |
+| --- | --- |
+| `commit` in time | The changes are saved, and continue. |
+| The time ends, or `revert` | The configuration in the file operates again. The changes stay in the editor. |
+| `usrp-rc` or the computer stops | The configuration in the file operates at the next start. |
+
+The time is 10 to 3600 seconds. The trial continues if you go to the control terminal or stop
+`usrp-crx`. A new session loads the configuration that is on trial, thus it can also commit.
 
 ---
 
@@ -1987,12 +2187,15 @@ there are no time limits between keys. Spaces are allowed, for example `123 33 1
 
 | Key | Function |
 | --- | --- |
-| `0`-`9`, `*`, `#`, `A`-`D`, space | Entry. Other keys sound the bell. |
+| `0`-`9`, `*`, `#`, `A`-`D`, space | Entry. Other keys sound the bell, except in the words below. |
 | Enter | Sends the entry |
 | Backspace | Deletes the last key |
 | Up, Down | Earlier entries. They are kept in `~/.usrp-crx_history`. |
+| Left, Right, Home, End, Delete | Edit the entry |
 | Ctrl+U | Clears the entry |
 | Ctrl+L | Draws the screen again |
+| `config` | Goes to the [configuration editor](#37-configuration-editor) |
+| `log` | Turns the log area off or on. The status line stays. |
 | Ctrl+C, Ctrl+D | Exit |
 
 #### Display
@@ -2102,6 +2305,7 @@ These settings go before the first section.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `callsign` | None | Letters and digits | Used by `{call}`. Add `/R` or `REPEATER` in the message. |
+| `comment` | Empty | Text | What this version of the file is for. The configuration editor writes it ([3.7](#37-configuration-editor)). |
 
 ### 13.2 `[log]`
 
