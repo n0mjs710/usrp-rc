@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,7 +26,7 @@ typedef struct ste ste_t;
  * lead_trim_ms == 0 disables the leading-edge mute. */
 int  ste_create(ste_t **out, int delay_ms, int lead_trim_ms);
 
-/* Push one 160-sample (20 ms) frame while the gate is open. If the queue
+/* Push one frame while the gate is open. If the queue
  * has reached its configured depth, pops the oldest frame into *out and
  * returns true (that frame should be forwarded). Otherwise returns false
  * (still filling the delay window — forward nothing yet). */

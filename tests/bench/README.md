@@ -38,13 +38,8 @@ was outside the recording).
 
 ## Tools
 
-Build from this folder:
-
-```bash
-for p in spectrum squelch_cmp ctcss_cmp ctcss_replay; do
-  gcc -O2 -I../../src -o /tmp/$p $p.c ../../src/fm_dsp.c -lm
-done
-```
+Build from the top folder with `make bench`. The tools are then in `build/bench/`.
+`make check` builds them too, so a change to `fm_dsp.h` that breaks one shows there.
 
 | Tool | Use |
 | --- | --- |

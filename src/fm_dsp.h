@@ -10,9 +10,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "audio.h"
+
 #define FM_RATE       24000
 #define FM_BLOCK      480     /* codec samples in 20 ms */
-#define FM_FRAME      160     /* 8 kHz samples in 20 ms */
 #define FM_SQ_STEP    24      /* noise squelch decisions each 1 ms */
 #define FM_SQ_HIST    100     /* ms of quieting kept for the strong test */
 
@@ -63,6 +64,7 @@ typedef struct {
     int    phase;           /* decimation phase, 0..2 */
     /* noise squelch */
     double nenv;            /* noise envelope: rectified, then smoothed */
+    double noise_a, tone_a; /* the smoothing coefficients of the envelope and the decode */
     int    step_n;
     fm_sq_state_t sq;
     int    tail_left_ms;
@@ -95,7 +97,7 @@ typedef struct {
 } fm_rx_status_t;
 
 void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c);
-void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],
+void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[AUDIO_FRAME],
                    fm_rx_status_t *st);
 
 /* ── transmit ────────────────────────────────────────────────────────────── */

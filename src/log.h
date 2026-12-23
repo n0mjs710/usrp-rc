@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdio.h>
 
 /* Verbosity ceiling: each level shows everything at its own severity and
@@ -14,9 +15,12 @@ typedef enum {
 
 extern log_level_t g_log_level;
 
-/* Parses "error"/"warn"/"info"/"debug" case-insensitively. Unknown values
- * log a warning and fall back to info. */
-void log_set_level(const char *name);
+/* Parses "error"/"warn"/"info"/"debug" case-insensitively. False, with the level as it
+ * was, if the name is none of them. */
+bool log_set_level(const char *name);
+
+/* Sets the level for good: log_set_level() changes nothing after this. */
+void log_fix_level(log_level_t level);
 
 /* Everything goes to stderr (the journal). Error, warn and info also go to the sink,
  * if one is set: the control terminal's view of the log. Debug stays out of it. */

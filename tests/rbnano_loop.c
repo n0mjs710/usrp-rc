@@ -12,6 +12,7 @@
 #include "../src/fm_dsp.h"
 #include "../src/pcm.h"
 #include "../src/mixer.h"
+#include "../src/radio.h"
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -40,11 +41,14 @@ static const mixer_setting_t MIC1[] = {
 
 int main(void)
 {
-    if (mixer_apply(0, LOOP, (int)(sizeof(LOOP) / sizeof(LOOP[0]))) < 0)
+    int card = mixer_find_card(RBNANO_CARD);
+    char device[16];
+    snprintf(device, sizeof(device), "hw:%d,0", card);
+    if (card < 0 || mixer_apply(card, LOOP, (int)(sizeof(LOOP) / sizeof(LOOP[0]))) < 0)
         return 1;
     pcm_t cap, play;
-    if (pcm_open(&cap, "hw:0,0", true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
-        pcm_open(&play, "hw:0,0", false, FM_RATE, 2, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
+    if (pcm_open(&cap, device, true, FM_RATE, 1, FM_BLOCK, 4, 0) < 0 ||
+        pcm_open(&play, device, false, FM_RATE, 2, FM_BLOCK, 4, 2 * FM_BLOCK) < 0)
         return 1;
 
     fm_tx_config_t tc = {.preemphasis = true, .tone_hz = 100.0,
@@ -55,7 +59,7 @@ int main(void)
     fm_tx_init(&tx, &tc);
     fm_rx_init(&rx, &rc);
 
-    int16_t in[FM_BLOCK], out[2 * FM_BLOCK], frame[FM_FRAME], voice[FM_FRAME];
+    int16_t in[FM_BLOCK], out[2 * FM_BLOCK], frame[AUDIO_FRAME], voice[AUDIO_FRAME];
     double ph = 0, prev = 0;
     long t = 0;
     int fill = 0, block = 0, detected = -1;
@@ -79,7 +83,7 @@ int main(void)
         if (st.tone && detected < 0)
             detected = block * 20;
         if (block >= 50 && block < REVERSE_AT)
-            for (int j = 0; j < FM_FRAME; j++, vn++)
+            for (int j = 0; j < AUDIO_FRAME; j++, vn++)
                 vsum += (double)frame[j] * frame[j];
 
         double amp, phase = tone_phase(in, FM_BLOCK, 100.0, t, &amp);
@@ -90,7 +94,7 @@ int main(void)
         prev = phase;
         t += FM_BLOCK;
 
-        for (int j = 0; j < FM_FRAME; j++, ph += 2 * M_PI * 1000.0 / 8000.0)
+        for (int j = 0; j < AUDIO_FRAME; j++, ph += 2 * M_PI * 1000.0 / 8000.0)
             voice[j] = (int16_t)lrint(0.3 * 32767.0 * sin(ph));
         fm_tx_process(&tx, voice, block >= REVERSE_AT ? FM_TONE_REVERSE : FM_TONE_ON, out);
         pcm_write(&play, out, FM_BLOCK);
@@ -103,6 +107,6 @@ int main(void)
     printf("xruns: capture %u, playback %u\n", cap.xruns, play.xruns);
     pcm_close(&cap);
     pcm_close(&play);
-    mixer_apply(0, MIC1, (int)(sizeof(MIC1) / sizeof(MIC1[0])));
+    mixer_apply(card, MIC1, (int)(sizeof(MIC1) / sizeof(MIC1[0])));
     return 0;
 }

@@ -23,9 +23,22 @@
 #include "log.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef enum {
+    PORT_IDLE,
+    PORT_ACTIVE,
+    PORT_TAIL,
+    PORT_TIMEOUT,   /* nothing repeated, and a source is timed out until it unkeys */
+} port_state_t;
+
+typedef enum {
+    SRC_LOCAL,   /* the local receiver */
+    SRC_LINK,
+} port_source_t;
 
 typedef void (*port_cont_fn)(port_t *p, uint64_t now);
 
@@ -44,13 +57,12 @@ typedef struct {
 
 struct port {
     const config_t *cfg;
-    const config_events_t *ev;   /* what plays for each event, right now */
     vocab_cache_t  *vocab;
 
     port_state_t  state;
 
-    bool          mmdvm_active;
-    bool          link_active;
+    bool          local_rx;
+    bool          link_rx;
     uint64_t      cos_up_ms;
     bool          keyup_ptt;     /* the transmitter was up at the keyup (not for a test tone): never a kerchunk */
     port_source_t last_source;
@@ -67,11 +79,7 @@ struct port {
      * for commands. */
     bool          down;
 
-    int  id_rot_initial;
-    int  id_rot_mandatory;
-    int  id_rot_anxious;
-    int  id_rot_kerchunk;
-    int  kerchunk_rot;
+    int  rot[CONFIG_NLISTS];   /* where each [events] list is in its rotation */
     bool id_owed;
 
     /* timers — absolute monotonic ms deadlines; 0 = not armed */
@@ -103,14 +111,13 @@ struct port {
     size_t       warn_len;
     size_t       warn_pos;
 
-    int          link_mode;   /* link_mode_t */
+    link_mode_t  link_mode;   /* the one copy: main.c sets and reads it here */
 
     /* The repeater the reflector says keyed the link, until a courtesy tone plays. */
     char         link_source[USRP_NAME_MAX + 1];
 
     int          tails_since_message;
     uint64_t     tail_last_ms;
-    int          tail_rot;
 
     /* command reply waiting for the tail; malloc'd, NULL = none */
     int16_t     *reply;
@@ -143,7 +150,7 @@ struct port {
 
 static void pad(port_t *p, int ms)
 {
-    sbuf_append_silence(&p->ctrl.buf, (size_t)ms * 8u);
+    sbuf_append_silence(&p->ctrl.buf, (size_t)AUDIO_MS(ms));
 }
 
 /* Every item of controller audio comes through here. keyup_delay_ms goes ahead of one
@@ -169,7 +176,7 @@ static bool mix_playing(const port_t *p)
     return p->mix_pos < p->mix_len;
 }
 
-#define TEST_CHUNK 8000   /* one second */
+#define TEST_CHUNK AUDIO_RATE   /* one second */
 #define TEST_RAMP  40     /* 5 ms on and off, as tone_render() */
 
 static void test_fill(port_t *p, int16_t *out, size_t n)
@@ -204,7 +211,7 @@ static void ctrl_buf_clear(port_t *p)
     p->ctrl.id       = ID_NONE;
 }
 
-static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
+static void ctrl_buf_pull_frame(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now)
 {
     ctrl_buf_t *c = &p->ctrl;
     size_t filled = 0;
@@ -216,9 +223,9 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
      * that ends mid-buffer gets silence-padded and the first samples of
      * whatever chains on next are silently lost, producing an audible
      * dropout at every message handoff. */
-    while (filled < 160) {
+    while (filled < AUDIO_FRAME) {
         size_t avail = c->buf.len - c->pos;
-        size_t n     = avail < (160 - filled) ? avail : (160 - filled);
+        size_t n     = avail < (AUDIO_FRAME - filled) ? avail : (AUDIO_FRAME - filled);
         if (n > 0) {
             memcpy(out + filled, c->buf.data + c->pos, n * sizeof(int16_t));
             c->pos += n;
@@ -230,13 +237,13 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
 
         /* The test tone goes on before anything that waits for the buffer to drain. */
         if (p->test.on && p->test.done < p->test.total) {
-            int16_t chunk[TEST_CHUNK];
             size_t left = p->test.total - p->test.done;
             size_t m = left < TEST_CHUNK ? left : TEST_CHUNK;
-            test_fill(p, chunk, m);
             c->buf.len = 0;
             c->pos     = 0;
-            sbuf_append(&c->buf, chunk, m);
+            sbuf_reserve(&c->buf, m);
+            test_fill(p, c->buf.data, m);
+            c->buf.len = m;
             continue;
         }
         test_stop(p, "DONE");
@@ -259,16 +266,16 @@ static void ctrl_buf_pull_frame(port_t *p, int16_t out[160], uint64_t now)
             break;   /* nothing new queued */
     }
 
-    if (filled < 160)
-        memset(out + filled, 0, (160 - filled) * sizeof(int16_t));
+    if (filled < AUDIO_FRAME)
+        memset(out + filled, 0, (AUDIO_FRAME - filled) * sizeof(int16_t));
 }
 
 /* ── misc helpers ───────────────────────────────────────────────────────── */
 
 /* A timed-out source no longer counts as active: it's neither repeated nor holds the
  * repeater up. */
-static bool local_active(const port_t *p) { return !p->down && p->mmdvm_active && !p->local_timed_out; }
-static bool link_active(const port_t *p)  { return !p->down && p->link_active && !p->link_timed_out; }
+static bool local_active(const port_t *p) { return !p->down && p->local_rx && !p->local_timed_out; }
+static bool link_active(const port_t *p)  { return !p->down && p->link_rx && !p->link_timed_out; }
 static bool cos_active(const port_t *p)   { return local_active(p) || link_active(p); }
 
 /* Where the repeater rests when nothing is being repeated. */
@@ -312,12 +319,34 @@ static void update_ptt(port_t *p)
         p->set_ptt_cb(p->set_ptt_arg, want, why);
 }
 
-/* The next index of a rotating list of n, advancing the rotation. */
-static int rotate(int *rot, int n)
+/* The next entry of a list in its rotation, or -1 if the list is empty. */
+static int list_next(port_t *p, config_list_t l)
 {
-    int idx = *rot % n;
-    *rot = (idx + 1) % n;
-    return idx;
+    int n = config_list_n(&p->cfg->events, l);
+    if (n == 0)
+        return -1;
+    int i = p->rot[l] % n;
+    p->rot[l] = (i + 1) % n;
+    return i;
+}
+
+/* The next name of a list, or NULL if the list is empty. */
+static const char *next_name(port_t *p, config_list_t l)
+{
+    int i = list_next(p, l);
+    return i < 0 ? NULL : config_list_name(&p->cfg->events, l, i);
+}
+
+/* The next ID of a list, logged, or NULL if the list is empty. */
+static const char *id_next(port_t *p, config_list_t l)
+{
+    int i = list_next(p, l);
+    if (i < 0)
+        return NULL;
+    const char *name = config_list_name(&p->cfg->events, l, i);
+    LOGI("id: %s  '%s'  (%d/%d)\n", CONFIG_LISTS[l].label, name, i + 1,
+         config_list_n(&p->cfg->events, l));
+    return name;
 }
 
 /* False if there was nothing to play. */
@@ -441,33 +470,18 @@ static void port_transition(port_t *p, port_state_t new_state, uint64_t now)
     }
 }
 
-/* ── timeout announce / recovery ───────────────────────────────────────── */
-
-static void do_timeout_announce(port_t *p)
-{
-    queue_message(p, p->ev->timeout_message, -1.0);
-}
-
-static void do_timeout_recovery(port_t *p)
-{
-    queue_message(p, p->ev->timeout_cancel_message, -1.0);
-    p->ctrl.on_drain = ct_after_drain;
-}
-
 /* ── courtesy tone ─────────────────────────────────────────────────────── */
 
 /* Each case has its own setting, and an empty one plays no tone. A [link_ct] line for
  * the link source comes before ct_link_message, empty or not. */
 static const char *courtesy_tone(const port_t *p)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     if (p->last_source == SRC_LINK) {
         const char *by_name = config_link_ct(p->cfg, p->link_source);
         return by_name ? by_name : ev->ct_link_message;
     }
-    return p->link_mode == LINK_MODE_TX ? ev->ct_link_on_message
-         : p->link_mode == LINK_MODE_RX ? ev->ct_link_rx_message
-         :                                ev->ct_link_off_message;
+    return config_link_mode_ct(ev, p->link_mode);
 }
 
 /* The local time-out timer resets here, whether or not a tone is set. */
@@ -505,7 +519,7 @@ static void impolite_id_after_mix(port_t *p, uint64_t now)
 
 static void do_impolite_id(port_t *p, uint64_t now)
 {
-    const char *name = p->ev->impolite_id;   /* required, so never empty */
+    const char *name = p->cfg->events.impolite_id;   /* required, so never empty */
     LOGI("id: impolite  '%s'\n", name);
     p->id_owed = false;   /* sent once it starts, like any ID */
     schedule_id(p, now);
@@ -532,10 +546,8 @@ static void message_then_ct(port_t *p, uint64_t now)
  * (which is required) stands in, because the station still has to identify. */
 static const char *mandatory_id_next(port_t *p)
 {
-    int n = p->ev->n_mandatory_ids;
-    if (n == 0)
-        return p->ev->impolite_id;
-    return p->ev->mandatory_ids[rotate(&p->id_rot_mandatory, n)];
+    const char *name = next_name(p, LIST_MANDATORY_IDS);
+    return name ? name : p->cfg->events.impolite_id;
 }
 
 /* Keyed already, the ID joins whatever is playing. Otherwise it is a transmission of
@@ -544,26 +556,15 @@ static void do_mandatory_id(port_t *p, uint64_t now)
 {
     const char *name = mandatory_id_next(p);
     LOGI("id: mandatory  '%s'%s\n", name,
-         p->ev->n_mandatory_ids ? "" : "  (impolite_id, as there's no mandatory ID)");
+         p->cfg->events.n_mandatory_ids ? "" : "  (impolite_id, as there's no mandatory ID)");
     queue_id(p, name, now);
-}
-
-/* The next initial ID, or NULL if none are set. */
-static const char *initial_id_next(port_t *p)
-{
-    int n = p->ev->n_initial_ids;
-    if (n == 0)
-        return NULL;
-    int idx = rotate(&p->id_rot_initial, n);
-    LOGI("id: initial  '%s'  (%d/%d)\n", p->ev->initial_ids[idx], idx + 1, n);
-    return p->ev->initial_ids[idx];
 }
 
 /* At the end of the first transmission when no ID timer runs. Without an initial ID,
  * the station hasn't identified, so the timer starts with the ID still owed. */
 static void do_initial_id(port_t *p, uint64_t now)
 {
-    const char *name = initial_id_next(p);
+    const char *name = id_next(p, LIST_INITIAL_IDS);
     if (!name) {
         schedule_id(p, now);
         schedule_ct_delay(p, now);
@@ -578,24 +579,13 @@ static void do_initial_id(port_t *p, uint64_t now)
 static bool anxious_id_due(const port_t *p, uint64_t now)
 {
     double lead = p->cfg->timers.id_anxious;
-    return p->ev->n_anxious_ids && p->id_owed && p->id_deadline && lead > 0.0
+    return p->cfg->events.n_anxious_ids && p->id_owed && p->id_deadline && lead > 0.0
         && now + (uint64_t)(lead * 1000.0) >= p->id_deadline;
-}
-
-/* The next anxious ID, or NULL if none are set. */
-static const char *anxious_id_next(port_t *p)
-{
-    int n = p->ev->n_anxious_ids;
-    if (n == 0)
-        return NULL;
-    const char *name = p->ev->anxious_ids[rotate(&p->id_rot_anxious, n)];
-    LOGI("id: anxious  '%s'\n", name);
-    return name;
 }
 
 static void do_anxious_id(port_t *p, uint64_t now)
 {
-    queue_id(p, anxious_id_next(p), now);
+    queue_id(p, id_next(p, LIST_ANXIOUS_IDS), now);
     p->ctrl.on_drain = message_then_ct;
 }
 
@@ -604,17 +594,7 @@ static void do_anxious_id(port_t *p, uint64_t now)
 static bool kerchunk_answered(const port_t *p, port_source_t source)
 {
     return source == SRC_LOCAL && !p->keyup_stopped_test
-        && (p->ev->n_kerchunk_ids || p->ev->n_kerchunk_messages);
-}
-
-static const char *kerchunk_id_next(port_t *p)
-{
-    int n = p->ev->n_kerchunk_ids;
-    if (n == 0)
-        return NULL;
-    const char *name = p->ev->kerchunk_ids[rotate(&p->id_rot_kerchunk, n)];
-    LOGI("id: kerchunk  '%s'\n", name);
-    return name;
+        && (p->cfg->events.n_kerchunk_ids || p->cfg->events.n_kerchunk_messages);
 }
 
 /* With no ID timer running, the kerchunk ID takes the place of the initial ID. Else the
@@ -622,14 +602,14 @@ static const char *kerchunk_id_next(port_t *p)
  * running. With neither, the tail is that of any transmission. */
 static void do_kerchunk_answer(port_t *p, uint64_t now)
 {
-    const config_events_t *ev = p->ev;
+    const config_events_t *ev = &p->cfg->events;
     if (p->id_deadline == 0 && ev->n_kerchunk_ids) {
-        queue_id(p, kerchunk_id_next(p), now);
+        queue_id(p, id_next(p, LIST_KERCHUNK_IDS), now);
     } else if (!ev->n_kerchunk_messages) {
         schedule_ct_delay(p, now);
         return;
     } else {
-        const char *name = ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
+        const char *name = next_name(p, LIST_KERCHUNK_MESSAGES);
         LOGI("kerchunk: '%s'\n", name);
         if (p->id_deadline == 0)
             schedule_id(p, now);
@@ -644,7 +624,7 @@ static void do_kerchunk_answer(port_t *p, uint64_t now)
  * the timer starts with the ID owed. */
 static void startup_id(port_t *p, uint64_t now)
 {
-    const char *name = initial_id_next(p);
+    const char *name = id_next(p, LIST_INITIAL_IDS);
     if (name)
         queue_id(p, name, now);
     else
@@ -657,11 +637,11 @@ void port_start(port_t *p, uint64_t now)
         LOGI("port: repeater down — no startup message\n");
         return;
     }
-    if (!p->ev->startup_message[0]) {
+    if (!p->cfg->events.startup_message[0]) {
         LOGI("port: no startup_message configured — starting quietly in IDLE\n");
         return;
     }
-    if (queue_message(p, p->ev->startup_message, -1.0))
+    if (queue_message(p, p->cfg->events.startup_message, -1.0))
         p->ctrl.on_drain = startup_id;
     else
         startup_id(p, now);
@@ -670,9 +650,8 @@ void port_start(port_t *p, uint64_t now)
 
 /* ── courtesy tone / hang timer callbacks ─────────────────────────────────── */
 
-/* Deferred continuation for the CT audio queued in on_ct_delay() and
- * impolite_id_after_mix() -- hang must not start counting until the CT
- * has actually finished playing, or it can overlap/cut off the CT. */
+/* The continuation for the CT audio queued by play_courtesy_tone(): the hang
+ * starts once the CT has finished playing, or it could cut the CT off. */
 static void ct_after_drain(port_t *p, uint64_t now)
 {
     if (p->state == PORT_TAIL)
@@ -724,7 +703,7 @@ static void tail_finish(port_t *p, uint64_t now)
  * there was nothing to play. */
 static bool tail_play(port_t *p, uint64_t now)
 {
-    const char *name = p->ev->tail_messages[rotate(&p->tail_rot, p->ev->n_tail_messages)];
+    const char *name = next_name(p, LIST_TAIL_MESSAGES);
     p->tails_since_message = 0;
     p->tail_last_ms = now;
     if (!queue_message(p, name, -1.0)) {
@@ -752,7 +731,7 @@ static void on_hang(port_t *p, uint64_t now)
     if (p->echo_armed) {
         p->echo_armed = false;
         LOGI("echo: cancelled, no keyup before the tail ended\n");
-        if (queue_message(p, p->ev->echo_cancel_message, -1.0)) {
+        if (queue_message(p, p->cfg->events.echo_cancel_message, -1.0)) {
             p->ctrl.on_drain = on_hang;
             return;
         }
@@ -760,7 +739,7 @@ static void on_hang(port_t *p, uint64_t now)
 
     /* Checked once, as each hang ends: enough tails and enough time since a message
      * last started. A keyup over one doesn't undo that it played. */
-    if (p->ev->n_tail_messages > 0 && p->cfg->timers.tail_every > 0) {
+    if (p->cfg->events.n_tail_messages > 0 && p->cfg->timers.tail_every > 0) {
         uint64_t min_ms = (uint64_t)(p->cfg->timers.tail_min_interval * 1000.0);
         bool too_soon = p->tail_last_ms && now - p->tail_last_ms < min_ms;
         if (++p->tails_since_message >= p->cfg->timers.tail_every && !too_soon && tail_play(p, now))
@@ -794,7 +773,7 @@ static void on_timeout(port_t *p, port_source_t source, uint64_t now)
     port_transition(p, PORT_TIMEOUT, now);
     ctrl_buf_clear(p);
     reply_discard(p);
-    do_timeout_announce(p);
+    queue_message(p, p->cfg->events.timeout_message, -1.0);
 }
 
 static void on_id(port_t *p, uint64_t now)
@@ -836,9 +815,7 @@ static void cos_active_edge(port_t *p, port_source_t source, uint64_t now)
         ? (p->cfg->link.enabled && p->link_mode == LINK_MODE_TX ? "repeat + link-fwd" : "repeat")
         : "rf-fwd";
     LOGI("cos: ACTIVE  source=%s  -> %s\n", src, action);
-
-    if (p->state != PORT_ACTIVE)
-        port_transition(p, PORT_ACTIVE, now);
+    port_transition(p, PORT_ACTIVE, now);
 }
 
 static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
@@ -847,35 +824,34 @@ static void cos_idle_edge(port_t *p, port_source_t source, uint64_t now)
     const char *src = source == SRC_LOCAL ? "local" : "link";
     LOGI("cos: IDLE  source=%s  held=%.1fs\n", src, duration_s);
 
-    if (p->state == PORT_ACTIVE || p->state == PORT_TAIL) {
-        /* A valid command is never a kerchunk, however quickly it was entered, and an ID
-         * under the keyup finishes in a tail like any other. Only a keyup with the
-         * transmitter down can be a kerchunk. */
-        bool kerchunk = p->state == PORT_ACTIVE && duration_s < p->cfg->timers.kerchunk
-                     && !p->keyup_ptt && !p->reply && !mix_playing(p);
-        if (kerchunk && !kerchunk_answered(p, source)) {
-            LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
+    /* The state is ACTIVE here: every keyup goes to ACTIVE, and nothing leaves it
+     * while a source is active. A valid command is never a kerchunk, however quickly
+     * it was entered, and an ID under the keyup finishes in a tail like any other.
+     * Only a keyup with the transmitter down can be a kerchunk. */
+    bool kerchunk = duration_s < p->cfg->timers.kerchunk
+                 && !p->keyup_ptt && !p->reply && !mix_playing(p);
+    if (kerchunk && !kerchunk_answered(p, source)) {
+        LOGD("cos: kerchunk (%.1fs < %.1fs)  — ignored\n",
+                duration_s, p->cfg->timers.kerchunk);
+        p->local_tot_used_s    = 0.0;
+        if (p->id_deadline == 0)
+            schedule_id(p, now);
+        port_transition(p, rest_state(p), now);
+    } else {
+        if (kerchunk)
+            LOGD("cos: kerchunk (%.1fs < %.1fs)  — answered\n",
                     duration_s, p->cfg->timers.kerchunk);
-            p->local_tot_used_s    = 0.0;
-            if (p->id_deadline == 0)
-                schedule_id(p, now);
-            port_transition(p, rest_state(p), now);
-        } else {
-            if (kerchunk)
-                LOGD("cos: kerchunk (%.1fs < %.1fs)  — answered\n",
-                        duration_s, p->cfg->timers.kerchunk);
-            else if (p->activity_cb)
-                p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
-            port_transition(p, PORT_TAIL, now);
-            if (mix_playing(p))
-                ;   /* the CT follows the ID */
-            else if (kerchunk)
-                do_kerchunk_answer(p, now);
-            else if (p->id_deadline == 0)
-                do_initial_id(p, now);
-            else
-                schedule_ct_delay(p, now);
-        }
+        else if (p->activity_cb)
+            p->activity_cb(p->activity_arg, source == SRC_LINK, duration_s);
+        port_transition(p, PORT_TAIL, now);
+        if (mix_playing(p))
+            ;   /* the CT follows the ID */
+        else if (kerchunk)
+            do_kerchunk_answer(p, now);
+        else if (p->id_deadline == 0)
+            do_initial_id(p, now);
+        else
+            schedule_ct_delay(p, now);
     }
 }
 
@@ -888,7 +864,8 @@ static void timeout_released(port_t *p, port_source_t source, uint64_t now)
         return;
     LOGI("state: TIMEOUT -> TAIL  (recovered)\n");
     port_transition(p, PORT_TAIL, now);
-    do_timeout_recovery(p);
+    queue_message(p, p->cfg->events.timeout_cancel_message, -1.0);
+    p->ctrl.on_drain = ct_after_drain;
 }
 
 static void start_local_timer(port_t *p, uint64_t now)
@@ -923,7 +900,7 @@ static void cos_changed(port_t *p, port_source_t source, bool was_active, bool r
     update_ptt(p);
 }
 
-void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
+void port_on_local_keyup(port_t *p, bool active, uint64_t now)
 {
     bool old_combined = cos_active(p);
     bool released = !active && p->local_timed_out;
@@ -932,16 +909,16 @@ void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now)
         p->local_timeout_deadline = 0;
     } else if (active) {
         /* A local station taking over from the link starts with a full timer. */
-        if (p->link_active || p->last_source == SRC_LINK)
+        if (p->link_rx || p->last_source == SRC_LINK)
             p->local_tot_used_s = 0.0;
         start_local_timer(p, now);
     } else {
-        if (!p->local_timed_out && p->mmdvm_active && !p->down)
+        if (!p->local_timed_out && p->local_rx && !p->down)
             p->local_tot_used_s += (double)(now - p->local_tot_start_ms) / 1000.0;
         p->local_timeout_deadline = 0;
         p->local_timed_out = false;
     }
-    p->mmdvm_active = active;
+    p->local_rx = active;
 
     /* The courtesy tone goes with whichever source was active last. */
     if (active)
@@ -962,7 +939,7 @@ void port_on_link_keyup(port_t *p, bool active, uint64_t now)
         p->link_timeout_deadline = 0;
         p->link_timed_out = false;
     }
-    p->link_active = active;
+    p->link_rx = active;
 
     if (active)
         p->last_source = SRC_LINK;
@@ -1010,7 +987,7 @@ void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now)
 
 void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
 {
-    double w = 2.0 * M_PI * hz / 8000.0;
+    double w = 2.0 * M_PI * hz / AUDIO_RATE;
     p->test.on    = false;
     p->test.amp   = amp;
     p->test.rc    = cos(w);
@@ -1026,17 +1003,17 @@ void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now)
     queue_reply(p, first, n, ID_NONE, true, now);
 }
 
-void port_force_id(port_t *p, char type, uint64_t now)
+void port_force_id(port_t *p, config_list_t id, uint64_t now)
 {
-    const config_events_t *ev = p->ev;
-    const char *name = NULL;
+    const char *name;
     double level = -1.0;
-    switch (type) {
-    case '0': name = initial_id_next(p); break;
-    case '1': name = ev->impolite_id; level = p->cfg->audio.impolite_morse_level; break;
-    case '2': name = anxious_id_next(p); break;
-    case '3': name = mandatory_id_next(p); break;
-    case '4': name = kerchunk_id_next(p); break;
+    if (id == LIST_IMPOLITE) {
+        name = p->cfg->events.impolite_id;
+        level = p->cfg->audio.impolite_morse_level;
+    } else if (id == LIST_MANDATORY_IDS) {
+        name = mandatory_id_next(p);
+    } else {
+        name = id_next(p, id);
     }
     if (!name || !name[0])
         return;
@@ -1047,13 +1024,10 @@ void port_force_id(port_t *p, char type, uint64_t now)
 
 /* The next message of a list, on command. It takes its turn in the rotation; the tail
  * count and interval are not changed. command.c only accepts a list that is set. */
-const char *port_next_message(port_t *p, char list)
+const char *port_next_message(port_t *p, config_list_t list)
 {
-    const config_events_t *ev = p->ev;
-    const char *name = list == '0'
-        ? ev->tail_messages[rotate(&p->tail_rot, ev->n_tail_messages)]
-        : ev->kerchunk_messages[rotate(&p->kerchunk_rot, ev->n_kerchunk_messages)];
-    LOGI("%s: FORCED  '%s'\n", list == '0' ? "tail" : "kerchunk", name);
+    const char *name = next_name(p, list);
+    LOGI("%s: FORCED  '%s'\n", CONFIG_LISTS[list].label, name);
     return name;
 }
 
@@ -1108,11 +1082,11 @@ void port_set_repeater_down(port_t *p, bool down, int16_t *reply, size_t n, uint
     /* A station still keyed (a command ended with D) is repeated at once, and the
      * reply waits for its tail like any other. */
     if (cos_active(p)) {
-        if (p->mmdvm_active)
+        if (p->local_rx)
             start_local_timer(p, now);
-        if (p->link_active)
+        if (p->link_rx)
             start_link_timer(p, now);
-        cos_active_edge(p, p->mmdvm_active ? SRC_LOCAL : SRC_LINK, now);
+        cos_active_edge(p, p->local_rx ? SRC_LOCAL : SRC_LINK, now);
     }
     port_queue_reply(p, reply, n, now);
     update_ptt(p);
@@ -1129,9 +1103,14 @@ bool port_repeater_down(const port_t *p)
     return p->down;
 }
 
-void port_set_link_mode(port_t *p, int mode)
+void port_set_link_mode(port_t *p, link_mode_t mode)
 {
     p->link_mode = mode;
+}
+
+link_mode_t port_link_mode(const port_t *p)
+{
+    return p->link_mode;
 }
 
 void port_set_link_source(port_t *p, const char *name)
@@ -1146,35 +1125,50 @@ const char *port_link_source(const port_t *p)
 
 /* ── timer aggregation ─────────────────────────────────────────────────── */
 
+static void on_local_timeout(port_t *p, uint64_t now) { on_timeout(p, SRC_LOCAL, now); }
+static void on_link_timeout(port_t *p, uint64_t now)  { on_timeout(p, SRC_LINK, now); }
+
+/* Every port timer: an absolute deadline (0 = off), fired in this order. PTT is brought
+ * up to date ahead of the ID timer, so it sees whether the hang just ended, and at the
+ * end. A new timer is a new row. */
+static const struct {
+    size_t       offset;
+    port_cont_fn fire;
+    bool         ptt_first;
+} TIMERS[] = {
+    {offsetof(port_t, ct_delay_deadline),      on_ct_delay,      false},
+    {offsetof(port_t, hang_deadline),          on_hang,          false},
+    {offsetof(port_t, local_timeout_deadline), on_local_timeout, false},
+    {offsetof(port_t, link_timeout_deadline),  on_link_timeout,  false},
+    {offsetof(port_t, id_deadline),            on_id,            true},
+};
+#define NTIMERS (sizeof(TIMERS) / sizeof(TIMERS[0]))
+
+static uint64_t deadline(const port_t *p, size_t i)
+{
+    return *(const uint64_t *)((const char *)p + TIMERS[i].offset);
+}
+
 uint64_t port_next_deadline_ms(const port_t *p)
 {
-    uint64_t candidates[] = {
-        p->ct_delay_deadline, p->hang_deadline, p->local_timeout_deadline, p->link_timeout_deadline,
-        p->id_deadline,
-    };
     uint64_t min = 0;
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        if (candidates[i] != 0 && (min == 0 || candidates[i] < min))
-            min = candidates[i];
+    for (size_t i = 0; i < NTIMERS; i++) {
+        uint64_t d = deadline(p, i);
+        if (d && (min == 0 || d < min))
+            min = d;
     }
     return min;
 }
 
-/* PTT is brought up to date after each, so the ID timer sees whether the hang just
- * ended. */
 void port_check_timers(port_t *p, uint64_t now)
 {
-    if (p->ct_delay_deadline && now >= p->ct_delay_deadline)
-        on_ct_delay(p, now);
-    if (p->hang_deadline && now >= p->hang_deadline)
-        on_hang(p, now);
-    if (p->local_timeout_deadline && now >= p->local_timeout_deadline)
-        on_timeout(p, SRC_LOCAL, now);
-    if (p->link_timeout_deadline && now >= p->link_timeout_deadline)
-        on_timeout(p, SRC_LINK, now);
-    update_ptt(p);
-    if (p->id_deadline && now >= p->id_deadline)
-        on_id(p, now);
+    for (size_t i = 0; i < NTIMERS; i++) {
+        if (TIMERS[i].ptt_first)
+            update_ptt(p);
+        uint64_t d = deadline(p, i);
+        if (d && now >= d)
+            TIMERS[i].fire(p, now);
+    }
     update_ptt(p);
 }
 
@@ -1182,7 +1176,7 @@ void port_check_timers(port_t *p, uint64_t now)
 
 bool port_ptt(const port_t *p) { return p->ptt; }
 
-bool port_mmdvm_gate_open(const port_t *p)
+bool port_local_gate_open(const port_t *p)
 {
     return local_active(p);
 }
@@ -1197,8 +1191,8 @@ bool port_local_timed_out(const port_t *p)
     return p->local_timed_out;
 }
 
-bool port_rx_local(const port_t *p) { return p->mmdvm_active; }
-bool port_rx_link(const port_t *p)  { return p->link_active; }
+bool port_rx_local(const port_t *p) { return p->local_rx; }
+bool port_rx_link(const port_t *p)  { return p->link_rx; }
 
 bool port_id_pending(const port_t *p, uint64_t *due)
 {
@@ -1206,7 +1200,7 @@ bool port_id_pending(const port_t *p, uint64_t *due)
     return p->id_owed;
 }
 
-void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now)
+void port_ctrl_pull(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now)
 {
     ctrl_buf_pull_frame(p, out, now);
     update_ptt(p);
@@ -1214,12 +1208,8 @@ void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now)
 
 static void mix_into(int16_t *payload, const int16_t *src, size_t n)
 {
-    for (size_t i = 0; i < n; i++) {
-        int32_t s = (int32_t)payload[i] + (int32_t)src[i];
-        if (s > 32767)  s = 32767;
-        if (s < -32768) s = -32768;
-        payload[i] = (int16_t)s;
-    }
+    for (size_t i = 0; i < n; i++)
+        payload[i] = clamp16((long)payload[i] + src[i]);
 }
 
 /* The source near its time-out, if one is: repeated, its timer running, and no more than
@@ -1227,7 +1217,7 @@ static void mix_into(int16_t *payload, const int16_t *src, size_t n)
 static const char *warning_source(const port_t *p, uint64_t now)
 {
     uint64_t w = (uint64_t)(p->cfg->timers.timeout_warning * 1000.0);
-    if (!w || !p->ev->timeout_warning_message[0])
+    if (!w || !p->cfg->events.timeout_warning_message[0])
         return NULL;
     if (local_active(p) && p->local_timeout_deadline && now + w >= p->local_timeout_deadline)
         return "local";
@@ -1255,15 +1245,16 @@ static void warning_apply(port_t *p, int16_t *payload, uint64_t now)
     if (!p->warning) {
         p->warning = true;
         LOGI("timeout: WARNING  source=%s\n", src);
-        rendered_audio_t r = message_render(p->cfg, p->vocab, p->ev->timeout_warning_message, -1.0);
+        rendered_audio_t r = message_render(p->cfg, p->vocab, p->cfg->events.timeout_warning_message,
+                                            -1.0);
         p->warn_buf = r.samples;
         p->warn_len = r.samples ? r.n : 0;
         p->warn_pos = 0;
     }
-    for (size_t done = 0; done < 160 && p->warn_len; ) {
+    for (size_t done = 0; done < AUDIO_FRAME && p->warn_len; ) {
         size_t n = p->warn_len - p->warn_pos;
-        if (n > 160 - done)
-            n = 160 - done;
+        if (n > AUDIO_FRAME - done)
+            n = AUDIO_FRAME - done;
         mix_into(payload + done, p->warn_buf + p->warn_pos, n);
         done += n;
         p->warn_pos += n;
@@ -1279,8 +1270,8 @@ void port_mix_apply(port_t *p, int16_t *payload, uint64_t now)
         return;
     }
     size_t n = p->mix_len - p->mix_pos;
-    if (n > 160)
-        n = 160;
+    if (n > AUDIO_FRAME)
+        n = AUDIO_FRAME;
     mix_into(payload, p->mix_buf + p->mix_pos, n);
     p->mix_pos += n;
     if (p->mix_pos >= p->mix_len) {
@@ -1299,7 +1290,6 @@ int port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab)
     if (!p)
         return -1;
     p->cfg   = cfg;
-    p->ev    = &cfg->events;
     p->vocab = vocab;
     p->state = PORT_IDLE;
     p->last_source = SRC_LOCAL;

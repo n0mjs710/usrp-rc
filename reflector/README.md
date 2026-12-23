@@ -10,7 +10,7 @@ installed with it.
   until no packet comes from it for `floor_timeout_ms`. Traffic from all other repeaters
   is dropped while one holds the floor.
 - **Registered repeaters.** A repeater in a group sends its `link.name` and the group's
-  passphrase ([MANUAL.md 10.3](../MANUAL.md#103-reflector-registration)). The reflector
+  passphrase ([MANUAL.md 10.7](../MANUAL.md#107-reflector-registration)). The reflector
   sends audio to the address that the registration came from. The configuration has no
   address or port for the repeater, and the repeater can be behind NAT with no port
   forwarding.
@@ -20,7 +20,8 @@ installed with it.
 - **Codecs.** Each repeater gets `pcm`, `opus` or `multi` (what the talker sends). Audio is
   converted at most once for each transmission.
 - **Source name.** The reflector tells each registered repeater the name of the repeater
-  that holds the floor ([5. Protocol](#5-protocol)).
+  that holds the floor. For the packets, see
+  [DEVELOPMENT.md](../DEVELOPMENT.md#reflector-packets).
 
 ## 2. Build and install
 
@@ -121,24 +122,3 @@ Each change is one log line:
 
 A restart of the reflector removes all bindings. Each repeater registers again in its
 next registration, at most 15 s later.
-
-## 5. Protocol
-
-Registration uses the USRP PING packet (type 3): the 32-byte USRP header with all fields
-0 except `type`, then NUL-terminated ASCII strings.
-
-| Direction | Strings |
-| --- | --- |
-| Repeater to reflector | The name, then the passphrase |
-| Reflector to repeater | `REGISTERED` or `REJECTED` |
-
-The reflector takes PING, TEXT, DTMF and all other packets that are not audio before the
-floor. They are never relayed, and a PING from the talker does not end its transmission.
-A PING with no strings is a keepalive: it keeps a binding, but does not make one.
-
-The reflector names the talker in a USRP TEXT packet (type 2): the 32-byte USRP header
-with all fields 0 except `type`, then `SRC name` and a NUL. The name is the name of the
-talker in the reflector: its `link.name`, or its line in `[repeaters]`. The reflector sends
-this packet immediately before the first audio packet of each transmission, and
-immediately before each unkey. This includes the unkey that the reflector sends when the
-floor times out. Only registered repeaters get the packet. A static repeater does not.

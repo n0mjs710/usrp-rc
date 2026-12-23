@@ -24,20 +24,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define DEFAULT_SOCKET "/run/usrp-rc/crx.sock"
+#include "crx.h"    /* the protocol's numbers; nothing of the daemon is linked */
+#include "util.h"   /* monotonic_ms(): the daemon's clock, which the ID time is on */
+
 #define KEEP           200    /* log lines kept, to redraw after a resize */
 #define LINE           256
-#define ENTRY          40
 #define HISTORY        50
 #define RETRY_MS       2000
-#define RECENT         25     /* as the daemon sends: what a reconnect may repeat */
-
-static uint64_t now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);   /* the daemon's clock: the ID time is on it */
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
 
 static int connect_to(const char *path)
 {
@@ -70,7 +63,7 @@ static const char *why_not(int e)
 
 static bool send_line(int fd, const char *text)
 {
-    char buf[ENTRY + 2];
+    char buf[CRX_ENTRY + 2];
     int n = snprintf(buf, sizeof(buf), "%s\n", text);
     return send(fd, buf, (size_t)n, MSG_NOSIGNAL) == n;
 }
@@ -114,7 +107,7 @@ static int one_shot(const char *path, const char *entry)
 
     reader_t r = {.len = 0};
     bool live = false;
-    uint64_t deadline = now_ms() + 5000;
+    uint64_t deadline = monotonic_ms() + 5000;
     for (;;) {
         char line[LINE];
         while (next_line(&r, line, sizeof(line))) {
@@ -128,7 +121,7 @@ static int one_shot(const char *path, const char *entry)
             } else if (line[0] != '@' && live)
                 puts(line);
         }
-        uint64_t now = now_ms();
+        uint64_t now = monotonic_ms();
         if (now >= deadline)
             break;
         struct pollfd p = {.fd = fd, .events = POLLIN};
@@ -163,10 +156,10 @@ static bool g_utf8;
 static char g_log[KEEP][LINE];
 static int  g_nlog, g_loghead;
 
-static char g_entry[ENTRY + 1];
+static char g_entry[CRX_ENTRY + 1];
 static int  g_elen;
 
-static char g_hist[HISTORY][ENTRY + 1];
+static char g_hist[HISTORY][CRX_ENTRY + 1];
 static int  g_nhist, g_hpos;
 static char g_histfile[512];
 
@@ -259,7 +252,7 @@ static void draw_status(void)
         snprintf(id, sizeof(id), "no ID pending");
     } else {
         unsigned long long due = strtoull(g_st.id, NULL, 10);
-        uint64_t now = now_ms();
+        uint64_t now = monotonic_ms();
         if (due == 0)
             snprintf(id, sizeof(id), "ID pending");
         else if (due <= now)
@@ -314,7 +307,7 @@ static void add_line(const char *text)
 
 static bool recently_shown(const char *text)
 {
-    for (int i = 0; i < g_nlog && i < RECENT; i++)
+    for (int i = 0; i < g_nlog && i < CRX_RECENT; i++)
         if (strcmp(g_log[(g_loghead - 1 - i + KEEP) % KEEP], text) == 0)
             return true;
     return false;
@@ -385,7 +378,7 @@ static void hist_add(const char *e, bool save)
         memmove(g_hist[0], g_hist[1], sizeof(g_hist[0]) * (HISTORY - 1));
         g_nhist--;
     }
-    snprintf(g_hist[g_nhist++], ENTRY + 1, "%s", e);
+    snprintf(g_hist[g_nhist++], CRX_ENTRY + 1, "%s", e);
     if (save && g_histfile[0]) {
         FILE *f = fopen(g_histfile, "a");
         if (f) {
@@ -433,7 +426,7 @@ static void disconnect(int conn, const char *why)
     g_conn = conn;
     g_st.have = false;
     snprintf(g_why, sizeof(g_why), "%s", why);
-    g_next_try = now_ms() + RETRY_MS;
+    g_next_try = monotonic_ms() + RETRY_MS;
 }
 
 static void try_connect(void)
@@ -568,7 +561,7 @@ static void on_keys(void)
         } else if (k == 0x0C) {
             g_winch = 1;
         } else if (strchr("0123456789*#ABCDabcd ", k) && k) {
-            if (g_elen < ENTRY) {
+            if (g_elen < CRX_ENTRY) {
                 g_entry[g_elen++] = (char)(k >= 'a' && k <= 'd' ? k - 'a' + 'A' : k);
                 g_entry[g_elen] = '\0';
             } else {
@@ -614,7 +607,7 @@ static int session(void)
             g_winch = 0;
             draw_all();
         }
-        if (g_conn == RETRYING && now_ms() >= g_next_try)
+        if (g_conn == RETRYING && monotonic_ms() >= g_next_try)
             try_connect();
         draw_status();
         draw_prompt();
@@ -640,7 +633,7 @@ static int session(void)
 
 int main(int argc, char **argv)
 {
-    g_path = DEFAULT_SOCKET;
+    g_path = CRX_SOCKET;
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
@@ -656,10 +649,10 @@ int main(int argc, char **argv)
     if (i == argc)
         return session();
 
-    char entry[ENTRY + 1] = "";
+    char entry[CRX_ENTRY + 1] = "";
     for (; i < argc; i++) {
-        if (strlen(entry) + strlen(argv[i]) + 1 > ENTRY) {
-            fprintf(stderr, "usrp-crx: over %d keys\n", ENTRY);
+        if (strlen(entry) + strlen(argv[i]) + 1 > CRX_ENTRY) {
+            fprintf(stderr, "usrp-crx: over %d keys\n", CRX_ENTRY);
             return 2;
         }
         strcat(entry, argv[i]);

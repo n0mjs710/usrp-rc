@@ -1,22 +1,11 @@
 #pragma once
 
+#include "audio.h"
 #include "config.h"
 #include "vocab.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-
-typedef enum {
-    PORT_IDLE,
-    PORT_ACTIVE,
-    PORT_TAIL,
-    PORT_TIMEOUT,   /* nothing repeated, and a source is timed out until it unkeys */
-} port_state_t;
-
-typedef enum {
-    SRC_LOCAL,   /* last active transmission originated on the mmdvm port */
-    SRC_LINK,    /* last active transmission originated on the link port */
-} port_source_t;
 
 typedef struct port port_t;
 
@@ -28,8 +17,8 @@ void port_destroy(port_t *p);
 void port_set_activity_callback(port_t *p, void (*cb)(void *arg, bool link, double seconds),
                                 void *arg);
 
-/* Called once main.c is ready to accept PTT edges (KEY/UNKEY frames to
- * mmdvm) and pacing-timer (re)arm requests. `reason` is a short static
+/* Called once main.c is ready to accept PTT edges and pacing-timer (re)arm
+ * requests. `reason` is a short static
  * string (e.g. "repeat", "mandatory-id", "hang-expired") naming why PTT
  * just changed, for logging — valid only for the duration of the call. */
 void port_set_ptt_callback(port_t *p, void (*cb)(void *arg, bool active, const char *reason), void *arg);
@@ -38,8 +27,9 @@ void port_set_ptt_callback(port_t *p, void (*cb)(void *arg, bool active, const c
  * Call once after wiring is complete. */
 void port_start(port_t *p, uint64_t now);
 
-/* Edge-triggered: call only when the keyup bit changes on that port. */
-void port_on_mmdvm_keyup(port_t *p, bool active, uint64_t now);
+/* Edge-triggered: call only when that receiver keys or unkeys. Local is the repeater's
+ * own receiver, on either radio interface. */
+void port_on_local_keyup(port_t *p, bool active, uint64_t now);
 void port_on_link_keyup(port_t *p, bool active, uint64_t now);
 
 /* Queue a spoken command reply. It plays in the tail after the transmission, ahead
@@ -51,11 +41,12 @@ void port_queue_reply(port_t *p, int16_t *samples, size_t n, uint64_t now);
  * plays. A keyup stops it, and the ID waits for it to end. */
 void port_test_tone(port_t *p, int hz, double amp, int seconds, uint64_t now);
 
-/* Play an ID now, as a reply: '0' initial, '1' impolite (at impolite_morse_level),
- * '2' anxious, '3' mandatory. A rotating list gives its next entry. The ID counts
+/* Play an ID now, as a reply: the next of an ID list, or LIST_IMPOLITE (at
+ * impolite_morse_level). With no mandatory ID, impolite_id stands in. The ID counts
  * as sent once it starts, as an automatic one does. */
-void port_force_id(port_t *p, char type, uint64_t now);
-const char *port_next_message(port_t *p, char list);
+void port_force_id(port_t *p, config_list_t id, uint64_t now);
+/* The next message of LIST_TAIL_MESSAGES or LIST_KERCHUNK_MESSAGES, in its rotation. */
+const char *port_next_message(port_t *p, config_list_t list);
 
 /* Echo test. Arming waits for the next local keyup, which port_take_echo() claims for
  * recording. If the tail ends first, echo_cancel_message plays. Going down clears it. */
@@ -64,7 +55,8 @@ bool port_take_echo(port_t *p);
 
 /* Tell the port whether the link is on, which selects the local courtesy tone.
  * With no link configured, it stays off. */
-void port_set_link_mode(port_t *p, int mode);   /* link_mode_t */
+void        port_set_link_mode(port_t *p, link_mode_t mode);
+link_mode_t port_link_mode(const port_t *p);
 
 /* The repeater the reflector names as the link talker. Kept until the next courtesy
  * tone plays, which it picks through [link_ct]. Empty = none named. */
@@ -81,8 +73,8 @@ bool port_ptt(const port_t *p);
 /* Forwarding gates: whether main.c should currently be repeating audio
  * received on that port out to the *other* port. A timed-out source's gate is
  * closed until it unkeys; the other source carries on. */
-bool port_mmdvm_gate_open(const port_t *p);   /* mmdvm RX -> repeat + STE to link */
-bool port_link_gate_open(const port_t *p);    /* link RX -> mmdvm TX (mmdvm has priority) */
+bool port_local_gate_open(const port_t *p);   /* local RX -> repeat, and to the link */
+bool port_link_gate_open(const port_t *p);    /* link RX -> TX (local has priority) */
 
 /* Repeater down cuts every path through the repeater: local repeat, local to link,
  * and link to local. The receiver is still decoded for commands. Going down, the
@@ -105,11 +97,11 @@ bool port_id_pending(const port_t *p, uint64_t *due);
 bool port_local_timed_out(const port_t *p);
 
 /* Pulls the next 160-sample controller-audio frame (CT/hang-silence/ID/
- * timeout messages) for the mmdvm TX pacing timer, while PTT is on. Always
+ * timeout messages) for the radio's TX pacing timer, while PTT is on. Always
  * fills 160 samples, silence-padded on underrun. */
-void port_ctrl_pull(port_t *p, int16_t out[160], uint64_t now);
+void port_ctrl_pull(port_t *p, int16_t out[AUDIO_FRAME], uint64_t now);
 
 /* Additively mixes any in-flight impolite-ID audio into an outgoing 160-
- * sample mmdvm TX frame (repeat, link-forward, or controller-pull path —
- * call this on every frame built for mmdvm TX, from any source). */
+ * sample TX frame (repeat, link-forward, or controller-pull path —
+ * call this on every frame built for TX, from any source). */
 void port_mix_apply(port_t *p, int16_t *payload, uint64_t now);

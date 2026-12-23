@@ -103,7 +103,7 @@ id_cw = cw: {call}/R
 #page     = dtmf: 123# _500 456:80/50
 #both     = voice: {call} | cw: {call}
 
-# Controller audio (MANUAL.md 7)
+# Controller audio: levels (MANUAL.md 7.6), delays and gaps (MANUAL.md 6.3)
 #[audio]
 #controller_gain      = 1.0
 #morse_wpm            = 20

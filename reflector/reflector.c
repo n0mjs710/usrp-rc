@@ -38,7 +38,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#define DEFAULT_CONFIG  "/etc/usrp-rc/usrp-reflector.conf"
+#define DEFAULT_CONFIG  SYSCONFDIR "/usrp-rc/usrp-reflector.conf"
 #define MAX_REPEATERS   64
 #define MAX_GROUPS      16
 #define MAX_PKT         (USRP_PKT_LEN + 64)
@@ -160,7 +160,8 @@ static void read_setting(const ini_entry_t *e)
         else
             ini_err("status_interval_min: '%s' is out of range (0 to 1440)\n", e->value);
     } else if (strcmp(e->key, "log_level") == 0) {
-        log_set_level(e->value);
+        if (!log_set_level(e->value))
+            ini_err("log_level: '%s' is not error, warn, info or debug\n", e->value);
     } else {
         const char *hint = ini_closest(e->key, KEYS);
         if (hint)
@@ -335,12 +336,12 @@ static bool has_target(int from, codec_t codec)
  * numbers count 20 ms frames, as usrp-rc does for Opus. */
 
 #define FRAME       USRP_AUDIO_FRAMES
+/* The codec works in usrp-rc's frames, the packets carry USRP frames: the same size. */
+_Static_assert(USRP_AUDIO_FRAMES == AUDIO_FRAME, "a USRP voice packet is one audio frame");
 #define MAX_GAP     6                    /* frames of loss filled in; more resyncs */
 
 static opus_codec_t *g_opus;
-static int16_t  enc_pcm[480];
-static int      enc_n;                   /* samples accumulated */
-static uint32_t enc_seq;                 /* seq of the first accumulated frame */
+static opus_framer_t g_framer;           /* PCM in, Opus out */
 static uint32_t pcm_next;                /* next PCM seq expected */
 static bool     pcm_synced;
 static uint32_t opus_next;               /* next Opus seq expected */
@@ -350,43 +351,34 @@ static bool     stream_opus;             /* the talker has sent Opus audio */
 static void codec_reset(void)
 {
     opus_codec_reset(g_opus);
-    enc_n = 0;
+    opus_framer_reset(&g_framer);
     pcm_synced = opus_synced = stream_opus = false;
 }
 
-static void enc_send(int from)
+static void enc_send(int from, const uint8_t *opus, int len, uint32_t seq)
 {
-    uint8_t opus[OPUS_MAX_FRAME_BYTES];
-    int len = opus_codec_encode(g_opus, enc_pcm, opus);
-    enc_n = 0;
     if (len <= 0)
         return;
-    uint8_t buf[USRP_HEADER_LEN + OPUS_MAX_FRAME_BYTES];
-    size_t n = usrp_build_opus_voice(buf, enc_seq, 1, opus, (size_t)len);
+    uint8_t buf[USRP_HEADER_LEN + USRP_OPUS_MAX_BYTES];
+    size_t n = usrp_build_opus_voice(buf, seq, 1, opus, (size_t)len);
     send_codec(from, TO(CODEC_OPUS), buf, n);
 }
 
 static void enc_add(int from, const int16_t *frame, uint32_t seq)
 {
-    if (enc_n == 0)
-        enc_seq = seq;
-    if (frame)
-        memcpy(enc_pcm + enc_n, frame, FRAME * sizeof(int16_t));
-    else
-        memset(enc_pcm + enc_n, 0, FRAME * sizeof(int16_t));
-    enc_n += FRAME;
-    if (enc_n >= opus_codec_frame_samples(g_opus))
-        enc_send(from);
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
+    uint32_t first;
+    int len = opus_framer_push(&g_framer, frame, seq, opus, &first);
+    enc_send(from, opus, len, first);
 }
 
 /* Pads out and sends a partial frame. */
 static void enc_flush(int from)
 {
-    if (enc_n == 0)
-        return;
-    int fs = opus_codec_frame_samples(g_opus);
-    memset(enc_pcm + enc_n, 0, (size_t)(fs - enc_n) * sizeof(int16_t));
-    enc_send(from);
+    uint8_t opus[USRP_OPUS_MAX_BYTES];
+    uint32_t seq = pcm_next, first;
+    int len = opus_framer_flush(&g_framer, &seq, opus, &first);
+    enc_send(from, opus, len, first);
 }
 
 /* PCM in, Opus out. Lost frames are filled with silence so timing holds. */
@@ -422,7 +414,7 @@ static void send_pcm_frames(int from, const int16_t *pcm, int samples, uint32_t 
 /* Opus in, PCM out. A lost packet is covered by Opus loss concealment. */
 static void dec_push(int from, const usrp_packet_t *p)
 {
-    int16_t pcm[480];
+    int16_t pcm[OPUS_MAX_DECODE_SAMPLES];
     if (opus_synced) {
         int32_t gap = (int32_t)(p->seq - opus_next);
         if (gap < 0) {
@@ -477,7 +469,7 @@ static void relay(int from, const usrp_packet_t *p, const uint8_t *buf, size_t n
     } else if (p->type == USRP_TYPE_OPUS && p->opus_len > 0) {
         if (!stream_opus) {
             stream_opus = true;
-            enc_n = 0;
+            opus_framer_reset(&g_framer);
         }
         send_codec(from, TO(CODEC_OPUS) | TO(CODEC_MULTI), buf, n);
         if (has_target(from, CODEC_PCM))
@@ -531,6 +523,22 @@ static void unbind(int i, const char *why)
     rpt[i].used = false;
 }
 
+/* At most one log line each UNKNOWN_LOG_MS for an address, so one sender that keeps
+ * trying doesn't fill the log. */
+typedef struct {
+    struct sockaddr_in addr;
+    uint64_t           ms;
+} log_once_t;
+
+static bool log_once(log_once_t *o, const struct sockaddr_in *src, uint64_t now)
+{
+    if (same_addr(&o->addr, src) && now - o->ms <= UNKNOWN_LOG_MS)
+        return false;
+    o->addr = *src;
+    o->ms = now;
+    return true;
+}
+
 static void reply(const struct sockaddr_in *to, const char *word)
 {
     uint8_t buf[USRP_PING_MAX];
@@ -541,14 +549,9 @@ static void reply(const struct sockaddr_in *to, const char *word)
 
 static void reject(const struct sockaddr_in *src, const char *name, const char *why)
 {
-    static struct sockaddr_in last;
-    static uint64_t last_ms;
-    uint64_t now = monotonic_ms();
-    if (!same_addr(&last, src) || now - last_ms > UNKNOWN_LOG_MS) {
+    static log_once_t once;
+    if (log_once(&once, src, monotonic_ms()))
         LOGI("REJECTED '%s' from %s: %s\n", name, addr_str(src), why);
-        last = *src;
-        last_ms = now;
-    }
     reply(src, "REJECTED");
 }
 
@@ -661,8 +664,7 @@ static void log_status(uint64_t now)
 
 static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in *src)
 {
-    static struct sockaddr_in last_unknown;
-    static uint64_t last_unknown_ms;
+    static log_once_t unknown;
     uint64_t now = monotonic_ms();
 
     const char *s[2];
@@ -673,11 +675,8 @@ static void handle_packet(const uint8_t *buf, size_t n, const struct sockaddr_in
     }
     int i = find_addr(src);
     if (i < 0) {
-        if (!same_addr(&last_unknown, src) || now - last_unknown_ms > UNKNOWN_LOG_MS) {
+        if (log_once(&unknown, src, now))
             LOGI("ignoring packets from %s: not registered or configured\n", addr_str(src));
-            last_unknown = *src;
-            last_unknown_ms = now;
-        }
         return;
     }
     repeater_t *r = &rpt[i];
@@ -750,6 +749,7 @@ int main(int argc, char *argv[])
         LOGE("usrp-reflector: cannot create Opus codec\n");
         return 1;
     }
+    opus_framer_init(&g_framer, g_opus);
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGTERM, &sa, NULL);

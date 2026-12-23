@@ -1,5 +1,5 @@
 #include "jitter_buffer.h"
-#include "usrp_protocol.h"
+#include "audio.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -8,10 +8,10 @@
  * worst-case latency growth during a burst. Not a reorder window. At the
  * default 40 ms prefill it is 16 frames, 320 ms. */
 #define HEADROOM  14u
-#define MAX_SLOTS (300u / 20u + HEADROOM)
+#define MAX_SLOTS (300u / AUDIO_FRAME_MS + HEADROOM)
 
 typedef struct {
-    int16_t samples[USRP_AUDIO_FRAMES];
+    int16_t samples[AUDIO_FRAME];
 } jb_slot_t;
 
 struct jitter_buffer {
@@ -31,7 +31,7 @@ int jitter_buffer_create(jitter_buffer_t **jb, unsigned int prefill_ms)
     jitter_buffer_t *self = calloc(1, sizeof(*self));
     if (!self) return -1;
 
-    self->prefill_frames = (prefill_ms + 19u) / 20u;
+    self->prefill_frames = (prefill_ms + AUDIO_FRAME_MS - 1u) / AUDIO_FRAME_MS;
     if (self->prefill_frames > MAX_SLOTS - HEADROOM) self->prefill_frames = MAX_SLOTS - HEADROOM;
     self->cap = self->prefill_frames + HEADROOM;
     self->priming = true;
@@ -50,7 +50,7 @@ void jitter_buffer_push(jitter_buffer_t *jb, const int16_t *samples)
     }
 
     unsigned int write_idx = (jb->read_idx + jb->count) % jb->cap;
-    memcpy(jb->slots[write_idx].samples, samples, USRP_AUDIO_BYTES);
+    memcpy(jb->slots[write_idx].samples, samples, sizeof(jb_slot_t));
     jb->count++;
 
 }
@@ -60,7 +60,7 @@ bool jitter_buffer_pull(jitter_buffer_t *jb, int16_t *samples_out)
 
     if (jb->priming) {
         if (jb->count < jb->prefill_frames) {
-            memset(samples_out, 0, USRP_AUDIO_BYTES);
+            memset(samples_out, 0, sizeof(jb_slot_t));
             return false;
         }
         jb->priming = false;
@@ -68,12 +68,12 @@ bool jitter_buffer_pull(jitter_buffer_t *jb, int16_t *samples_out)
 
     bool real;
     if (jb->count > 0) {
-        memcpy(samples_out, jb->slots[jb->read_idx].samples, USRP_AUDIO_BYTES);
+        memcpy(samples_out, jb->slots[jb->read_idx].samples, sizeof(jb_slot_t));
         jb->read_idx = (jb->read_idx + 1u) % jb->cap;
         jb->count--;
         real = true;
     } else {
-        memset(samples_out, 0, USRP_AUDIO_BYTES);
+        memset(samples_out, 0, sizeof(jb_slot_t));
         jb->silence_count++;
         real = false;
     }

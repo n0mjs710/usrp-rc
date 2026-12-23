@@ -1,13 +1,12 @@
+#include "audio.h"
 #include "config.h"
-#include "usrp_protocol.h"
 #include "radio.h"
 #include "net.h"
-#include "opus_codec.h"
-#include "jitter_buffer.h"
 #include "vocab.h"
 #include "message.h"
 #include "ste.h"
 #include "port.h"
+#include "link.h"
 #include "command.h"
 #include "crx.h"
 #include "schedule.h"
@@ -23,33 +22,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/epoll.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <fcntl.h>
 #include <math.h>
 #include <time.h>
 
-#define DEFAULT_CONFIG "/etc/usrp-rc/usrp-rc.conf"
+#define DEFAULT_CONFIG SYSCONFDIR "/usrp-rc/usrp-rc.conf"
 #define MAX_EVENTS 8
-
-/* No-packet timeout on the link before we treat it as unkeyed even without an
- * explicit UNKEY frame. Matches rusrp's own default network_timeout_ms. */
-#define WATCHDOG_MS 500
 
 /* How often usage is written out, if it changed. Easy on the SD card; a power failure
  * loses at most this much of it. */
 #define STATS_SAVE_INTERVAL_MS (15u * 60u * 1000u)
-
-/* With link.name set: a registration PING this often, well inside the shortest common
- * UDP NAT timeout of about 30 s, and the reflector counts as not responding after
- * this long with no reply. */
-#define REGISTER_MS        15000
-#define REGISTER_SILENT_MS 45000
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -59,7 +46,7 @@ static void sig_handler(int sig)
     g_stop = 1;
 }
 
-#define ECHO_SAMPLES (10 * 8000)
+#define ECHO_SAMPLES (10 * AUDIO_RATE)
 
 typedef struct {
     config_t        cfg;
@@ -68,12 +55,10 @@ typedef struct {
     ste_t          *ste;
     command_session_t *cmd;   /* NULL = dtmf.enabled is false */
     crx_t          *crx;      /* the control terminal; NULL = none */
-    jitter_buffer_t *jb;
-    opus_codec_t   *opus;   /* always created: either codec is accepted on receive */
+    link_t         *link;     /* NULL = link.enabled is false */
 
     const radio_ops_t *radio_ops;
     radio_t *radio;
-    int link_sock;
     int epfd;
 
     stats_t  *stats;
@@ -86,19 +71,8 @@ typedef struct {
     uint64_t schedule_deadline;
 
     bool rx_keyed;   /* the radio port receiver */
-    bool prev_link_keyup;
-    unsigned link_rx_opus;   /* Opus audio packets in this link transmission */
-
-    /* No mmdvm-side sequence counter: MMDVM-Host's FM protocol has no
-     * sequence field. Only the link (still USRP) needs one. */
-    uint32_t link_tx_seq;
     bool     local_to_link;   /* this local transmission goes to the link, as decided at its keyup */
-    bool     link_keyed;      /* we have the link keyed: see update_link_tx() */
-    int      link_mode;       /* link_mode_t: off, rx (link audio repeated only) or tx */
     uint64_t link_off_deadline;   /* link.auto_off_min; 0 = not running */
-    uint64_t register_deadline;   /* the next registration PING; 0 = no link.name */
-    uint64_t register_reply_ms;   /* the reflector's last reply, or the start */
-    enum { REG_WAITING, REG_REGISTERED, REG_REJECTED, REG_SILENT } reg;
 
     int16_t *regen;           /* DTMF regen on its way to the link; NULL = none */
     size_t   regen_len;
@@ -109,91 +83,26 @@ typedef struct {
     size_t   echo_len;
     bool     echo_recording;
 
-    uint64_t link_watchdog_deadline;
-    uint64_t port_deadline;             /* port_next_deadline_ms(), for the timer table */
-
+    uint64_t port_deadline;   /* port_next_deadline_ms(), for the timer table */
     uint64_t radio_deadline;  /* the radio's next_deadline(), for the timer table */
+    uint64_t link_deadline;   /* link_next_deadline(), for the timer table */
     uint64_t ptt_start_ms;    /* set on each PTT-on edge; used to log PTT-off duration */
-
-    int16_t opus_accum[480];
-    int     opus_accum_n;
-
-    uint64_t link_recv_err_logged_ms;
 } app_t;
+
+/* The port holds the link mode: it picks the local courtesy tone by it. */
+static link_mode_t link_mode(const app_t *a)
+{
+    return port_link_mode(a->port);
+}
 
 /* ── outbound frame builders ───────────────────────────────────────────── */
 
-static void send_radio_voice(app_t *a, const int16_t frame[160])
+static void send_radio_voice(app_t *a, const int16_t frame[AUDIO_FRAME])
 {
     a->radio_ops->send(a->radio, frame);
 }
 
-static void flush_opus_uplink(app_t *a)
-{
-    uint8_t pkt[USRP_PKT_LEN];
-    uint8_t opus_buf[USRP_OPUS_MAX_BYTES];
-    int opus_len = opus_codec_encode(a->opus, a->opus_accum, opus_buf);
-    if (opus_len > 0) {
-        int frame_samples = opus_codec_frame_samples(a->opus);
-        int sub_frames    = frame_samples / 160;
-        uint32_t seq = a->link_tx_seq;
-        a->link_tx_seq += (uint32_t)sub_frames;
-        size_t pkt_len = usrp_build_opus_voice(pkt, seq, 1, opus_buf, (size_t)opus_len);
-        send(a->link_sock, pkt, pkt_len, 0);
-    }
-    a->opus_accum_n = 0;
-}
-
 static void link_traffic(app_t *a);
-
-/* A gain of 1.0 leaves the audio untouched and costs nothing. */
-static void scale_frame(int16_t *f, size_t n, double gain)
-{
-    if (gain == 1.0)
-        return;
-    for (size_t i = 0; i < n; i++) {
-        long v = lround(f[i] * gain);
-        f[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-    }
-}
-
-static void send_link_voice(app_t *a, const int16_t frame[160])
-{
-    if (a->link_sock < 0)
-        return;
-    link_traffic(a);
-    if (a->cfg.link.codec == LINK_CODEC_PCM) {
-        uint8_t buf[USRP_PKT_LEN];
-        usrp_build_voice(buf, a->link_tx_seq++, 1, frame);
-        send(a->link_sock, buf, USRP_PKT_LEN, 0);
-        return;
-    }
-    int frame_samples = opus_codec_frame_samples(a->opus);
-    memcpy(a->opus_accum + a->opus_accum_n, frame, 160 * sizeof(int16_t));
-    a->opus_accum_n += 160;
-    if (a->opus_accum_n >= frame_samples)
-        flush_opus_uplink(a);
-}
-
-/* An Opus stream stays all Opus: it keys with 20 ms of encoded silence and unkeys
- * with a bare header, so a PCM-only peer such as ASL never sees part of it. */
-static void send_link_key(app_t *a, bool keyup)
-{
-    if (a->link_sock < 0)
-        return;
-    uint8_t buf[USRP_PKT_LEN];
-    if (a->cfg.link.codec == LINK_CODEC_PCM) {
-        usrp_build_key(buf, a->link_tx_seq++, keyup ? 1 : 0);
-        send(a->link_sock, buf, USRP_PKT_LEN, 0);
-        return;
-    }
-    uint8_t opus_buf[OPUS_MAX_FRAME_BYTES];
-    int len = keyup ? opus_codec_encode_key(a->opus, opus_buf) : 0;
-    if (len < 0)
-        len = 0;
-    size_t n = usrp_build_opus_voice(buf, a->link_tx_seq++, keyup ? 1 : 0, opus_buf, (size_t)len);
-    send(a->link_sock, buf, n, 0);
-}
 
 /* ── port PTT callback ───────────────────────────────────────────────────── */
 
@@ -222,12 +131,12 @@ static void on_port_ptt(void *arg, bool active, const char *reason)
 static void radio_tx_tick(void *arg, uint64_t now)
 {
     app_t *a = arg;
-    if (port_mmdvm_gate_open(a->port))
+    if (port_local_gate_open(a->port))
         return;   /* repeat path already sends frames synchronously per packet */
 
-    int16_t frame[160];
+    int16_t frame[AUDIO_FRAME];
     if (port_link_gate_open(a->port))
-        jitter_buffer_pull(a->jb, frame);
+        link_pull(a->link, frame);
     else
         port_ctrl_pull(a->port, frame, now);
     port_mix_apply(a->port, frame, now);
@@ -239,7 +148,7 @@ static void radio_tx_tick(void *arg, uint64_t now)
 /* Is the local station being sent to the link right now? */
 static bool local_to_link_now(const app_t *a)
 {
-    return a->rx_keyed && a->local_to_link && port_mmdvm_gate_open(a->port);
+    return a->rx_keyed && a->local_to_link && port_local_gate_open(a->port);
 }
 
 /* The one place the link is keyed and unkeyed, worked out after each event like PTT.
@@ -248,25 +157,14 @@ static bool local_to_link_now(const app_t *a)
  * frame first. */
 static void update_link_tx(app_t *a)
 {
-    bool want = a->link_sock >= 0 && a->link_mode == LINK_MODE_TX && !port_repeater_down(a->port)
+    bool want = a->link && link_mode(a) == LINK_MODE_TX && !port_repeater_down(a->port)
              && (a->regen || local_to_link_now(a));
-    if (want == a->link_keyed)
+    if (!link_key(a->link, want))
         return;
-    a->link_keyed = want;
-    if (want) {
-        send_link_key(a, true);
+    if (want)
         LOGI("link: KEY -> peer%s\n", a->regen ? " (DTMF)" : "");
-        return;
-    }
-    if (a->cfg.link.codec == LINK_CODEC_OPUS && a->opus_accum_n > 0) {
-        int frame_samples = opus_codec_frame_samples(a->opus);
-        memset(a->opus_accum + a->opus_accum_n, 0,
-               (size_t)(frame_samples - a->opus_accum_n) * sizeof(int16_t));
-        a->opus_accum_n = frame_samples;
-        flush_opus_uplink(a);
-    }
-    send_link_key(a, false);
-    LOGI("link: UNKEY -> peer\n");
+    else
+        LOGI("link: UNKEY -> peer\n");
 }
 
 static void local_key_edge(app_t *a, uint64_t now)
@@ -285,7 +183,7 @@ static void local_key_edge(app_t *a, uint64_t now)
         a->echo_recording = true;
         a->local_to_link = false;
     }
-    port_on_mmdvm_keyup(a->port, true, now);
+    port_on_local_keyup(a->port, true, now);
     update_link_tx(a);
 }
 
@@ -317,28 +215,33 @@ static void regen_start(app_t *a, int16_t *samples, size_t n, uint64_t now)
 static void regen_tick(app_t *a, uint64_t now)
 {
     (void)now;
-    int16_t frame[160] = {0};
+    int16_t frame[AUDIO_FRAME] = {0};
     size_t left = a->regen_len - a->regen_pos;
-    size_t take = left < 160 ? left : 160;
+    size_t take = left < AUDIO_FRAME ? left : AUDIO_FRAME;
     memcpy(frame, a->regen + a->regen_pos, take * sizeof(int16_t));
     a->regen_pos += take;
-    send_link_voice(a, frame);
-    a->regen_deadline += 20;
+    link_send(a->link, frame);
+    a->regen_deadline += AUDIO_FRAME_MS;
     if (a->regen_pos >= a->regen_len)
         regen_stop(a, "sent");
 }
 
+/* ── the link's events ─────────────────────────────────────────────────── */
+
+static void on_link_rx_start(void *arg, uint64_t now)
+{
+    app_t *a = arg;
+    port_on_link_keyup(a->port, true, now);
+}
+
 /* The link's transmission is over: its unkey, the link turned off or the repeater
  * down (each already logged), or a watchdog timeout, which `why` names as a warning. */
-static void link_rx_end(app_t *a, uint64_t now, const char *why)
+static void on_link_rx_end(void *arg, uint64_t now, const char *why)
 {
-    if (!a->prev_link_keyup)
-        return;
-    a->prev_link_keyup = false;
-    a->link_watchdog_deadline = 0;
-    uint64_t overflow = jitter_buffer_overflow_count(a->jb);
-    uint64_t silence  = jitter_buffer_silence_count(a->jb);
-    const char *codec = a->link_rx_opus ? "opus" : "pcm";
+    app_t *a = arg;
+    const char *codec;
+    uint64_t overflow, silence;
+    link_rx_report(a->link, &codec, &overflow, &silence);
     const char *source = port_link_source(a->port);
     char from[USRP_NAME_MAX + 8] = "";
     if (source[0])
@@ -349,22 +252,43 @@ static void link_rx_end(app_t *a, uint64_t now, const char *why)
     else
         LOGI("link: RX ended%s  codec=%s overflow=%llu silence=%llu\n", from, codec,
              (unsigned long long)overflow, (unsigned long long)silence);
-    jitter_buffer_flush(a->jb);
     port_on_link_keyup(a->port, false, now);
+}
+
+static void on_link_source(void *arg, const char *name)
+{
+    app_t *a = arg;
+    port_set_link_source(a->port, name);
+}
+
+static void on_link_traffic(void *arg)
+{
+    link_traffic(arg);
+}
+
+static bool link_listening(void *arg)
+{
+    return link_mode(arg) != LINK_MODE_OFF;
+}
+
+static bool link_wanted(void *arg)
+{
+    const app_t *a = arg;
+    return port_link_gate_open(a->port);
 }
 
 /* Nothing more to or from the link: the link turned off, or the repeater down. */
 static void link_cut(app_t *a)
 {
     regen_stop(a, "cut short");
-    link_rx_end(a, monotonic_ms(), NULL);
+    link_rx_end(a->link, monotonic_ms(), NULL);
 }
 
 /* link.auto_off_min starts again: each time the link turns on, and in idle mode at
  * each frame of traffic, so it can't run out during a transmission. */
 static void link_auto_off_restart(app_t *a, uint64_t now)
 {
-    a->link_off_deadline = a->link_mode != LINK_MODE_OFF && a->cfg.link.auto_off_min > 0
+    a->link_off_deadline = link_mode(a) != LINK_MODE_OFF && a->cfg.link.auto_off_min > 0
         ? now + (uint64_t)a->cfg.link.auto_off_min * 60000u : 0;
 }
 
@@ -374,17 +298,14 @@ static void link_traffic(app_t *a)
         link_auto_off_restart(a, monotonic_ms());
 }
 
-static const char *const LINK_MODE_LOG[] = {"OFF", "RX ONLY", "ON (TX)"};
-
 /* `why` completes "link: turned ON (TX) ...". Turning it on when it is already on still
  * restarts the auto-off timer. Out of tx, nothing more goes to the link: regen stops. */
-static void set_link(app_t *a, int mode, const char *why)
+static void set_link(app_t *a, link_mode_t mode, const char *why)
 {
-    if (a->link_mode != mode)
-        LOGI("link: turned %s %s\n", LINK_MODE_LOG[mode], why);
-    a->link_mode = mode;
-    link_auto_off_restart(a, monotonic_ms());
+    if (link_mode(a) != mode)
+        LOGI("link: turned %s %s\n", config_link_mode_log(mode), why);
     port_set_link_mode(a->port, mode);
+    link_auto_off_restart(a, monotonic_ms());
     if (mode == LINK_MODE_OFF)
         link_cut(a);
     else if (mode == LINK_MODE_RX)
@@ -462,7 +383,7 @@ static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
 {
     LOGI("macro: '%s' REVERTED %s\n", m->name, why);
     config_revert_macro(&a->cfg, &a->base, m);
-    if (m->link >= 0 && a->cfg.link.enabled && a->link_mode != a->base.link.start_mode) {
+    if (m->link >= 0 && a->cfg.link.enabled && (int)link_mode(a) != a->base.link.start_mode) {
         char by[CFG_NAME_STR + 32];
         snprintf(by, sizeof(by), "by macro '%s' revert", m->name);
         set_link(a, a->base.link.start_mode, by);
@@ -492,21 +413,14 @@ static void run_command(app_t *a, const command_t *c)
         reply_with_message(a, a->cfg.events.stats_message);
         break;
     case COMMAND_LINK_ON:
-        set_link(a, LINK_MODE_TX, "by command");
-        reply_with_message(a, a->cfg.events.link_on_message);
-        break;
     case COMMAND_LINK_RX:
-        set_link(a, LINK_MODE_RX, "by command");
-        reply_with_message(a, a->cfg.events.link_rx_message);
-        break;
     case COMMAND_LINK_OFF:
-        set_link(a, LINK_MODE_OFF, "by command");
-        reply_with_message(a, a->cfg.events.link_off_message);
+        set_link(a, c->type == COMMAND_LINK_ON ? LINK_MODE_TX
+                  : c->type == COMMAND_LINK_RX ? LINK_MODE_RX : LINK_MODE_OFF, "by command");
+        reply_with_message(a, config_link_mode_reply(&a->cfg.events, link_mode(a)));
         break;
     case COMMAND_LINK_STATUS:
-        reply_with_message(a, a->link_mode == LINK_MODE_TX ? a->cfg.events.link_on_message
-                            : a->link_mode == LINK_MODE_RX ? a->cfg.events.link_rx_message
-                            :                                a->cfg.events.link_off_message);
+        reply_with_message(a, config_link_mode_reply(&a->cfg.events, link_mode(a)));
         break;
     case COMMAND_ECHO:
         port_arm_echo(a->port);
@@ -518,7 +432,7 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_REGEN: {
         const config_dtmf_t *d = &a->cfg.dtmf;
         size_t n;
-        if (a->link_mode == LINK_MODE_TX && a->link_sock >= 0 && !port_repeater_down(a->port)) {
+        if (link_mode(a) == LINK_MODE_TX && a->link && !port_repeater_down(a->port)) {
             /* Silence before the unkey, or ASL never sees the last digit end and
              * stays keyed. */
             int16_t *t = tone_render_dtmf(c->digits, d->regen_lead_ms, d->regen_tone_ms,
@@ -528,18 +442,16 @@ static void run_command(app_t *a, const command_t *c)
         }
         int16_t *t = tone_render_dtmf(c->digits, 0, d->regen_tone_ms, d->regen_gap_ms,
                                       0, d->regen_level, &n);
-        if (t) {
-            sbuf_t b = {.data = t, .len = n, .cap = n};
-            sbuf_scale(&b, a->cfg.audio.controller_gain);
-        }
+        if (t)
+            pcm_scale(t, n, a->cfg.audio.controller_gain);
         port_queue_reply(a->port, t, n, monotonic_ms());
         break;
     }
     case COMMAND_FORCE_ID:
-        port_force_id(a->port, c->digits[0], monotonic_ms());
+        port_force_id(a->port, command_list(c->type, c->digits[0]), monotonic_ms());
         break;
     case COMMAND_NEXT_MESSAGE:
-        reply_with_message(a, port_next_message(a->port, c->digits[0]));
+        reply_with_message(a, port_next_message(a->port, command_list(c->type, c->digits[0])));
         break;
     case COMMAND_MACRO: {
         /* command.c only accepts a macro's id, and 0 only where there's something to revert. */
@@ -637,13 +549,17 @@ static void crx_update_status(app_t *a)
     else
         snprintf(id, sizeof(id), "%llu", (unsigned long long)due);   /* 0 = not timed yet */
     bool local = port_rx_local(a->port), link = port_rx_link(a->port);
+    char link_status[8];
+    snprintf(link_status, sizeof(link_status), "%s", config_link_mode_name(link_mode(a)));
+    for (char *q = link_status; *q; q++)
+        *q = (char)toupper((unsigned char)*q);
 
     char st[256];
     snprintf(st, sizeof(st), "call=%s rep=%s link=%s tx=%s rx=%s id=%s",
              a->cfg.callsign[0] ? a->cfg.callsign : "-",
              port_repeater_down(a->port) ? "DOWN" : port_local_timed_out(a->port) ? "TIMEOUT" : "UP",
              !a->cfg.link.enabled ? "none"
-                 : (const char *const[]){"OFF", "RX", "TX"}[a->link_mode],
+                 : link_status,
              port_ptt(a->port) ? "ON" : "OFF",
              local && link ? "both" : local ? "local" : link ? "link" : "none",
              id);
@@ -678,18 +594,18 @@ static void local_unkey_edge(app_t *a, uint64_t now)
         }
     }
 
-    port_on_mmdvm_keyup(a->port, false, now);
+    port_on_local_keyup(a->port, false, now);
     if (have)
         run_command(a, &c);
     if (echo) {
-        LOGI("echo: playing back %.1f s\n", (double)echo_len / 8000.0);
+        LOGI("echo: playing back %.1f s\n", (double)echo_len / AUDIO_RATE);
         port_queue_reply(a->port, echo, echo_len, now);
     }
 }
 
-/* One 160-sample frame of received RF audio, fanned out to the local repeat path and
+/* One frame of received RF audio, fanned out to the local repeat path and
  * the link. */
-static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
+static void radio_rx_frame(void *arg, const int16_t frame_in[AUDIO_FRAME], uint64_t now)
 {
     app_t *a = arg;
     /* Ahead of the delay line, so with STE on the mute beats the tone out. */
@@ -710,20 +626,21 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
 
     /* Timed out or down, the receiver is still heard for commands, but its audio goes
      * nowhere. */
-    if (!port_mmdvm_gate_open(a->port))
+    if (!port_local_gate_open(a->port))
         return;
 
     /* STE delay line, shared by both destinations: real audio once the
      * buffer has filled, silence (not silence-by-omission) until then,
      * so both flows key up immediately but with a gapless, delayed
      * audio stream instead of a dropout. */
-    int16_t ste_out[160];
+    int16_t ste_out[AUDIO_FRAME];
     if (!ste_push(a->ste, frame_in, ste_out))
         memset(ste_out, 0, sizeof(ste_out));
 
     /* During a DTMF mute the repeater carries dtmf.cover_message and the link silence:
      * a cover tone from here must not pass for one at the far end. */
-    int16_t cover[160], silence[160] = {0};
+    static const int16_t silence[AUDIO_FRAME];
+    int16_t cover[AUDIO_FRAME];
     const int16_t *local = ste_out, *link = ste_out;
     if (muted) {
         command_session_fill_mute(a->cmd, cover);
@@ -733,23 +650,26 @@ static void radio_rx_frame(void *arg, const int16_t frame_in[160], uint64_t now)
 
     /* What was repeated, so the playback can't carry DTMF either. */
     if (a->echo_recording && a->echo_len < ECHO_SAMPLES) {
-        size_t n = ECHO_SAMPLES - a->echo_len < 160 ? ECHO_SAMPLES - a->echo_len : 160;
+        size_t n = ECHO_SAMPLES - a->echo_len < AUDIO_FRAME ? ECHO_SAMPLES - a->echo_len : AUDIO_FRAME;
         memcpy(a->echo + a->echo_len, local, n * sizeof(int16_t));
         a->echo_len += n;
     }
 
     /* Flow 1: local repeat, radio RX -> radio TX (+ impolite-ID mix). */
-    int16_t frame[160];
+    int16_t frame[AUDIO_FRAME];
     memcpy(frame, local, sizeof(frame));
     port_mix_apply(a->port, frame, now);
     send_radio_voice(a, frame);
 
     /* Flow 2: radio RX -> link TX. */
-    if (a->link_keyed && a->local_to_link) {
-        int16_t up[160];
-        memcpy(up, link, sizeof(up));
-        scale_frame(up, 160, a->cfg.link.send_gain);
-        send_link_voice(a, up);
+    if (link_keyed(a->link) && a->local_to_link) {
+        int16_t up[AUDIO_FRAME];
+        if (a->cfg.link.send_gain != 1.0) {
+            memcpy(up, link, sizeof(up));
+            pcm_scale(up, AUDIO_FRAME, a->cfg.link.send_gain);
+            link = up;
+        }
+        link_send(a->link, link);
     }
 }
 
@@ -761,108 +681,6 @@ static void radio_rx_key(void *arg, bool keyed, uint64_t now)
         local_key_edge(a, now);
     else
         local_unkey_edge(a, now);
-}
-
-/* ── reflector registration ─────────────────────────────────────────────── */
-
-/* Registers with the reflector and keeps the NAT mapping open. Link audio holds the
- * mapping open by itself, and an older reflector takes a PING from the talker for an
- * unkey, so none is sent while the link is keyed. */
-static void link_register(app_t *a, uint64_t now)
-{
-    a->register_deadline = now + REGISTER_MS;
-    if (!a->link_keyed) {
-        uint8_t buf[USRP_PING_MAX];
-        size_t n = usrp_build_ping(buf, a->cfg.link.name, a->cfg.link.passphrase);
-        send(a->link_sock, buf, n, 0);
-    }
-    if (a->reg != REG_SILENT && now - a->register_reply_ms >= REGISTER_SILENT_MS) {
-        a->reg = REG_SILENT;
-        LOGW("link: reflector NOT RESPONDING to registration as %s\n", a->cfg.link.name);
-    }
-}
-
-/* The reflector's reply: one log line for each change. */
-static void link_register_reply(app_t *a, const char *word, uint64_t now)
-{
-    int reg = strcmp(word, "REGISTERED") == 0 ? REG_REGISTERED
-            : strcmp(word, "REJECTED") == 0   ? REG_REJECTED : -1;
-    if (!a->register_deadline || reg < 0)
-        return;
-    a->register_reply_ms = now;
-    if (reg == (int)a->reg)
-        return;
-    a->reg = reg;
-    if (reg == REG_REGISTERED)
-        LOGI("link: REGISTERED as %s\n", a->cfg.link.name);
-    else
-        LOGE("link: REJECTED as %s: check link.name and link.passphrase\n", a->cfg.link.name);
-}
-
-/* ── link RX handling ──────────────────────────────────────────────────── */
-
-static void handle_link(app_t *a)
-{
-    uint8_t buf[USRP_PKT_LEN + 64];
-    usrp_packet_t pkt;
-
-    for (;;) {
-        ssize_t n = recv(a->link_sock, buf, sizeof(buf), 0);
-        if (n < 0) {
-            if (errno != EAGAIN && errno != EWOULDBLOCK)
-                log_recv_error("link", &a->link_recv_err_logged_ms, monotonic_ms());
-            return;
-        }
-        const char *word;
-        if (usrp_ping_strings(buf, (size_t)n, &word, 1) == 1) {
-            link_register_reply(a, word, monotonic_ms());
-            continue;
-        }
-        char source[USRP_NAME_MAX + 1];
-        bool named = usrp_source(buf, (size_t)n, source);
-        if (!named && usrp_parse(buf, (size_t)n, &pkt) != 0)
-            continue;
-
-        if (a->link_mode == LINK_MODE_OFF)
-            continue;   /* keep draining the socket, but don't act on any of it */
-        if (named) {
-            port_set_link_source(a->port, source);
-            continue;
-        }
-
-        uint64_t now = monotonic_ms();
-        if (!pkt.keyup) {
-            link_rx_end(a, now, NULL);
-            continue;
-        }
-        a->link_watchdog_deadline = now + WATCHDOG_MS;
-        link_traffic(a);
-        if (!a->prev_link_keyup) {
-            a->prev_link_keyup = true;
-            a->link_rx_opus = 0;
-            port_on_link_keyup(a->port, true, now);
-        }
-
-        /* Link audio that isn't being repeated, as a local station has priority, the link
-         * timed out or the repeater is down, is not kept: it would play late. */
-        bool keep = port_link_gate_open(a->port);
-        if (!keep)
-            jitter_buffer_flush(a->jb);
-
-        if (pkt.has_audio) {
-            scale_frame(pkt.audio, 160, a->cfg.link.receive_gain);
-            if (keep)
-                jitter_buffer_push(a->jb, pkt.audio);
-        } else if (pkt.type == USRP_TYPE_OPUS && pkt.opus_len > 0) {
-            a->link_rx_opus++;
-            int16_t pcm[OPUS_MAX_DECODE_SAMPLES];
-            int dn = opus_codec_decode(a->opus, pkt.opus, (int)pkt.opus_len, pcm);
-            if (dn > 0)
-                scale_frame(pcm, (size_t)dn, a->cfg.link.receive_gain);
-            for (int i = 0; keep && i < dn / 160; i++)
-                jitter_buffer_push(a->jb, pcm + i * 160);
-        }
-    }
 }
 
 /* ── usage ─────────────────────────────────────────────────────────────── */
@@ -961,10 +779,9 @@ static void radio_tick(app_t *a, uint64_t now)
     a->radio_ops->tick(a->radio, now);
 }
 
-/* A backstop: the link ends a transmission with an unkey. */
-static void link_watchdog(app_t *a, uint64_t now)
+static void link_tick_timer(app_t *a, uint64_t now)
 {
-    link_rx_end(a, now, "watchdog timeout, no unkey received");
+    link_tick(a->link, now);
 }
 
 static void link_auto_off(app_t *a, uint64_t now)
@@ -974,7 +791,7 @@ static void link_auto_off(app_t *a, uint64_t now)
     snprintf(why, sizeof(why), "by auto-off, %d min%s", a->cfg.link.auto_off_min,
              a->cfg.link.auto_off_mode == LINK_AUTO_OFF_IDLE ? " with no traffic" : "");
     set_link(a, LINK_MODE_OFF, why);
-    reply_with_message(a, a->cfg.events.link_off_message);
+    reply_with_message(a, config_link_mode_reply(&a->cfg.events, LINK_MODE_OFF));
 }
 
 /* Every timer: an absolute deadline in app_t (0 = off), fired in this order. The schedule
@@ -989,9 +806,8 @@ static const struct {
     {offsetof(app_t, port_deadline),           port_tick},
     {offsetof(app_t, radio_deadline),          radio_tick},
     {offsetof(app_t, regen_deadline),          regen_tick},
-    {offsetof(app_t, link_watchdog_deadline),  link_watchdog},
+    {offsetof(app_t, link_deadline),           link_tick_timer},
     {offsetof(app_t, link_off_deadline),       link_auto_off},
-    {offsetof(app_t, register_deadline),       link_register},
 };
 #define NTIMERS (sizeof(TIMERS) / sizeof(TIMERS[0]))
 
@@ -1000,10 +816,17 @@ static uint64_t *deadline(app_t *a, size_t i)
     return (uint64_t *)((char *)a + TIMERS[i].offset);
 }
 
-static int next_timeout_ms(app_t *a, uint64_t now)
+/* The modules keep their own deadlines; the table reads a copy of each. */
+static void refresh_deadlines(app_t *a)
 {
     a->port_deadline  = port_next_deadline_ms(a->port);
     a->radio_deadline = a->radio_ops->next_deadline(a->radio);
+    a->link_deadline  = link_next_deadline(a->link);
+}
+
+static int next_timeout_ms(app_t *a, uint64_t now)
+{
+    refresh_deadlines(a);
     uint64_t min = 0;
     for (size_t i = 0; i < NTIMERS; i++) {
         uint64_t d = *deadline(a, i);
@@ -1018,8 +841,7 @@ static int next_timeout_ms(app_t *a, uint64_t now)
 
 static void check_all_timers(app_t *a, uint64_t now)
 {
-    a->port_deadline  = port_next_deadline_ms(a->port);
-    a->radio_deadline = a->radio_ops->next_deadline(a->radio);
+    refresh_deadlines(a);
     for (size_t i = 0; i < NTIMERS; i++) {
         uint64_t d = *deadline(a, i);
         if (d && now >= d)
@@ -1063,13 +885,12 @@ int main(int argc, char *argv[])
         LOGE("usrp-rc: out of memory\n");
         return 1;
     }
-    a->link_sock = -1;
 
     /* Carry on past a bad config far enough to check message content too, so
      * one run reports everything. Nothing below starts until all of it passes:
      * better off the air than on it with a setting quietly ignored. */
     if (ptt_off)
-        log_set_level("error");
+        log_fix_level(LOG_LEVEL_ERROR);
     int config_rc = config_load(&a->cfg, config_path);
 
     /* systemd's ExecStopPost, after any exit, a crash too: a radio interface that drives
@@ -1083,7 +904,7 @@ int main(int argc, char *argv[])
 
     const char *vocab_dirs[] = {
         "user_8k", "vocab_8k",
-        "/usr/local/share/usrp-rc/user_8k", "/usr/local/share/usrp-rc/vocab_8k",
+        DATADIR "/user_8k", DATADIR "/vocab_8k",
     };
     if (vocab_cache_create(&a->vocab, vocab_dirs, 4) != 0) {
         LOGE("usrp-rc: failed to init vocab cache\n");
@@ -1116,7 +937,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    printf("usrp-rc: %d messages defined, %d in use\n", defined, a->cfg.nmessages);
+    LOGI("usrp-rc: %d messages defined, %d in use\n", defined, a->cfg.nmessages);
 
     if (port_create(&a->port, &a->cfg, a->vocab) != 0) {
         LOGE("usrp-rc: failed to init port state machine\n");
@@ -1132,9 +953,8 @@ int main(int argc, char *argv[])
     port_set_activity_callback(a->port, on_port_activity, a);
     message_set_stats_source(stats_for_messages, a);
 
-    a->link_mode = a->cfg.link.enabled ? a->cfg.link.start_mode : LINK_MODE_OFF;
+    port_set_link_mode(a->port, a->cfg.link.enabled ? a->cfg.link.start_mode : LINK_MODE_OFF);
     link_auto_off_restart(a, monotonic_ms());
-    port_set_link_mode(a->port, a->link_mode);
     if (load_repeater_down(a))
         port_restore_repeater_down(a->port);
 
@@ -1150,17 +970,6 @@ int main(int argc, char *argv[])
     if (a->cmd && a->cfg.dtmf.cover_message[0]) {
         rendered_audio_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, -1.0);
         command_session_set_cover(a->cmd, r.samples, r.n);
-    }
-
-    if (a->cfg.link.enabled) {
-        if (jitter_buffer_create(&a->jb, (unsigned)a->cfg.link.jitter_prefill_ms) != 0) {
-            LOGE("usrp-rc: failed to init jitter buffer\n");
-            return 1;
-        }
-        if (opus_codec_create(&a->opus, a->cfg.link.opus_bitrate, a->cfg.link.opus_frame_ms) != 0) {
-            LOGE("usrp-rc: failed to init opus codec\n");
-            return 1;
-        }
     }
 
     struct sigaction sa = { .sa_handler = sig_handler };
@@ -1182,27 +991,23 @@ int main(int argc, char *argv[])
     if (a->radio_ops->create(&a->radio, &a->cfg, a->epfd, &rev) != 0)
         return 1;
 
-    if (a->cfg.link.enabled) {
-        a->link_sock = make_udp_socket(a->cfg.link.bind_address, a->cfg.link.local_port,
-                                       a->cfg.link.remote_host,  a->cfg.link.remote_port);
-        if (a->link_sock < 0)
-            return 1;
-        struct epoll_event ev = {.events = EPOLLIN, .data.fd = a->link_sock};
-        epoll_ctl(a->epfd, EPOLL_CTL_ADD, a->link_sock, &ev);
-        if (a->cfg.link.name[0])
-            a->register_deadline = a->register_reply_ms = monotonic_ms();
-    }
+    const link_events_t lev = {
+        .rx_start = on_link_rx_start, .rx_end = on_link_rx_end, .rx_source = on_link_source,
+        .traffic = on_link_traffic, .listening = link_listening, .wanted = link_wanted, .arg = a,
+    };
+    if (link_create(&a->link, &a->cfg, a->epfd, &lev) != 0)
+        return 1;
 
     char radio_desc[160];
     a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
     if (a->cfg.link.enabled)
-        printf("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
-               a->cfg.link.bind_address,   a->cfg.link.local_port,
-               a->cfg.link.remote_host,    a->cfg.link.remote_port,
-               a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm",
-               a->cfg.link.name[0] ? ", registers as " : "", a->cfg.link.name);
+        LOGI("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
+             a->cfg.link.bind_address,   a->cfg.link.local_port,
+             a->cfg.link.remote_host,    a->cfg.link.remote_port,
+             a->cfg.link.codec == LINK_CODEC_OPUS ? "opus" : "pcm",
+             a->cfg.link.name[0] ? ", registers as " : "", a->cfg.link.name);
     else
-        printf("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
+        LOGI("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
 
     if (crx_create(&a->crx, &a->cfg, a->epfd, crx_run, a) != 0) {
         LOGE("usrp-rc: failed to init the control terminal\n");
@@ -1219,7 +1024,7 @@ int main(int argc, char *argv[])
         if (a->window_open[i])
             reply_with_message(a, a->base.schedule[i].announce);
 
-    printf("usrp-rc %s: ready\n", USRP_RC_VERSION);
+    LOGI("usrp-rc %s: ready\n", USRP_RC_VERSION);
 
     struct epoll_event events[MAX_EVENTS];
     while (!g_stop) {
@@ -1240,9 +1045,9 @@ int main(int argc, char *argv[])
             int fd = events[i].data.fd;
             if (a->radio_ops->handle(a->radio, fd))
                 continue;
-            if (fd == a->link_sock)
-                handle_link(a);
-            else if (a->crx)
+            if (link_handle(a->link, fd))
+                continue;
+            if (a->crx)
                 crx_handle(a->crx, fd);
         }
         check_all_timers(a, monotonic_ms());
@@ -1250,16 +1055,14 @@ int main(int argc, char *argv[])
             crx_update_status(a);
     }
 
-    printf("usrp-rc: stopping\n");
+    LOGI("usrp-rc: stopping\n");
     crx_destroy(a->crx);
     regen_stop(a, "cut short");
-    a->link_mode = LINK_MODE_OFF;   /* don't leave the peer keyed */
+    port_set_link_mode(a->port, LINK_MODE_OFF);   /* don't leave the peer keyed */
     update_link_tx(a);
     close(a->epfd);
     a->radio_ops->destroy(a->radio);
-    if (a->link_sock >= 0) close(a->link_sock);
-    if (a->opus) opus_codec_destroy(a->opus);
-    jitter_buffer_destroy(a->jb);
+    link_destroy(a->link);
     ste_destroy(a->ste);
     command_session_destroy(a->cmd);
     stats_save(a->stats);

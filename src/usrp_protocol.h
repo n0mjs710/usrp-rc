@@ -10,8 +10,8 @@
 #define USRP_AUDIO_BYTES    (USRP_AUDIO_FRAMES * sizeof(int16_t))
 #define USRP_PKT_LEN        (USRP_HEADER_LEN + USRP_AUDIO_BYTES)  /* 352 bytes, PCM */
 
-/* Maximum Opus payload bytes in a single USRP packet.
- * 60 ms at any sane bitrate fits well under this ceiling. */
+/* The most Opus bytes in one USRP packet: what the encoder may make, what is read, and
+ * what --check holds link.opus_bitrate and opus_frame_ms to. */
 #define USRP_OPUS_MAX_BYTES 256u
 
 typedef enum {
@@ -27,12 +27,8 @@ typedef enum {
 
 typedef struct {
     uint32_t    seq;
-    uint32_t    memory;
     uint32_t    keyup;       /* 0 = unkeyed, non-zero = keyed */
-    uint32_t    talker;
     usrp_type_t type;
-    uint32_t    mpxid;
-    uint32_t    reserved;
     bool        has_audio;                  /* a VOICE packet with its 320 bytes  */
     int16_t     audio[USRP_AUDIO_FRAMES];   /* valid when has_audio               */
     uint8_t     opus[USRP_OPUS_MAX_BYTES];  /* valid when type == USRP_TYPE_OPUS  */

@@ -19,7 +19,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#define FM_REFRAME_SAMPLES 160u
+#include "audio.h"
+
 
 /* Room for a full inbound burst plus a partial frame. MMDVM-Host caps a
  * packet at 160 samples and we drain to empty on every pass, so the live
@@ -50,17 +51,17 @@ static inline void fm_reframe_push(fm_reframe_t *r, const int16_t *src, unsigned
     r->len += n;
 }
 
-/* Pop exactly FM_REFRAME_SAMPLES into out. Returns 1 if a full frame was
+/* Pop exactly AUDIO_FRAME into out. Returns 1 if a full frame was
  * available, 0 otherwise (out untouched). */
 static inline int fm_reframe_pop(fm_reframe_t *r, int16_t *out)
 {
-    if (r->len < FM_REFRAME_SAMPLES)
+    if (r->len < AUDIO_FRAME)
         return 0;
 
-    memcpy(out, r->buf, FM_REFRAME_SAMPLES * sizeof(int16_t));
-    r->len -= FM_REFRAME_SAMPLES;
+    memcpy(out, r->buf, AUDIO_FRAME * sizeof(int16_t));
+    r->len -= AUDIO_FRAME;
     if (r->len)
-        memmove(r->buf, r->buf + FM_REFRAME_SAMPLES, (size_t)r->len * sizeof(int16_t));
+        memmove(r->buf, r->buf + AUDIO_FRAME, (size_t)r->len * sizeof(int16_t));
 
     return 1;
 }
@@ -77,11 +78,11 @@ static inline int fm_reframe_flush(fm_reframe_t *r, int16_t *out)
     /* Callers pop to exhaustion first, so len is < a full frame here; the
      * clamp keeps a full frame from overrunning `out` if that ever stops
      * being true. */
-    unsigned n = r->len < FM_REFRAME_SAMPLES ? r->len : FM_REFRAME_SAMPLES;
+    unsigned n = r->len < AUDIO_FRAME ? r->len : AUDIO_FRAME;
 
     memcpy(out, r->buf, (size_t)n * sizeof(int16_t));
-    if (n < FM_REFRAME_SAMPLES)
-        memset(out + n, 0, (size_t)(FM_REFRAME_SAMPLES - n) * sizeof(int16_t));
+    if (n < AUDIO_FRAME)
+        memset(out + n, 0, (size_t)(AUDIO_FRAME - n) * sizeof(int16_t));
     r->len = 0;
 
     return 1;

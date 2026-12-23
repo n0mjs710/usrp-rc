@@ -12,6 +12,11 @@ STATEDIR   ?= /var/local/usrp-rc
 CC      ?= gcc
 CFLAGS  += -std=c11 -O2 -Wall -Wextra -D_GNU_SOURCE -fPIE \
             $(shell pkg-config --cflags opus)
+# The one source of the install paths: the program, the unit file and the defaults take
+# them from here. After a change, make clean: make doesn't see a change of flags.
+CFLAGS  += -DDATADIR='"$(DATADIR)"' -DSYSCONFDIR='"$(SYSCONFDIR)"' -DSTATEDIR='"$(STATEDIR)"'
+SUBST    = sed -e '/^\# The template/d' -e 's|@BINDIR@|$(BINDIR)|g' -e 's|@SYSCONFDIR@|$(SYSCONFDIR)|g' \
+               -e 's|@STATEDIR@|$(STATEDIR)|g'
 LDFLAGS += -pie -pthread
 LDLIBS  += $(shell pkg-config --libs opus) -lm
 
@@ -20,6 +25,7 @@ BUILDDIR  = build
 SRCS = src/main.c \
        src/radio_mmdvm.c \
        src/radio_rbnano.c \
+       src/rbnano_level.c \
        src/mixer.c \
        src/fm_dsp.c \
        src/pcm.c \
@@ -30,6 +36,7 @@ SRCS = src/main.c \
        src/usrp_protocol.c \
        src/fm_protocol.c \
        src/opus_codec.c \
+       src/link.c \
        src/jitter_buffer.c \
        src/tone.c \
        src/morse.c \
@@ -71,7 +78,7 @@ HARNESS      = $(BUILDDIR)/tests/port_harness
 # only — not part of the normal build).
 VOCAB_SRC ?= /home/cort/rc/vocab_pcm
 
-.PHONY: all clean install uninstall vocab check rbnano-loop
+.PHONY: all clean install uninstall vocab check rbnano-loop bench manual-pdf
 
 all: $(TARGET) $(CRX)
 
@@ -94,10 +101,15 @@ $(HARNESS): $(BUILDDIR)/tests/port_harness.o $(HARNESS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 JITTER_TEST = $(BUILDDIR)/tests/jitter_buffer_test
-JITTER_TEST_OBJS = $(BUILDDIR)/src/jitter_buffer.o $(BUILDDIR)/src/usrp_protocol.o
+JITTER_TEST_OBJS = $(BUILDDIR)/src/jitter_buffer.o
+
+USRP_TEST = $(BUILDDIR)/tests/usrp_test
+
+$(USRP_TEST): $(BUILDDIR)/tests/usrp_test.o $(BUILDDIR)/src/usrp_protocol.o
+	$(CC) $(LDFLAGS) -o $@ $^
 
 $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
-	$(CC) $(LDFLAGS) -o $@ $^ -lpthread
+	$(CC) $(LDFLAGS) -o $@ $^
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
@@ -119,6 +131,24 @@ CONFIG_TEST_OBJS = $(filter-out $(BUILDDIR)/src/port.o,$(HARNESS_OBJS))
 $(CONFIG_TEST): $(BUILDDIR)/tests/config_test.o $(CONFIG_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
+LINK_TEST = $(BUILDDIR)/tests/link_test
+LINK_TEST_OBJS = $(BUILDDIR)/src/link.o $(BUILDDIR)/src/jitter_buffer.o $(BUILDDIR)/src/net.o \
+                 $(BUILDDIR)/src/opus_codec.o $(CONFIG_TEST_OBJS)
+
+$(LINK_TEST): $(BUILDDIR)/tests/link_test.o $(LINK_TEST_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+SETTINGS_LIST = $(BUILDDIR)/tests/settings_list
+
+$(SETTINGS_LIST): $(BUILDDIR)/tests/settings_list.o $(CONFIG_TEST_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
+FRAME_TEST = $(BUILDDIR)/tests/frame_test
+
+$(FRAME_TEST): $(BUILDDIR)/tests/frame_test.o $(BUILDDIR)/src/ste.o $(BUILDDIR)/src/fm_protocol.o \
+               $(BUILDDIR)/src/opus_codec.o $(BUILDDIR)/src/log.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
 FM_DSP_TEST = $(BUILDDIR)/tests/fm_dsp_test
 
 $(FM_DSP_TEST): $(BUILDDIR)/tests/fm_dsp_test.o $(BUILDDIR)/src/fm_dsp.o
@@ -130,17 +160,42 @@ $(RBNANO_LOOP): $(BUILDDIR)/tests/rbnano_loop.o $(BUILDDIR)/src/fm_dsp.o $(BUILD
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 rbnano-loop: $(RBNANO_LOOP)
 
+# The bench tools (tests/bench/README.md): built, not run, so a change to fm_dsp.h that
+# breaks one shows in make check.
+BENCH = $(patsubst tests/bench/%.c,$(BUILDDIR)/bench/%,$(wildcard tests/bench/*.c))
+$(BUILDDIR)/bench/%: tests/bench/%.c $(BUILDDIR)/src/fm_dsp.o
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Isrc $(LDFLAGS) -o $@ $^ -lm
+bench: $(BENCH) $(RBNANO_LOOP)
+
 # Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FM_DSP_TEST)
+# The reflector shares five of usrp-rc's source files, so its tests run here too, and
+# so do the sample producers'.
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
+       $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
+	./$(USRP_TEST)
+	./$(LINK_TEST)
 	./$(DTMF_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(FRAME_TEST)
 	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
 	./$(TARGET) --check usrp-rc.conf.full
-	sh tests/sample_keys.sh
+	python3 -I tests/settings_check.py ./$(SETTINGS_LIST)
+	python3 -I tests/docs_check.py
+	$(MAKE) -C reflector check
+	cd producers/metar && python3 -m unittest -q test_metar
+	cd producers/nws && python3 -m unittest -q test_nws
+
+# MANUAL.md for print. Needs WeasyPrint and Python-Markdown (Debian: weasyprint,
+# python3-markdown). About 1.5 minutes on a Pi.
+manual-pdf: $(BUILDDIR)/MANUAL.pdf
+$(BUILDDIR)/MANUAL.pdf: MANUAL.md tools/manual_pdf.py tests/docs_check.py
+	@mkdir -p $(@D)
+	python3 -I tools/manual_pdf.py MANUAL.md $@
 
 -include $(DEPFILES)
 -include $(wildcard $(BUILDDIR)/tests/*.d)
@@ -162,7 +217,8 @@ install: $(TARGET) $(CRX)
 	install -Dm644 usrp-rc.conf.sample         $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.sample
 	install -Dm644 usrp-rc.conf.full           $(DESTDIR)$(SYSCONFDIR)/usrp-rc/usrp-rc.conf.full
 	install -Dm644 tones.conf                  $(DESTDIR)$(DATADIR)/tones.conf
-	install -Dm644 systemd/usrp-rc.service     $(DESTDIR)$(UNITDIR)/usrp-rc.service
+	@mkdir -p $(DESTDIR)$(UNITDIR)
+	$(SUBST) systemd/usrp-rc.service.in > $(DESTDIR)$(UNITDIR)/usrp-rc.service
 	install -dm755 $(DESTDIR)$(STATEDIR)
 	@# The stock set is replaced as a whole; site clips belong in user_8k/.
 	@mkdir -p $(DESTDIR)$(DATADIR)/vocab_8k

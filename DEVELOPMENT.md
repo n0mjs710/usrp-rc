@@ -5,13 +5,23 @@ End-user setup and configuration are in [README.md](README.md).
 
 ## Design
 
-`usrp-rc` is a single-threaded epoll daemon. `src/port.c` is the repeater state
-machine; `src/main.c` owns the sockets and timers and feeds it.
+`usrp-rc` is an epoll daemon with one main loop. `src/port.c` is the repeater state
+machine. `src/main.c` feeds it: the timers, the commands, the schedule, and what goes
+to the link and when. The link is behind `src/link.h`: the socket, the USRP packets
+(PCM or Opus), keying, receive, the jitter buffer and registration, reporting to main.c
+through callbacks as the radio does, and tested on its own (`tests/link_test.c`). The
+radio is behind `src/radio.h`, two interfaces with one set of
+operations: `radio_mmdvm.c` (MMDVM-Host's FM Network protocol over UDP) and
+`radio_rbnano.c` (the rb-nano board: the H3 codec through `pcm.c` and `mixer.c`, GPIO
+through `gpio.c`, the audio processing in `fm_dsp.c`). The board's pins, and the setup
+the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`.
+`main.c` does not know which interface it has.
 
 Controller audio (tones, CW, voice clips) is rendered into a buffer when the state
 machine decides to play it, then drained as 20 ms / 160-sample frames. Rendering
-happens in the main loop and takes a few milliseconds at most; there are no
-threads.
+happens in the main loop and takes a few milliseconds at most. The only other thread
+is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
+audio.
 
 Nothing in `port.c` keys or drops PTT directly. `update_ptt()` works it out after
 each event: the transmitter is up while a source is repeated, controller audio plays
@@ -25,10 +35,9 @@ echo recording and a time-out just leave nothing to send.
 
 ## Protocols
 
-Two different protocols, one on each port — see [README.md](README.md) for
-the operator-facing view.
+A protocol on each side — see [README.md](README.md) for the operator-facing view.
 
-- **mmdvm side** — MMDVM-Host's native FM Network protocol
+- **mmdvm side** (`[radio] interface = mmdvm`) — MMDVM-Host's native FM Network protocol
   (`src/fm_protocol.{c,h}`): three-byte ASCII tags, `FMS` (start, carries
   the callsign), `FMD` (audio, S16LE), `FME` (end), `FMP` (5 s keepalive).
   Implemented against **MMDVM-Host's own `FMNetwork.cpp` / `FMControl.cpp`
@@ -52,10 +61,16 @@ the operator-facing view.
 
 - **link side** — USRP (`src/usrp_protocol.{c,h}`), PCM or Opus. With
   `link.name` set, the link also sends a registration PING every 15 s (not
-  while keyed) and logs the reflector's reply; see `reflector/README.md` §5.
+  while keyed) and logs the reflector's reply; see [Reflector packets](#reflector-packets).
   The reflector names the talker in a TEXT packet (`SRC name`) with each key and
   unkey. `usrp_source()` reads it; the port keeps the name until the next courtesy
   tone, which `[link_ct]` picks by it.
+
+The controller's audio is 8 kHz, 160-sample frames, on both interfaces. The rb-nano
+codec runs at 24 kHz; `fm_dsp.c` converts at the interface. With MMDVM, the ceiling
+is set by the modem, not by either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
+samples per three bytes) and band-limited to 300–2700 Hz, so there is no
+audio-quality headroom to be won on the mmdvm side by changing framing.
 
 ## usrp-reflector
 
@@ -66,15 +81,35 @@ sockets for both programs. `src/ini.c` is the config file reader that
 `src/config.c` also uses. `make check` in `reflector/` runs the binary against
 UDP sockets on localhost (`reflector/tests/reflector_test.py`).
 
-A change to any of those shared files affects both programs: run `make check`
-in both directories.
+A change to any of those shared files affects both programs. The top-level
+`make check` also runs the reflector's tests and the sample producers' tests.
 
-Audio is 8 kHz throughout. Note the ceiling is set by the modem, not by
-either protocol: the MMDVM-Host↔modem serial link is 12-bit (packed two
-samples per three bytes) and band-limited to 300–2700 Hz, so there is no
-audio-quality headroom to be won on the mmdvm side by changing framing.
+### Reflector packets
+
+Registration uses the USRP PING packet (type 3): the 32-byte USRP header with all fields
+0 except `type`, then NUL-terminated ASCII strings.
+
+| Direction | Strings |
+| --- | --- |
+| Repeater to reflector | The name, then the passphrase |
+| Reflector to repeater | `REGISTERED` or `REJECTED` |
+
+The reflector takes PING, TEXT, DTMF and all other packets that are not audio before the
+floor. They are never relayed, and a PING from the talker does not end its transmission.
+A PING with no strings is a keepalive: it keeps a binding, but does not make one.
+
+The reflector names the talker in a USRP TEXT packet (type 2): the 32-byte USRP header
+with all fields 0 except `type`, then `SRC name` and a NUL. The name is the name of the
+talker in the reflector: its `link.name`, or its line in `[repeaters]`. The reflector sends
+this packet immediately before the first audio packet of each transmission, and
+immediately before each unkey. This includes the unkey that the reflector sends when the
+floor times out. Only registered repeaters get the packet. A static repeater does not.
 
 ## DTMF control
+
+The reference controllers are the ACC RC-96 (command structure and behavior) and
+the Arcom RC-210 (mute timer, tail message triggers). Their macro sets, patches,
+and multi-port routing are deliberately not the model here.
 
 `src/dtmf.c` finds tones and `src/command.c` turns them into commands and
 mutes. Neither has a clock of its own: both count the 20 ms audio frames they
@@ -82,20 +117,20 @@ are fed, so `tests/dtmf_test.c` runs them on synthesized audio with no sockets.
 That test also feeds the whole of `vocab_8k/` through the decoder as a
 false-detection check on real speech.
 
-The detector taps received audio ahead of the STE delay in `mmdvm_rx_frame()`.
+The detector taps received audio ahead of the STE delay in `radio_rx_frame()`.
 Replies go through `port_queue_reply()` and play from the courtesy tone delay,
 the same slot the anxious ID uses.
 
 Every code is a row in `CONFIG_DTMF_CODES` in `src/config.c`: its setting, its kind
-(whole code, code + 0/1, capture, or index: code + exactly two digits 0-9) and its
-command. `--check` validates from that
+(`CODE_WHOLE`, `CODE_CAPTURE`, or `CODE_KEYS`: the code + a fixed number of keys 0-9)
+and its command. `--check` validates from that
 list and `command.c` matches against it, so a new command is a new row. Whether a
 command may run right now is one rule, `command_allowed()` in `main.c`.
 
 The capture codes (pad test, regen) switch `command.c` into capturing: every key after
 them, `#` and `D` included, goes into the entry until the unkey, which is why
-`check_consistency()` won't let another code start with one. The read prefix is an
-index code, held to the same rule: its two digits pick a `read_NN` message, and an
+`check_consistency()` won't let another code start with one. The read prefix is a
+code + keys, held to the same rule: its two digits pick a `read_NN` message, and an
 empty slot is an `ERROR` with no reply. Otherwise an entry
 that no code starts with is dropped at the digit that kills it. The mute doesn't
 care: any valid tone mutes both paths, so no DTMF leaks. Regen's link copy
@@ -131,15 +166,12 @@ twist reached +7.5 dB against the 8 dB limit, and half balance 0.53 against 0.5.
 2nd-harmonic limit would reject more voice, but keys 6 and B read about -13.6 dB
 there, as 1477 Hz leaks into the 2 x 770 Hz bin.
 
-The reference controllers are the ACC RC-96 (command structure and behavior) and
-the Arcom RC-210 (mute timer, tail message triggers). Their macro sets, patches,
-and multi-port routing are deliberately not the model here.
-
 ## State and timers
 
 Every timer is an absolute deadline (0 = off). `main.c` fires its own from the
 `TIMERS` table in a fixed order; the port's five (`ct_delay`, hang, the two time-outs,
-ID) are one row of it. A new timer is a new row.
+ID) are one row of it, and port.c fires them from a `TIMERS` table of its own. A new
+timer is a new row in one of the two.
 
 The stateful pieces, and where their state lives:
 
@@ -149,15 +181,15 @@ The stateful pieces, and where their state lives:
 | Controller audio | `ctrl` buffer, its one continuation `on_drain`, the ID in it, `last_audio` for the gaps | The pacing tick |
 | ID under repeat audio | `mix_*` | Each frame sent |
 | PTT | Derived: `update_ptt()` | Every port event |
-| ID owed | `id_owed`, `id_deadline`, the two rotations | PTT rising, repeated keyups, IDs starting |
+| ID owed | `id_owed`, `id_deadline`; `rot[]`, each `[events]` list's place in its rotation (`CONFIG_LISTS`) | PTT rising, repeated keyups, IDs starting |
 | Time-outs | Per source: the flag, the deadline; local `tot_used`/`start` | Keyups, the courtesy tone |
-| Tail messages | `tails_since_message`, `tail_last_ms`, `tail_rot` | Each hang's end |
+| Tail messages | `tails_since_message`, `tail_last_ms`, `rot[LIST_TAIL_MESSAGES]` | Each hang's end |
 | Reply | `reply`, one deep | Commands and `announce=`; played at `ct_delay`, or at once when idle |
 | Echo test | Port `echo_armed`, then `main.c` `echo_recording` | Command, next local keyup, unkey or hang's end |
 | Repeater down | `down`, and the state file | Repeater command |
-| Link on/off | `link_up` (the port's copy picks the courtesy tone) | Link commands |
+| Link mode | `link_mode`: off, rx or tx (the port's copy picks the courtesy tone) | Link commands, macros, auto-off |
 | Link uplink | Derived: `update_link_tx()`; `local_to_link` per transmission | Keyups, regen, link and down commands |
-| Receive, both sides | `prev_*_keyup`, the watchdogs; the reframer, the jitter buffer | Packets, watchdog timers |
+| Receive, both sides | Radio: `rx_keyed`, and in the interface its key state and watchdog. Link: in link.c, its receive state, watchdog and jitter buffer | Packets or capture blocks, watchdog timers |
 | Regen | `regen` buffer, position, deadline | Its own 20 ms row in `TIMERS` |
 | DTMF | Decoder debounce; entry digits, capture, mute | Received frames |
 | STE | Delay line, lead trim | Received frames |
@@ -165,6 +197,22 @@ The stateful pieces, and where their state lives:
 | Schedule | `window_open[]` | Minute timer |
 | Producer variables | None in memory: the files are the state. `s_ext_seen[]` only remembers each variable's last state, to log a change once | Each render |
 | Usage | Key-ups and seconds, local and link | Usage callback, `stats=reset`, save timer |
+
+## Settings
+
+Every scalar setting is one row of `FIELDS` in `src/config.c`: its section and key,
+where it lands in `config_t`, its type and range, and its default as the file writes it.
+Reading, range checks, unknown-key hints, macro settings and the defaults all come from
+that row; `config_defaults()` reads each default as a line of the file would be. `make
+check` holds `usrp-rc.conf.full` and MANUAL.md section 13 to the table
+(`tests/settings_check.py`), so a new setting is a new row, a line in each document,
+and nothing else.
+
+`tests/docs_check.py` holds the documents to their headings: each link finds its
+heading, and a section number in a link agrees with it. Two parts of MANUAL.md are
+generated: the Contents, from the numbered headings, and the Appendix B tables, from
+`vocab_8k/`. After a heading or a clip changes, `python3 -I tests/docs_check.py --fix`
+writes them.
 
 ## Macros and schedule
 
@@ -191,7 +239,7 @@ DTMF reply path, `port_queue_reply()`. The windows open at startup announce afte
 
 A producer is a separate program that writes clip words to files; `{producer.field}`
 in a voice part speaks the file `<external.dir>/<producer>/<field>`. The contract is in
-MANUAL Appendix C, and `producers/metar/` is a sample.
+MANUAL Appendix C. `producers/metar/` and `producers/nws/` are samples.
 
 `usrp-rc` reads the file when the message renders, in the main loop. That is safe
 because the read is bounded (1024 bytes, 32 words) and the default directory is on
@@ -217,8 +265,9 @@ dead or never installed just leaves its files stale.
 ## Usage statistics
 
 `src/stats.c` keeps key-ups and seconds since the last reset, for local and for link
-traffic. Anything with history belongs to a producer or the log. It's the only thing
-that writes to disk during normal running. It saves on a timer rather than per key-up to
+traffic. Anything with history belongs to a producer or the log. With the repeater
+state file (written only by the repeater up and down commands), it is the only thing that
+writes to disk during normal running. It saves on a timer rather than per key-up to
 go easy on SD cards, plus once at a reset so a power failure can't bring the old figures
 back, and uses a temp file and rename so a power failure can't corrupt it.
 
@@ -233,19 +282,41 @@ Developed on a Raspberry Pi 3B+ (similar architecture/OS to the production
 target, a NanoPi NEO, which can't run a remote VS Code session). Code is
 pushed to GitHub from this dev box and pulled/built on the NanoPi NEO —
 there's nothing Pi-specific in the source; it's plain C11 against
-`libopus`.
+`libopus`. The rb-nano interface is specific to the NanoPi NEO's Allwinner H3 (its
+GPIO bank names and its codec).
 
 The NanoPi NEO stays the target on purpose: it has fewer resources than a typical
 Raspberry Pi, so a controller that runs well there also runs on older and simpler
 SBCs.
+
+## The stock vocabulary
+
+The stock voice is the Texas Instruments LPC speech vocabulary. For decades, this voice
+has been familiar on amateur repeaters through ACC controllers and others that used TI
+speech chips.
+
+The clips in `vocab_8k/` are not recordings of a controller. Each word was rendered
+directly from its LPC data by an emulation of the TMS5220 speech synthesizer, from the
+[TI LPC Speech Tools](https://github.com/n0mjs710/lpc) project:
+
+- The synthesis core is a port of the MAME `tms5220` core. Its ROM tables were verified
+  against decapped TMS5220 and TMS5220C dies. It reproduces the behavior of the chip at
+  the sample level, to the 8-bit DAC output.
+- The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
+  Where more than one recording of a word existed, the best one was selected by
+  listening. Misnamed words were corrected.
+- The set is curated for repeater use. Words are added when a use for them is found.
+  A word can also serve for another word that sounds the same: `DO` is also "dew".
+
+In a side-by-side comparison with an ACC controller, the two voices cannot be told apart.
 
 ## Regenerating `vocab_8k/` from source audio
 
 `vocab_8k/` is committed to the repo pre-built, converted from renders made with
 [TI LPC Speech Tools](https://github.com/n0mjs710/lpc) to the 8 kHz mono S16LE both
 audio paths use — a normal clone and build never needs `sox` or the 48 kHz source.
-The set is curated: words are added as uses for them turn up. MANUAL Appendix B lists
-every clip, so update it when the set changes.
+MANUAL Appendix B lists every clip: after a change to the set, run
+`python3 -I tests/docs_check.py --fix`.
 Only regenerate the clips if the reference vocabulary itself changes:
 
 ```bash

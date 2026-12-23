@@ -1,4 +1,5 @@
 #include "command.h"
+#include "clips.h"
 #include "dtmf.h"
 #include "log.h"
 
@@ -6,9 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define FRAME_MS      20
-#define FRAME_SAMPLES 160
 
 struct command_session {
     const config_t *cfg;
@@ -93,10 +91,25 @@ static bool matches(const command_session_t *s, size_t i, bool whole)
     return false;
 }
 
+config_list_t command_list(command_type_t type, char key)
+{
+    static const config_list_t FORCE_ID[] = {
+        LIST_INITIAL_IDS, LIST_IMPOLITE, LIST_ANXIOUS_IDS, LIST_MANDATORY_IDS, LIST_KERCHUNK_IDS,
+    };
+    static const config_list_t NEXT_MESSAGE[] = {LIST_TAIL_MESSAGES, LIST_KERCHUNK_MESSAGES};
+#define N(a) ((int)(sizeof(a) / sizeof(a[0])))
+    int k = key - '0';
+    if (type == COMMAND_FORCE_ID && k >= 0 && k < N(FORCE_ID))
+        return FORCE_ID[k];
+    if (type == COMMAND_NEXT_MESSAGE && k >= 0 && k < N(NEXT_MESSAGE))
+        return NEXT_MESSAGE[k];
+#undef N
+    return LIST_NONE;
+}
+
 /* Why the keys after a code + keys can't run, or NULL if they can. */
 static const char *bad_keys(const command_session_t *s, command_type_t type, const char *arg)
 {
-    const config_events_t *ev = &s->cfg->events;
     if (type == COMMAND_READ)
         return s->cfg->dtmf.read_messages[atoi(arg)][0] ? NULL : "no message";
     if (type == COMMAND_MACRO) {
@@ -111,23 +124,18 @@ static const char *bad_keys(const command_session_t *s, command_type_t type, con
         int hz = (arg[0] - '0') * 1000 + (arg[1] - '0') * 100 + (arg[2] - '0') * 10 + (arg[3] - '0');
         return hz >= 30 && hz <= 3000 ? NULL : "frequency not 0030 to 3000 Hz:";
     }
-    if (type == COMMAND_NEXT_MESSAGE) {
-        switch (*arg) {
-        case '0': return ev->n_tail_messages ? NULL : "no tail messages";
-        case '1': return ev->n_kerchunk_messages ? NULL : "no kerchunk messages";
-        default:  return "no message list";
-        }
-    }
-    if (type != COMMAND_FORCE_ID)
+    if (type != COMMAND_FORCE_ID && type != COMMAND_NEXT_MESSAGE)
         return NULL;
-    switch (*arg) {
-    case '0': return ev->n_initial_ids ? NULL : "no initial ID";
-    case '1': return NULL;   /* impolite_id is required */
-    case '2': return ev->n_anxious_ids ? NULL : "no anxious ID";
-    case '3': return NULL;   /* with no mandatory ID, impolite_id stands in */
-    case '4': return ev->n_kerchunk_ids ? NULL : "no kerchunk ID";
-    default:  return "no ID type";
-    }
+    bool id = type == COMMAND_FORCE_ID;
+    config_list_t l = command_list(type, *arg);
+    if (l == LIST_NONE)
+        return id ? "no ID type" : "no message list";
+    /* impolite_id is required, and with no mandatory ID it stands in. */
+    if (l == LIST_IMPOLITE || l == LIST_MANDATORY_IDS || config_list_n(&s->cfg->events, l))
+        return NULL;
+    static char why[32];
+    snprintf(why, sizeof(why), "no %s %s", CONFIG_LISTS[l].label, id ? "ID" : "messages");
+    return why;
 }
 
 static bool evaluate(command_session_t *s, command_t *out)
@@ -238,9 +246,9 @@ static void on_digit(command_session_t *s, char digit, bool *terminated)
     }
 }
 
-bool command_session_frame(command_session_t *s, const int16_t frame[160], command_t *out)
+bool command_session_frame(command_session_t *s, const int16_t frame[AUDIO_FRAME], command_t *out)
 {
-    s->now_ms += FRAME_MS;
+    s->now_ms += AUDIO_FRAME_MS;
 
     dtmf_event_t events[DTMF_MAX_EVENTS];
     int n = dtmf_decoder_push(s->decoder, frame, events);
@@ -335,7 +343,6 @@ void command_session_end_of_tx_discard(command_session_t *s, const char *why)
 {
     if (s->ndigits > 0)
         LOGI("%s: '%s': ABANDONED %s\n", s->label, s->digits, why);
-    clear_digits(s);
     reset_for_next_tx(s);
 }
 
@@ -349,9 +356,9 @@ bool command_session_entry(const command_session_t *s)
     return s->entry;
 }
 
-void command_session_fill_mute(command_session_t *s, int16_t frame[160])
+void command_session_fill_mute(command_session_t *s, int16_t frame[AUDIO_FRAME])
 {
-    for (int i = 0; i < FRAME_SAMPLES; i++) {
+    for (int i = 0; i < AUDIO_FRAME; i++) {
         if (!s->cover_len) {
             frame[i] = 0;
             continue;
@@ -364,11 +371,8 @@ void command_session_fill_mute(command_session_t *s, int16_t frame[160])
 
 const char *command_digit_clip(char digit)
 {
-    static const char *const NUMBERS[] = {
-        "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
-    };
     if (digit >= '0' && digit <= '9')
-        return NUMBERS[digit - '0'];
+        return NUMBER_CLIPS[digit - '0'];
     switch (digit) {
     case 'A': return "A";
     case 'B': return "B";
@@ -388,23 +392,6 @@ void command_session_set_cover(command_session_t *s, int16_t *samples, size_t n)
     s->cover_pos = 0;
 }
 
-int command_session_create(command_session_t **out, const config_t *cfg)
-{
-    command_session_t *s = calloc(1, sizeof(*s));
-    if (!s)
-        return -1;
-    s->cfg = cfg;
-    snprintf(s->label, sizeof(s->label), "dtmf");
-
-    if (dtmf_decoder_create(&s->decoder, cfg->dtmf.min_tone_ms) != 0) {
-        free(s);
-        return -1;
-    }
-
-    *out = s;
-    return 0;
-}
-
 int command_session_create_keys(command_session_t **out, const config_t *cfg, const char *label)
 {
     command_session_t *s = calloc(1, sizeof(*s));
@@ -413,6 +400,18 @@ int command_session_create_keys(command_session_t **out, const config_t *cfg, co
     s->cfg = cfg;
     snprintf(s->label, sizeof(s->label), "%s", label);
     *out = s;
+    return 0;
+}
+
+/* The receiver's session: one that gets keys, with a decoder to find them. */
+int command_session_create(command_session_t **out, const config_t *cfg)
+{
+    if (command_session_create_keys(out, cfg, "dtmf") != 0)
+        return -1;
+    if (dtmf_decoder_create(&(*out)->decoder, cfg->dtmf.min_tone_ms) != 0) {
+        free(*out);
+        return -1;
+    }
     return 0;
 }
 

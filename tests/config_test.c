@@ -4,6 +4,7 @@
  *
  * Run from the repo root (usrp-rc.conf.sample, tests/harness.conf, tones.conf
  * and vocab_8k/ are relative paths). */
+#include "test.h"
 #include "../src/config.h"
 #include "../src/message.h"
 #include "../src/vocab.h"
@@ -224,7 +225,7 @@ static const test_case_t CASES[] = {
     {"read slot with one digit", BASE "[dtmf]\nread_7 = m\n[messages]\nm = cw: A\n", "dtmf.read_7: unknown setting"},
     {"read prefix can be off", BASE "[dtmf]\nread_prefix =\n", NULL},
     {"code under read prefix", BASE "[dtmf]\ntime_code = 49\n",
-                            "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes the two keys after it"},
+                            "dtmf.time_code: '49' starts with dtmf.read_prefix '4', which takes 2 keys after it"},
     {"opus frame too big",   "[link]\nremote_host = 127.0.0.1\ncodec = opus\nopus_bitrate = 64000\nopus_frame_ms = 60\n", "480 bytes a frame, over the 256-byte limit"},
     {"jitter prefill 0",     BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 0\n", NULL},
     {"jitter prefill 300",   BASE "[link]\nremote_host = 127.0.0.1\njitter_prefill_ms = 300\n", NULL},
@@ -396,7 +397,7 @@ static const test_case_t CASES[] = {
     {"cw without text",     BASE "[messages]\na = cw:\n", "cw needs text"},
     {"cw too long",         BASE "[messages]\na = cw: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", "cw text is too long"},
     {"voice without words", BASE "[messages]\na = voice:\n", "voice needs at least one word"},
-    {"long message name",   BASE "[messages]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = cw: X\n", "name is too long"},
+    {"long message name",   BASE "[messages]\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = cw: X\n", "is too long (max 31"},
     {"long clip name",      BASE "[messages]\na = voice: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n", "is too long"},
     {"too many voice words", BASE "[messages]\na = voice: A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A\n", "more than 32 words"},
 
@@ -459,7 +460,6 @@ static int load_text(const char *text)
     return capture_load(CONF_TMP);
 }
 
-static int s_fail;
 
 /* The samples in a run of clips, back to back. */
 static size_t clips_n(vocab_cache_t *vc, const char *words)
@@ -471,13 +471,6 @@ static size_t clips_n(vocab_cache_t *vc, const char *words)
         if (vocab_get(vc, w, &n))
             total += n;
     return total;
-}
-
-static void check(const char *name, int ok)
-{
-    printf("  %-4s - %s\n", ok ? "ok" : "FAIL", name);
-    if (!ok)
-        s_fail++;
 }
 
 static const config_elem_t *element(const char *message, int i)
@@ -515,141 +508,152 @@ int main(void)
         const test_case_t *c = &CASES[i];
         int rc = load_text(c->conf);
         int ok = c->expect ? (rc != 0 && strstr(s_log, c->expect)) : rc == 0;
-        check(c->name, ok);
+        check(ok, "%s", c->name);
         if (!ok)
             printf("         rc=%d log: %s\n", rc, s_log);
     }
 
     printf("[2] one pass reports every problem, not just the first\n");
     int rc = load_text(BASE "[timers]\nhnag = 1.0\ntimeout = -1\n[events]\nct_link_on_message = nope\n");
-    check("load fails", rc != 0);
-    check("reports the unknown key", strstr(s_log, "line 4: timers.hnag") != NULL);
-    check("reports the bad range", strstr(s_log, "line 5: timers.timeout") != NULL);
-    check("reports the dangling reference", strstr(s_log, "line 7: events.ct_link_on_message") != NULL);
+    check(rc != 0, "load fails");
+    check(strstr(s_log, "line 4: timers.hnag") != NULL, "reports the unknown key");
+    check(strstr(s_log, "line 5: timers.timeout") != NULL, "reports the bad range");
+    check(strstr(s_log, "line 7: events.ct_link_on_message") != NULL,
+          "reports the dangling reference");
 
     printf("[3] values land where they should\n");
     rc = load_text(BASE "[timers]\nhang = 9\n");
-    check("hang loaded", rc == 0 && s_cfg.timers.hang == 9.0);
-    check("no mandatory IDs warns", strstr(s_log, "mandatory IDs will use events.impolite_id") != NULL);
-    check("mmdvm ports default to the MMDVM-Host pairing",
-          s_cfg.mmdvm.local_port == 4810 && s_cfg.mmdvm.rpt_port == 3810);
+    check(rc == 0 && s_cfg.timers.hang == 9.0, "hang loaded");
+    check(strstr(s_log, "mandatory IDs will use events.impolite_id") != NULL,
+          "no mandatory IDs warns");
+    check(s_cfg.mmdvm.local_port == 4810 && s_cfg.mmdvm.rpt_port == 3810,
+          "mmdvm ports default to the MMDVM-Host pairing");
 
     rc = load_text(BASE "[events]\nmandatory_ids = a, b\n[messages]\na = cw: ID\nb = cw: ID\n");
-    check("name list splits on commas", rc == 0 && s_cfg.events.n_mandatory_ids == 2
-          && strcmp(s_cfg.events.mandatory_ids[1], "b") == 0);
+    check(rc == 0 && s_cfg.events.n_mandatory_ids == 2
+          && strcmp(s_cfg.events.mandatory_ids[1], "b") == 0, "name list splits on commas");
 
     rc = load_text(BASE "[messages]\nm = tone: 500+700:100 _30 1200:60@0.9\n");
     const config_elem_t *e0 = element("m", 0), *e1 = element("m", 1), *e2 = element("m", 2);
-    check("dual tone", rc == 0 && e0 && e0->freq1 == 500 && e0->freq2 == 700 && e0->ms == 100 && e0->amp < 0);
-    check("silence", e1 && e1->freq1 == 0 && e1->freq2 == 0 && e1->ms == 30 && e1->amp == 0);
-    check("per-note level", e2 && e2->freq1 == 1200 && e2->amp == 0.9);
+    check(rc == 0 && e0 && e0->freq1 == 500 && e0->freq2 == 700 && e0->ms == 100 && e0->amp < 0,
+          "dual tone");
+    check(e1 && e1->freq1 == 0 && e1->freq2 == 0 && e1->ms == 30 && e1->amp == 0, "silence");
+    check(e2 && e2->freq1 == 1200 && e2->amp == 0.9, "per-note level");
 
     rc = load_text(BASE "[messages]\nm = voice: REPEATER _ _400 | tone: 700:50 900:50 | cw: HI  THERE\n");
     const config_message_t *mixed = config_find_message(&s_cfg, "m");
-    check("| joins parts, each note is an element", rc == 0 && mixed && mixed->nelements == 4);
+    check(rc == 0 && mixed && mixed->nelements == 4, "| joins parts, each note is an element");
     e0 = element("m", 0);
-    check("voice words and pauses", e0 && e0->type == ELEM_VOICE && e0->n_voice_words == 3
+    check(e0 && e0->type == ELEM_VOICE && e0->n_voice_words == 3
           && e0->voice_words[1].is_gap && e0->voice_words[1].gap_ms == -1
-          && e0->voice_words[2].gap_ms == 400);
+          && e0->voice_words[2].gap_ms == 400, "voice words and pauses");
     e2 = element("m", 3);
-    check("cw keeps its spaces", e2 && e2->type == ELEM_CW && strcmp(e2->cw_text, "HI  THERE") == 0);
+    check(e2 && e2->type == ELEM_CW && strcmp(e2->cw_text, "HI  THERE") == 0,
+          "cw keeps its spaces");
 
     rc = load_text(BASE "[messages]\nm = cw: DE W1XYZ: QSL\n");
     e0 = element("m", 0);
-    check("cw text can contain a colon", rc == 0 && e0 && strcmp(e0->cw_text, "DE W1XYZ: QSL") == 0);
+    check(rc == 0 && e0 && strcmp(e0->cw_text, "DE W1XYZ: QSL") == 0,
+          "cw text can contain a colon");
 
     printf("[4] {call} is the bare callsign\n");
     rc = load_text("callsign = w1xyz\n" BASE "[messages]\nc = cw: {call}/R DE {call}\nv = voice: THISIS {call} REPEATER\n");
-    check("loads", rc == 0);
+    check(rc == 0, "loads");
     e0 = element("c", 0);
-    check("cw substitutes, suffix comes from the message", e0 && strcmp(e0->cw_text, "W1XYZ/R DE W1XYZ") == 0);
+    check(e0 && strcmp(e0->cw_text, "W1XYZ/R DE W1XYZ") == 0,
+          "cw substitutes, suffix comes from the message");
     e1 = element("v", 0);
     static const char *const SPOKEN[] = {"THISIS", "W", "ONE", "X", "Y", "Z", "REPEATER"};
     int spoken = e1 && e1->n_voice_words == 7;
     for (int i = 0; spoken && i < 7; i++)
         spoken = strcmp(e1->voice_words[i].clip, SPOKEN[i]) == 0;
-    check("voice spells it out, suffix comes from the message", spoken);
+    check(spoken, "voice spells it out, suffix comes from the message");
 
     printf("[5] tone catalog\n");
     rc = load_text(BASE);
     const config_elem_t *catalog = element("yellow_jacket", 2);
-    check("available without being in the config", rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50);
-    check("all 30 tones and 12 built-in replies loaded", s_cfg.nmessages == 42);
-    check("loud warning keeps its own level", element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9);
+    check(rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50,
+          "available without being in the config");
+    check(s_cfg.nmessages == 42, "all 30 tones and 12 built-in replies loaded");
+    check(element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9,
+          "loud warning keeps its own level");
 
     rc = load_text(BASE "[messages]\nyellow_jacket = tone: 100:10\nmine = tone: 200:20\n");
     const config_message_t *over = config_find_message(&s_cfg, "yellow_jacket");
-    check("same name replaces the catalog tone", rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100);
-    check("replacing doesn't add a message, a new tone does", s_cfg.nmessages == 43);
+    check(rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100,
+          "same name replaces the catalog tone");
+    check(s_cfg.nmessages == 43, "replacing doesn't add a message, a new tone does");
 
-    printf("[5b] schedule settings and warnings\n");
+    printf("[6] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
-    check("a window that turns the time-out off warns, naming it",
-          rc == 0 && strstr(s_log, "macros.net: timers.timeout is 0") != NULL);
+    check(rc == 0 && strstr(s_log, "macros.net: timers.timeout is 0") != NULL,
+          "a window that turns the time-out off warns, naming it");
     rc = load_text(BASE "[timers]\ntimeout = 0\n[macros]\nnet = hang=1\n[schedule]\nnet = wed 19:00-20:00 net\n");
-    check("a window doesn't repeat the file's own warning",
-          rc == 0 && strstr(s_log, "timers.timeout is 0") && !strstr(s_log, "macros.net: timers.timeout"));
+    check(rc == 0 && strstr(s_log, "timers.timeout is 0") && !strstr(s_log, "macros.net: timers.timeout"),
+          "a window doesn't repeat the file's own warning");
     rc = load_text(BASE "[messages]\nm = cw: A\n[events]\ntail_messages = m\n");
-    check("tail_every defaults to 0, which warns when a tail message is set",
-          rc == 0 && s_cfg.timers.tail_every == 0 && strstr(s_log, "tail_every is 0"));
+    check(rc == 0 && s_cfg.timers.tail_every == 0 && strstr(s_log, "tail_every is 0"),
+          "tail_every defaults to 0, which warns when a tail message is set");
     rc = load_text(BASE "[messages]\nm = cw: A\n[events]\ntail_messages = m\n[macros]\nnight = tail_every=5\n[schedule]\nnight = daily 22:00-06:00 night\n");
-    check("... but not when a window sets the count", rc == 0 && !strstr(s_log, "tail_every is 0"));
+    check(rc == 0 && !strstr(s_log, "tail_every is 0"), "... but not when a window sets the count");
     {
         static config_t run;
         bool active[CFG_MAX_SCHEDULE];
         struct tm t = {.tm_wday = 3, .tm_hour = 19, .tm_min = 30};
         load_text(BASE "[macros]\nnet = timeout=600 hang=1.5 morse_wpm=15 link_on_code=\n[schedule]\nnet = wed 19:00-20:00 net\n");
         evaluate(&t, NULL, &run, active);
-        check("numbers and codes apply while the window is open",
-              run.timers.timeout == 600.0 && run.timers.hang == 1.5 && run.audio.morse_wpm == 15
-              && run.dtmf.link_on_code[0] == 0);
-        check("the file's own settings are untouched",
-              s_cfg.timers.timeout == 180.0 && s_cfg.audio.morse_wpm == 20 && strcmp(s_cfg.dtmf.link_on_code, "72") == 0);
+        check(run.timers.timeout == 600.0 && run.timers.hang == 1.5 && run.audio.morse_wpm == 15
+              && run.dtmf.link_on_code[0] == 0, "numbers and codes apply while the window is open");
+        check(s_cfg.timers.timeout == 180.0 && s_cfg.audio.morse_wpm == 20 && strcmp(s_cfg.dtmf.link_on_code, "72") == 0,
+              "the file's own settings are untouched");
         t.tm_hour = 20;
         evaluate(&t, NULL, &run, active);
-        check("and end with it", run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang);
+        check(run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang,
+              "and end with it");
     }
 
     rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[audio]\nmorse_wpm = 25\n");
-    check("a CW ID over 20 wpm warns, citing the US rule, but loads",
-          rc == 0 && strstr(s_log, "may not exceed 20 wpm") != NULL);
+    check(rc == 0 && strstr(s_log, "may not exceed 20 wpm") != NULL,
+          "a CW ID over 20 wpm warns, citing the US rule, but loads");
     rc = load_text(BASE "[messages]\nv = voice: THISIS\n[events]\ninitial_ids = v\nmandatory_ids = v\nimpolite_id = v\n[audio]\nmorse_wpm = 25\n");
-    check("... but not when no ID uses CW", rc == 0 && !strstr(s_log, "20 wpm"));
+    check(rc == 0 && !strstr(s_log, "20 wpm"), "... but not when no ID uses CW");
     rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[macros]\nfast = morse_wpm=30\n[schedule]\nfast = sat 08:00-09:00 fast\n");
-    check("... and from a window, naming it", rc == 0 && strstr(s_log, "macros.fast: audio.morse_wpm is 30"));
+    check(rc == 0 && strstr(s_log, "macros.fast: audio.morse_wpm is 30"),
+          "... and from a window, naming it");
     rc = load_text(BASE "[timers]\nid_interval = 900\n");
-    check("an ID interval over 10 minutes warns, but loads", rc == 0 && strstr(s_log, "97.119(a)"));
+    check(rc == 0 && strstr(s_log, "97.119(a)"), "an ID interval over 10 minutes warns, but loads");
     rc = load_text(BASE "[messages]\nc = cw: W1XYZ\n[events]\nimpolite_id = c\n" "[audio]\nimpolite_morse_level = 0\n");
-    check("a silent impolite ID warns", rc == 0 && strstr(s_log, "impolite ID is silent"));
+    check(rc == 0 && strstr(s_log, "impolite ID is silent"), "a silent impolite ID warns");
     rc = load_text(BASE "[audio]\ncontroller_gain = 0\n");
-    check("a controller gain of 0 warns", rc == 0 && strstr(s_log, "controller_gain is 0"));
+    check(rc == 0 && strstr(s_log, "controller_gain is 0"), "a controller gain of 0 warns");
 
-    printf("[6] shipped configs load\n");
-    check("usrp-rc.conf.sample", capture_load("usrp-rc.conf.sample") == 0);
-    check("tests/harness.conf", capture_load("tests/harness.conf") == 0);
+    printf("[7] shipped configs load\n");
+    check(capture_load("usrp-rc.conf.sample") == 0, "usrp-rc.conf.sample");
+    check(capture_load("tests/harness.conf") == 0, "tests/harness.conf");
 
-    printf("[7] message content is checked against the vocabulary\n");
+    printf("[8] message content is checked against the vocabulary\n");
     vocab_cache_t *vocab;
     const char *dirs[] = { "vocab_8k" };
     if (vocab_cache_create(&vocab, dirs, 1) != 0)
         return 1;
 
     load_text(BASE "[messages]\na = voice: REPEATER _ _400 NOT_A_CLIP | cw: W1XYZ/R\n");
-    check("exactly the missing clip is reported", message_validate(&s_cfg, vocab) == 1);
+    check(message_validate(&s_cfg, vocab) == 1, "exactly the missing clip is reported");
 
     load_text(BASE "[messages]\na = cw: W1XYZ~\n");
-    check("unsendable CW character is reported", message_validate(&s_cfg, vocab) == 1);
+    check(message_validate(&s_cfg, vocab) == 1, "unsendable CW character is reported");
 
     /* Every letter and digit a {call} can expand to has to exist as a clip. */
     load_text("callsign = ABCDEFGHIJKLM\n" BASE "[messages]\na = voice: {call}\n");
-    check("voice {call} clips exist (A-M)", message_validate(&s_cfg, vocab) == 0);
+    check(message_validate(&s_cfg, vocab) == 0, "voice {call} clips exist (A-M)");
     load_text("callsign = NOPQRSTUVWXYZ\n" BASE "[messages]\na = voice: {call}\n");
-    check("voice {call} clips exist (N-Z)", message_validate(&s_cfg, vocab) == 0);
+    check(message_validate(&s_cfg, vocab) == 0, "voice {call} clips exist (N-Z)");
     load_text("callsign = 0123456789\n" BASE "[messages]\na = voice: {call}\n");
-    check("voice {call} clips exist (digits)", message_validate(&s_cfg, vocab) == 0);
+    check(message_validate(&s_cfg, vocab) == 0, "voice {call} clips exist (digits)");
 
     load_text(BASE);
-    check("the built-in replies' clips and variables all exist", message_validate(&s_cfg, vocab) == 0);
+    check(message_validate(&s_cfg, vocab) == 0,
+          "the built-in replies' clips and variables all exist");
 
     {
         message_stats_t stats = {0};
@@ -678,7 +682,7 @@ int main(void)
                 good = 0;
             }
         }
-        check("{time} speaks the right words", good);
+        check(good, "{time} speaks the right words");
 
         static const struct { int h; const char *ampm, *greeting; } PARTS[] = {
             {0, "F_A_M", "F_MORNING"}, {11, "F_A_M", "F_MORNING"}, {12, "F_P_M", "F_AFTERNOON"},
@@ -693,7 +697,7 @@ int main(void)
             message_var_clips(VOICE_VAR_GREETING, &when, &stats, clips);
             good &= strcmp(clips[0], PARTS[i].greeting) == 0;
         }
-        check("{ampm} and {greeting} change at the right hours", good);
+        check(good, "{ampm} and {greeting} change at the right hours");
 
         static const struct { long v; const char *want; } NUMS[] = {
             {0, "ZERO"}, {7, "SEVEN"}, {13, "THIRTEEN"}, {20, "TWENTY"}, {42, "FORTY TWO"},
@@ -718,27 +722,27 @@ int main(void)
                 good = 0;
             }
         }
-        check("numbers speak the right words", good);
+        check(good, "numbers speak the right words");
 
         struct tm when = {.tm_wday = 3, .tm_mon = 10, .tm_mday = 24};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
-        check("{day}", message_var_clips(VOICE_VAR_DAY, &when, &stats, clips) == 1
-              && strcmp(clips[0], "WEDNESDAY") == 0);
-        check("{date}", message_var_clips(VOICE_VAR_DATE, &when, &stats, clips) == 3
+        check(message_var_clips(VOICE_VAR_DAY, &when, &stats, clips) == 1
+              && strcmp(clips[0], "WEDNESDAY") == 0, "{day}");
+        check(message_var_clips(VOICE_VAR_DATE, &when, &stats, clips) == 3
               && strcmp(clips[0], "NOVEMBER") == 0 && strcmp(clips[1], "TWENTY") == 0
-              && strcmp(clips[2], "FOUR") == 0);
+              && strcmp(clips[2], "FOUR") == 0, "{date}");
         struct tm year = {.tm_year = 2026 - 1900};
-        check("{year}", message_var_clips(VOICE_VAR_YEAR, &year, &stats, clips) == 4
+        check(message_var_clips(VOICE_VAR_YEAR, &year, &stats, clips) == 4
               && strcmp(clips[0], "TWO") == 0 && strcmp(clips[1], "THOUSAND") == 0
-              && strcmp(clips[2], "TWENTY") == 0 && strcmp(clips[3], "SIX") == 0);
+              && strcmp(clips[2], "TWENTY") == 0 && strcmp(clips[3], "SIX") == 0, "{year}");
     }
 
     load_text(BASE "[messages]\na = voice: REPEATER | cw: W1XYZ/R\n");
-    check("valid content passes", message_validate(&s_cfg, vocab) == 0);
+    check(message_validate(&s_cfg, vocab) == 0, "valid content passes");
 
     vocab_cache_destroy(vocab);
 
-    printf("[8] schedule\n");
+    printf("[9] schedule\n");
     load_text(BASE "[messages]\nm = cw: A\nn = cw: B\nq = cw: C\n[events]\nct_link_on_message = m\nmandatory_ids = m\n"
               "[macros]\n"
               "net = tail_messages=n ct_link_on_message=n\n"
@@ -755,48 +759,49 @@ int main(void)
         bool active[CFG_MAX_SCHEDULE];
 
         evaluate(&t, NULL, &run, active);
-        check("before the window, the config's events apply",
-              !active[0] && run.events.n_tail_messages == 0 && strcmp(run.events.ct_link_on_message, "m") == 0);
+        check(!active[0] && run.events.n_tail_messages == 0 && strcmp(run.events.ct_link_on_message, "m") == 0,
+              "before the window, the config's events apply");
 
         t.tm_hour = 7; t.tm_min = 0;
         evaluate(&t, NULL, &run, active);
-        check("the start minute is inside", active[0] && strcmp(run.events.tail_messages[0], "n") == 0
-              && strcmp(run.events.ct_link_on_message, "n") == 0);
+        check(active[0] && strcmp(run.events.tail_messages[0], "n") == 0
+              && strcmp(run.events.ct_link_on_message, "n") == 0, "the start minute is inside");
 
         t.tm_hour = 19; t.tm_min = 10;
         evaluate(&t, NULL, &run, active);
-        check("where windows overlap, the later entry wins",
-              active[0] && active[2] && strcmp(run.events.ct_link_on_message, "q") == 0 && strcmp(run.events.tail_messages[0], "n") == 0);
+        check(active[0] && active[2] && strcmp(run.events.ct_link_on_message, "q") == 0 && strcmp(run.events.tail_messages[0], "n") == 0,
+              "where windows overlap, the later entry wins");
 
         t.tm_min = 25;
         evaluate(&t, NULL, &run, active);
-        check("the end minute is outside", !active[0] && run.events.n_tail_messages == 0);
+        check(!active[0] && run.events.n_tail_messages == 0, "the end minute is outside");
 
         t.tm_wday = THU; t.tm_hour = 12; t.tm_min = 0;
         evaluate(&t, NULL, &run, active);
-        check("other days are untouched", !active[0] && !active[1] && strcmp(run.events.ct_link_on_message, "m") == 0);
+        check(!active[0] && !active[1] && strcmp(run.events.ct_link_on_message, "m") == 0,
+              "other days are untouched");
 
         t.tm_wday = FRI; t.tm_hour = 23;
         evaluate(&t, NULL, &run, active);
-        check("overnight: open late on its start day", active[1]);
-        check("a list setting replaces the rotation",
-              run.events.n_mandatory_ids == 2 && strcmp(run.events.mandatory_ids[1], "q") == 0);
+        check(active[1], "overnight: open late on its start day");
+        check(run.events.n_mandatory_ids == 2 && strcmp(run.events.mandatory_ids[1], "q") == 0,
+              "a list setting replaces the rotation");
 
         t.tm_wday = SAT; t.tm_hour = 1; t.tm_min = 59;
         evaluate(&t, NULL, &run, active);
-        check("overnight: still open early the next day", active[1]);
+        check(active[1], "overnight: still open early the next day");
         t.tm_hour = 2; t.tm_min = 0;
         evaluate(&t, NULL, &run, active);
-        check("overnight: closed at the end", !active[1] && run.events.n_mandatory_ids == 1);
+        check(!active[1] && run.events.n_mandatory_ids == 1, "overnight: closed at the end");
 
         t.tm_wday = FRI; t.tm_hour = 1;
         evaluate(&t, NULL, &run, active);
-        check("overnight: not open early on its own start day", !active[1]);
+        check(!active[1], "overnight: not open early on its own start day");
 
         t.tm_wday = SUN; t.tm_hour = 1;
         load_text(BASE "[messages]\nm = cw: A\n[macros]\nx = tail_messages=m\n[schedule]\nx = sat 23:00-01:30 x\n");
         evaluate(&t, NULL, &run, active);
-        check("overnight wraps Saturday into Sunday", active[0]);
+        check(active[0], "overnight wraps Saturday into Sunday");
         (void)MON; (void)TUE;
     }
 
@@ -809,78 +814,89 @@ int main(void)
 
         load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\ny = tail_messages+=c\n[schedule]\nx = wed 00:00-23:59 x\ny = wed 00:00-23:59 y\n");
         evaluate(&t, NULL, &run, active);
-        check("+= builds on [events] and on earlier windows",
-              run.events.n_tail_messages == 3 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "b") == 0 && strcmp(run.events.tail_messages[2], "c") == 0);
-        check("the config's own list is untouched", s_cfg.events.n_tail_messages == 1);
+        check(run.events.n_tail_messages == 3 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "b") == 0 && strcmp(run.events.tail_messages[2], "c") == 0,
+              "+= builds on [events] and on earlier windows");
+        check(s_cfg.events.n_tail_messages == 1, "the config's own list is untouched");
 
         load_text(BASE M "[macros]\nx = tail_messages+=b\ny = tail_messages+=c\n[schedule]\nx = wed 00:00-23:59 x\ny = 2nd-wed 00:00-23:59 y\n");
         t.tm_year = 2026 - 1900; t.tm_mon = 10; t.tm_mday = 11;
         evaluate(&t, NULL, &run, active);
-        check("your Wednesday case: the 2nd Wednesday gets both", run.events.n_tail_messages == 2);
+        check(run.events.n_tail_messages == 2, "your Wednesday case: the 2nd Wednesday gets both");
         t.tm_mday = 4;
         evaluate(&t, NULL, &run, active);
-        check("any other Wednesday gets the weekly one", run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "b") == 0);
+        check(run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "b") == 0,
+              "any other Wednesday gets the weekly one");
 
         load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=a\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("+= doesn't add a name already there", run.events.n_tail_messages == 1);
+        check(run.events.n_tail_messages == 1, "+= doesn't add a name already there");
 
         load_text(BASE M "[events]\ntail_messages = a,b,c\n[macros]\nx = tail_messages-=b\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("-= removes a name and keeps the order",
-              run.events.n_tail_messages == 2 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "c") == 0);
+        check(run.events.n_tail_messages == 2 && strcmp(run.events.tail_messages[0], "a") == 0 && strcmp(run.events.tail_messages[1], "c") == 0,
+              "-= removes a name and keeps the order");
 
         load_text(BASE M "[events]\ntail_messages = a,b\n[macros]\nx = tail_messages-=c\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("-= of a name not in the list changes nothing", run.events.n_tail_messages == 2);
+        check(run.events.n_tail_messages == 2, "-= of a name not in the list changes nothing");
 
         load_text(BASE M "[events]\ntail_messages = a,b\n[macros]\nx = tail_messages-=a,b\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("-= can empty an ordinary list", run.events.n_tail_messages == 0);
+        check(run.events.n_tail_messages == 0, "-= can empty an ordinary list");
 
         load_text(BASE M "[events]\nmandatory_ids = a,b\n[macros]\nx = mandatory_ids-=a\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("-= takes one ID out of the rotation",
-              run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0);
+        check(run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0,
+              "-= takes one ID out of the rotation");
 
         load_text(BASE M "[events]\nmandatory_ids = a,b\n[macros]\nx = mandatory_ids-=a,b\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("-= can't remove the last mandatory ID",
-              run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0);
+        check(run.events.n_mandatory_ids == 1 && strcmp(run.events.mandatory_ids[0], "b") == 0,
+              "-= can't remove the last mandatory ID");
 
         load_text(BASE M "[events]\ntail_messages = a,b,c,d,e,f,g,h\n[macros]\nx = tail_messages+=i\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("+= stops at the list's limit", run.events.n_tail_messages == 8 && strcmp(run.events.tail_messages[7], "h") == 0);
+        check(run.events.n_tail_messages == 8 && strcmp(run.events.tail_messages[7], "h") == 0,
+              "+= stops at the list's limit");
 
         load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\ny = tail_messages=c\n[schedule]\nx = wed 00:00-23:59 x\ny = wed 00:00-23:59 y\n");
         evaluate(&t, NULL, &run, active);
-        check("a later = replaces what += built", run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "c") == 0);
+        check(run.events.n_tail_messages == 1 && strcmp(run.events.tail_messages[0], "c") == 0,
+              "a later = replaces what += built");
 
         t.tm_wday = 4;
         load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=b\n[schedule]\nx = wed 00:00-23:59 x\n");
         evaluate(&t, NULL, &run, active);
-        check("a closed window changes nothing", run.events.n_tail_messages == 1);
+        check(run.events.n_tail_messages == 1, "a closed window changes nothing");
         #undef M
     }
 
     {
         struct tm t = {.tm_wday = 1, .tm_hour = 6, .tm_min = 30};
         load_text(BASE "[macros]\nz = hang=1\n[schedule]\nd = once mon 06:30 z\nw = mon 06:30-06:31 z\n");
-        check("a one-shot is due in its minute", schedule_once_due(&s_cfg.schedule[0], &t));
-        check("... and is never open", !schedule_window_open(&s_cfg.schedule[0], &t, true));
-        check("a window is open, never due", schedule_window_open(&s_cfg.schedule[1], &t, false)
-              && !schedule_once_due(&s_cfg.schedule[1], &t));
+        check(schedule_once_due(&s_cfg.schedule[0], &t), "a one-shot is due in its minute");
+        check(!schedule_window_open(&s_cfg.schedule[0], &t, true), "... and is never open");
+        check(schedule_window_open(&s_cfg.schedule[1], &t, false)
+              && !schedule_once_due(&s_cfg.schedule[1], &t), "a window is open, never due");
         t.tm_min = 31;
-        check("a minute later it isn't due", !schedule_once_due(&s_cfg.schedule[0], &t));
+        check(!schedule_once_due(&s_cfg.schedule[0], &t), "a minute later it isn't due");
         t.tm_min = 30;
         t.tm_wday = 2;
-        check("nor on another day", !schedule_once_due(&s_cfg.schedule[0], &t));
+        check(!schedule_once_due(&s_cfg.schedule[0], &t), "nor on another day");
         load_text(BASE "[macros]\nz = hang=1\n");
-        check("a macro nothing executes warns", strstr(s_log, "macros.z: no id= and not in [schedule]") != NULL);
+        check(strstr(s_log, "macros.z: no id= and not in [schedule]") != NULL,
+              "a macro nothing executes warns");
         load_text(BASE "[macros]\ns = id=01 hang=1\nl = id=02 link=off\nr = id=03 stats=reset\n");
-        check("settings and link= revert, stats=reset doesn't", config_macro_reverts(&s_cfg.macros[0])
-              && config_macro_reverts(&s_cfg.macros[1]) && !config_macro_reverts(&s_cfg.macros[2]));
-        check("a macro is found by id", config_find_macro(&s_cfg, 2) == &s_cfg.macros[1] && !config_find_macro(&s_cfg, 9));
+        check(config_macro_reverts(&s_cfg.macros[0])
+              && config_macro_reverts(&s_cfg.macros[1]) && !config_macro_reverts(&s_cfg.macros[2]), "settings and link= revert, stats=reset doesn't");
+        check(config_find_macro(&s_cfg, 2) == &s_cfg.macros[1] && !config_find_macro(&s_cfg, 9),
+              "a macro is found by id");
+        load_text(BASE "[link]\nremote_host = 127.0.0.1\n[macros]\na = id=01 link=RX\nb = id=02 link=on\n");
+        check(s_cfg.macros[0].link == LINK_MODE_RX && s_cfg.macros[1].link == LINK_MODE_TX,
+              "link= takes the start_mode names, any case, and on for tx");
+        check(strcmp(config_choice("rb-nano", "tx_ste", TX_STE_REVERSE_180), "reverse_180") == 0
+              && strcmp(config_choice("rb-nano", "rx_carrier", -1), "-") == 0
+              && strcmp(config_choice("link", "start_mode", LINK_MODE_OFF), "off") == 0, "a choice's name comes from the settings table");
     }
 
     /* Execute writes, revert writes the file's values back, the last write wins. */
@@ -895,43 +911,44 @@ int main(void)
         load_text(BASE "[macros]\nx = timeout=300 hang=1\ny = timeout=600\n");
         run = s_cfg;
         EXEC(0); EXEC(1);
-        check("the last write wins", run.timers.timeout == 600.0 && run.timers.hang == 1.0);
+        check(run.timers.timeout == 600.0 && run.timers.hang == 1.0, "the last write wins");
         REVERT(0);
-        check("a revert writes the file's values, whatever else has written them",
-              run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang);
+        check(run.timers.timeout == 180.0 && run.timers.hang == s_cfg.timers.hang,
+              "a revert writes the file's values, whatever else has written them");
         REVERT(0); REVERT(1);
-        check("reverting what is already there changes nothing", run.timers.timeout == 180.0);
+        check(run.timers.timeout == 180.0, "reverting what is already there changes nothing");
 
         load_text(BASE M "[events]\ntail_messages = a\n[macros]\nx = tail_messages+=a,b\ny = tail_messages+=c\nz = tail_messages-=a\ns = tail_messages=c\n");
         run = s_cfg;
         EXEC(0); EXEC(1); REVERT(0);
-        check("+= reverts its own names, but not one the file lists", TAILS("a,c"));
+        check(TAILS("a,c"), "+= reverts its own names, but not one the file lists");
         REVERT(1);
-        check("... and the list is the file's again", TAILS("a"));
+        check(TAILS("a"), "... and the list is the file's again");
         EXEC(2);
-        check("-= takes a name out", TAILS(""));
+        check(TAILS(""), "-= takes a name out");
         REVERT(2);
-        check("... and reverting puts it back", TAILS("a"));
+        check(TAILS("a"), "... and reverting puts it back");
         EXEC(3); REVERT(3);
-        check("= reverts to the file's list", TAILS("a"));
+        check(TAILS("a"), "= reverts to the file's list");
         REVERT(2); REVERT(1);
-        check("reverting a macro that never executed changes nothing", TAILS("a"));
+        check(TAILS("a"), "reverting a macro that never executed changes nothing");
 
         load_text(BASE M "[macros]\nz = tail_messages-=a\n");
         run = s_cfg;
         EXEC(0); REVERT(0);
-        check("-= of a name the file doesn't list never adds it", TAILS(""));
+        check(TAILS(""), "-= of a name the file doesn't list never adds it");
 
         load_text(BASE M "[events]\nmandatory_ids = a\n[macros]\nx = mandatory_ids+=b\ny = mandatory_ids-=a\n");
         run = s_cfg;
         EXEC(0); EXEC(1); REVERT(0);
-        check("reverting can't remove the last mandatory ID", IDS("a"));
+        check(IDS("a"), "reverting can't remove the last mandatory ID");
         REVERT(1);
-        check("... and still ends at the file's list", IDS("a"));
+        check(IDS("a"), "... and still ends at the file's list");
         load_text(BASE M "[macros]\nx = mandatory_ids+=b\n");
         run = s_cfg;
         EXEC(0); REVERT(0);
-        check("a list the file leaves empty goes back to empty", run.events.n_mandatory_ids == s_cfg.events.n_mandatory_ids);
+        check(run.events.n_mandatory_ids == s_cfg.events.n_mandatory_ids,
+              "a list the file leaves empty goes back to empty");
         #undef M
         #undef EXEC
         #undef REVERT
@@ -983,14 +1000,14 @@ int main(void)
             if (active[LATE])
                 bad_late++;
         }
-        check("2nd-tue: only those days, 60 in 5 years", bad_nth == 0 && hits[NTH] == 60);
-        check("5th-tue: only in months that have one", hits[FIFTH] == 21);
-        check("15th: every month", hits[MID] == 60);
-        check("31st: 7 months a year", hits[D31] == 35);
-        check("last-day: every month, on the right day", bad_last == 0 && hits[LAST] == 60);
-        check("dec-8: once a year", hits[DATE] == 5);
-        check("feb-29: 2024 and 2028 only", hits[LEAP] == 2);
-        check("last-day overnight carries into the 1st", bad_late == 0);
+        check(bad_nth == 0 && hits[NTH] == 60, "2nd-tue: only those days, 60 in 5 years");
+        check(hits[FIFTH] == 21, "5th-tue: only in months that have one");
+        check(hits[MID] == 60, "15th: every month");
+        check(hits[D31] == 35, "31st: 7 months a year");
+        check(bad_last == 0 && hits[LAST] == 60, "last-day: every month, on the right day");
+        check(hits[DATE] == 5, "dec-8: once a year");
+        check(hits[LEAP] == 2, "feb-29: 2024 and 2028 only");
+        check(bad_late == 0, "last-day overnight carries into the 1st");
     }
 
     printf("[10] only messages that can play are kept\n");
@@ -1010,7 +1027,8 @@ int main(void)
             int rc = load_text(conf);
             config_prune_messages(&s_cfg);
             snprintf(what, sizeof(what), "[events] %s", KEYS[i]);
-            check(what, rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"));
+            check(rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"),
+                  "%s", what);
 
             if (strcmp(KEYS[i], "startup_message") == 0)
                 continue;   /* can't be scheduled */
@@ -1019,35 +1037,39 @@ int main(void)
             rc = load_text(conf);
             config_prune_messages(&s_cfg);
             snprintf(what, sizeof(what), "[schedule] %s=", KEYS[i]);
-            check(what, rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"));
+            check(rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"),
+                  "%s", what);
         }
 
         int rc = load_text(MSGS "[link_ct]\nlawrence = keep\n");
         config_prune_messages(&s_cfg);
-        check("a [link_ct] message", rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"));
-        check("... is found by its exact name", config_link_ct(&s_cfg, "lawrence")
+        check(rc == 0 && config_find_message(&s_cfg, "keep") && !config_find_message(&s_cfg, "drop"),
+              "a [link_ct] message");
+        check(config_link_ct(&s_cfg, "lawrence")
               && strcmp(config_link_ct(&s_cfg, "lawrence"), "keep") == 0
-              && !config_link_ct(&s_cfg, "Lawrence") && !config_link_ct(&s_cfg, ""));
+              && !config_link_ct(&s_cfg, "Lawrence") && !config_link_ct(&s_cfg, ""), "... is found by its exact name");
         s_cfg.link.ct_by_name = false;
-        check("... and not with link.ct_by_name off", !config_link_ct(&s_cfg, "lawrence"));
+        check(!config_link_ct(&s_cfg, "lawrence"), "... and not with link.ct_by_name off");
 
         rc = load_text(MSGS "[messages]\nkeep2 = cw: C\n[events]\nimpolite_id = honk\n"
                            "[macros]\nw = tail_messages+=keep,keep2\n[schedule]\nw = daily 00:00-01:00 w\n");
         config_prune_messages(&s_cfg);
-        check("every name in a += list", rc == 0 && config_find_message(&s_cfg, "keep")
-              && config_find_message(&s_cfg, "keep2") && !config_find_message(&s_cfg, "drop"));
+        check(rc == 0 && config_find_message(&s_cfg, "keep")
+              && config_find_message(&s_cfg, "keep2") && !config_find_message(&s_cfg, "drop"), "every name in a += list");
 
         rc = load_text(BASE "[events]\nimpolite_id = yellow_jacket\n");
         config_prune_messages(&s_cfg);
-        check("a catalog tone is kept only if assigned", rc == 0 && config_find_message(&s_cfg, "yellow_jacket")
-              && !config_find_message(&s_cfg, "bumble_bee"));
-        check("a default event's built-in reply is kept", config_find_message(&s_cfg, "time_readback") != NULL);
-        check("and the rendered message still works", message_render(&s_cfg, vocab, "yellow_jacket", -1.0).n == 1200);
+        check(rc == 0 && config_find_message(&s_cfg, "yellow_jacket")
+              && !config_find_message(&s_cfg, "bumble_bee"), "a catalog tone is kept only if assigned");
+        check(config_find_message(&s_cfg, "time_readback") != NULL,
+              "a default event's built-in reply is kept");
+        check(message_render(&s_cfg, vocab, "yellow_jacket", -1.0).n == 1200,
+              "and the rendered message still works");
 
         char many[4096] = BASE "[messages]\n";
         for (int i = 0; i < 70; i++)
             snprintf(many + strlen(many), sizeof(many) - strlen(many), "m%d = cw: A\n", i);
-        check("no limit on how many are defined", load_text(many) == 0 && s_cfg.nmessages == 112);
+        check(load_text(many) == 0 && s_cfg.nmessages == 112, "no limit on how many are defined");
     }
 
     printf("[11] clips and messages over 3 minutes\n");
@@ -1074,23 +1096,24 @@ int main(void)
         const char *clip_dirs[] = { dir, "vocab_8k" };
         vocab_cache_create(&vc, clip_dirs, 2);
         size_t n = 0;
-        check("a clip at the limit loads", vocab_get(vc, "just_fits", &n) && n == 1440000);
-        check("a clip over it doesn't", vocab_get(vc, "too_long", &n) == NULL);
+        check(vocab_get(vc, "just_fits", &n) && n == 1440000, "a clip at the limit loads");
+        check(vocab_get(vc, "too_long", &n) == NULL, "a clip over it doesn't");
 
         load_text(BASE "[messages]\nlong = voice: too_long\n");
-        check("a message using that clip fails the clip check", message_validate(&s_cfg, vc) == 1);
+        check(message_validate(&s_cfg, vc) == 1, "a message using that clip fails the clip check");
         load_text(BASE "[messages]\nlong = voice: just_fits _1\n");
-        check("clips that add up past the limit are an error", message_validate(&s_cfg, vc) == 1);
+        check(message_validate(&s_cfg, vc) == 1, "clips that add up past the limit are an error");
 
         load_text(BASE "[messages]\nlong = tone: 440:60000 440:60000 440:60000 440:1\n");
-        check("tones past the limit are an error, even unused", message_validate(&s_cfg, vc) == 1);
+        check(message_validate(&s_cfg, vc) == 1, "tones past the limit are an error, even unused");
         load_text(BASE "[messages]\nfits = tone: 440:60000 440:60000 440:60000\n");
-        check("exactly 3 minutes is fine", message_validate(&s_cfg, vc) == 0);
+        check(message_validate(&s_cfg, vc) == 0, "exactly 3 minutes is fine");
 
         load_text(BASE "[audio]\nvoice_gap_ms = 0\n[messages]\nlong = voice: just_fits _\n"
                   "[macros]\nslow = voice_gap_ms=150\nother = hang=1\n[schedule]\nslow = wed 19:00-20:00 slow\nother = wed 19:00-20:00 other\n");
-        check("a message that fits as configured...", message_validate(&s_cfg, vc) == 0);
-        check("... is over during a window that lengthens it", message_check_macros(&s_cfg, vc) == 1);
+        check(message_validate(&s_cfg, vc) == 0, "a message that fits as configured...");
+        check(message_check_macros(&s_cfg, vc) == 1,
+              "... is over during a window that lengthens it");
 
         vocab_cache_destroy(vc);
         for (int i = 0; i < 2; i++) {
@@ -1125,60 +1148,61 @@ int main(void)
                  "temp = voice: {wx.a}\nid = voice: TEMPERATURE {msg:temp}\n"
                  "unused = cw: A\n", dir);
         int rc = load_text(conf);
-        check("loads", rc == 0 && message_validate(&s_cfg, vc) == 0);
+        check(rc == 0 && message_validate(&s_cfg, vc) == 0, "loads");
         config_prune_messages(&s_cfg);
-        check("a read slot, a fallback and a referenced message are kept", config_find_message(&s_cfg, "both")
+        check(config_find_message(&s_cfg, "both")
               && config_find_message(&s_cfg, "wxna") && config_find_message(&s_cfg, "temp")
-              && !config_find_message(&s_cfg, "unused"));
+              && !config_find_message(&s_cfg, "unused"), "a read slot, a fallback and a referenced message are kept");
 
         #define LEN(name) message_render(&s_cfg, vc, name, -1.0).n
         struct timeval old[2] = {{.tv_sec = time(NULL) - 120}, {.tv_sec = time(NULL) - 120}};
 
         write_file(fa, "TEMPERATURE\n");
         write_file(fb, "TEMPERATURE\n");
-        check("fresh words play", LEN("both") == 2 * temp_n);
-        check("the message's own words play around them", LEN("framed") == 2 * temp_n + 800);
-        check("{msg:} plays the message it names in place", LEN("id") == 2 * temp_n);
+        check(LEN("both") == 2 * temp_n, "fresh words play");
+        check(LEN("framed") == 2 * temp_n + 800, "the message's own words play around them");
+        check(LEN("id") == 2 * temp_n, "{msg:} plays the message it names in place");
 
         write_file(fa, "TEMPERATURE _100\n");
-        check("_NNN in a file is a gap", LEN("temp") == temp_n + 800);
+        check(LEN("temp") == temp_n + 800, "_NNN in a file is a gap");
 
         write_file(fa, "-3.05\n");
-        check("a number is said: MINUS THREE POINT ZERO FIVE",
-              LEN("temp") == clips_n(vc, "MINUS THREE POINT ZERO FIVE"));
+        check(LEN("temp") == clips_n(vc, "MINUS THREE POINT ZERO FIVE"),
+              "a number is said: MINUS THREE POINT ZERO FIVE");
         write_file(fa, "+1230\n");
-        check("... ONE THOUSAND TWO HUNDRED THIRTY", LEN("temp") == clips_n(vc, "ONE THOUSAND TWO HUNDRED THIRTY"));
+        check(LEN("temp") == clips_n(vc, "ONE THOUSAND TWO HUNDRED THIRTY"),
+              "... ONE THOUSAND TWO HUNDRED THIRTY");
         write_file(fa, "TEMPERATURE 007 DEGREES\n");
-        check("... among words, with leading zeros dropped",
-              LEN("temp") == clips_n(vc, "TEMPERATURE SEVEN DEGREES"));
+        check(LEN("temp") == clips_n(vc, "TEMPERATURE SEVEN DEGREES"),
+              "... among words, with leading zeros dropped");
         write_file(fa, "100000\n");
-        check("over 99,999 drops the variable to its fallback", LEN("temp") == neg_n);
+        check(LEN("temp") == neg_n, "over 99,999 drops the variable to its fallback");
         write_file(fa, "3.\n");
-        check("'3.' isn't a number, or a clip: the fallback", LEN("temp") == neg_n);
+        check(LEN("temp") == neg_n, "'3.' isn't a number, or a clip: the fallback");
 
         write_file(fa, "TEMPERATURE NOSUCHCLIP\n");
-        check("a word that isn't a clip plays the fallback", LEN("temp") == neg_n);
-        check("... in place, each time, around the message's own words",
-              LEN("both") == neg_n + temp_n && LEN("framed") == temp_n + neg_n + 800);
+        check(LEN("temp") == neg_n, "a word that isn't a clip plays the fallback");
+        check(LEN("both") == neg_n + temp_n && LEN("framed") == temp_n + neg_n + 800,
+              "... in place, each time, around the message's own words");
         write_file(fa, "");
-        check("a fresh empty file is silent: nothing to report", LEN("temp") == 0);
+        check(LEN("temp") == 0, "a fresh empty file is silent: nothing to report");
 
         write_file(fa, "TEMPERATURE\n");
         utimes(fb, old);
-        check("a stale file plays the fallback", LEN("both") == temp_n + neg_n);
+        check(LEN("both") == temp_n + neg_n, "a stale file plays the fallback");
         utimes(fa, old);
-        check("... for every variable that is stale", LEN("both") == 2 * neg_n);
+        check(LEN("both") == 2 * neg_n, "... for every variable that is stale");
 
         unlink(fa);
         unlink(fb);
-        check("a missing file plays the fallback", LEN("both") == 2 * neg_n);
-        check("no fallback: silent", LEN("none") == 0);
-        check("a referenced message with nothing to say leaves the rest",
-              message_render(&s_cfg, vc, "id", -1.0).n == temp_n + neg_n);
+        check(LEN("both") == 2 * neg_n, "a missing file plays the fallback");
+        check(LEN("none") == 0, "no fallback: silent");
+        check(message_render(&s_cfg, vc, "id", -1.0).n == temp_n + neg_n,
+              "a referenced message with nothing to say leaves the rest");
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60\n"
                  "[macros]\nalert = hang=2\nday = hang=3\n[schedule]\nalert = {wx.a} alert\nday = daily 07:00-22:00 {wx.a} day\n", dir);
-        check("a window with a field loads", load_text(conf) == 0);
+        check(load_text(conf) == 0, "a window with a field loads");
         {
             static config_t run;
             bool on[CFG_MAX_SCHEDULE], active[CFG_MAX_SCHEDULE];
@@ -1189,25 +1213,26 @@ int main(void)
             write_file(fa, "TORNADO WARNING\n");
             on[0] = message_field_current(&s_cfg, vc, "wx.a");
             on[1] = on[0];
-            check("a field with current words is on", on[0]);
+            check(on[0], "a field with current words is on");
             evaluate(&noon, on, &run, active);
-            check("... and opens its windows", active[0] && active[1] && run.timers.hang == 3);
+            check(active[0] && active[1] && run.timers.hang == 3, "... and opens its windows");
             evaluate(&night, on, &run, active);
-            check("a field and a time: both must be true", active[0] && !active[1] && run.timers.hang == 2);
+            check(active[0] && !active[1] && run.timers.hang == 2,
+                  "a field and a time: both must be true");
 
             write_file(fa, "");
-            check("an empty field is off", !message_field_current(&s_cfg, vc, "wx.a"));
+            check(!message_field_current(&s_cfg, vc, "wx.a"), "an empty field is off");
             utimes(fa, old);
-            check("a stale field is off", !message_field_current(&s_cfg, vc, "wx.a"));
+            check(!message_field_current(&s_cfg, vc, "wx.a"), "a stale field is off");
             evaluate(&noon, NULL, &run, active);
-            check("with the field off, both are closed", !active[0] && !active[1]);
+            check(!active[0] && !active[1], "with the field off, both are closed");
         }
 
         char big[1100];
         memset(big, 'A', sizeof(big) - 1);
         big[sizeof(big) - 1] = 0;
         write_file(fa, big);
-        check("a file over 1024 bytes is dropped", !message_field_current(&s_cfg, vc, "wx.a"));
+        check(!message_field_current(&s_cfg, vc, "wx.a"), "a file over 1024 bytes is dropped");
         unlink(fa);
 
         vocab_cache_destroy(vc);
@@ -1220,20 +1245,16 @@ int main(void)
         load_text(BASE "[dtmf]\nregen_tone_ms = 100\nregen_gap_ms = 60\n[messages]\n"
                   "a = dtmf: 12\nb = dtmf: 12:50/25\nc = dtmf: 1 _500 2\nd = dtmf: 1:50/0 2:50/0\n");
         const config_elem_t *e = element("a", 0);
-        check("keys are one part", e && e->type == ELEM_DTMF && strcmp(e->cw_text, "12") == 0);
+        check(e && e->type == ELEM_DTMF && strcmp(e->keys, "12") == 0, "keys are one part");
         #define DLEN(name) message_render(&s_cfg, NULL, name, -1.0).n
-        check("the regen timing by default, each key with its off time", DLEN("a") == 2 * (100 + 60) * 8);
-        check(":ON/OFF sets the timing", DLEN("b") == 2 * (50 + 25) * 8);
-        check("_MS is a pause between groups", DLEN("c") == (2 * (100 + 60) + 500) * 8);
-        check("groups in a row keep their spacing", DLEN("d") == 2 * 50 * 8);
-        check("lowercase keys are read as uppercase",
-              load_text(BASE "[messages]\na = dtmf: abcd\n") == 0 && strcmp(element("a", 0)->cw_text, "ABCD") == 0);
+        check(DLEN("a") == 2 * (100 + 60) * 8,
+              "the regen timing by default, each key with its off time");
+        check(DLEN("b") == 2 * (50 + 25) * 8, ":ON/OFF sets the timing");
+        check(DLEN("c") == (2 * (100 + 60) + 500) * 8, "_MS is a pause between groups");
+        check(DLEN("d") == 2 * 50 * 8, "groups in a row keep their spacing");
+        check(load_text(BASE "[messages]\na = dtmf: abcd\n") == 0 && strcmp(element("a", 0)->keys, "ABCD") == 0,
+              "lowercase keys are read as uppercase");
     }
 
-    if (s_fail) {
-        printf("\n==== %d check(s) FAILED ====\n", s_fail);
-        return 1;
-    }
-    printf("\n==== all checks passed ====\n");
-    return 0;
+    return test_done("config_test");
 }

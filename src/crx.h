@@ -20,6 +20,11 @@
  * Nothing here may stall the audio loop: a client that can't take a line at once is
  * dropped, and it reconnects. */
 
+/* The protocol's numbers, for the daemon and usrp-crx alike. */
+#define CRX_SOCKET  "/run/usrp-rc/crx.sock"   /* crx.socket's default */
+#define CRX_ENTRY   127                       /* keys in one entry, spaces counted */
+#define CRX_RECENT  25                        /* log lines a new connection gets */
+
 typedef struct crx crx_t;
 
 /* Runs a command entered at the terminal. False if it was dropped. */

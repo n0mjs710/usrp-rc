@@ -32,21 +32,23 @@ void log_print(log_level_t level, const char *fmt, ...)
     va_end(ap);
 }
 
-void log_set_level(const char *name)
-{
-    if (!name || !name[0])
-        return;
+static bool s_fixed;
 
-    if (strcasecmp(name, "error") == 0)
-        g_log_level = LOG_LEVEL_ERROR;
-    else if (strcasecmp(name, "warn") == 0)
-        g_log_level = LOG_LEVEL_WARN;
-    else if (strcasecmp(name, "info") == 0)
-        g_log_level = LOG_LEVEL_INFO;
-    else if (strcasecmp(name, "debug") == 0)
-        g_log_level = LOG_LEVEL_DEBUG;
-    else {
-        g_log_level = LOG_LEVEL_INFO;
-        LOGE("config: unknown log.level '%s'; using info\n", name);
+void log_fix_level(log_level_t level)
+{
+    g_log_level = level;
+    s_fixed = true;
+}
+
+bool log_set_level(const char *name)
+{
+    static const char *const NAMES[] = {"error", "warn", "info", "debug"};
+    for (int i = 0; i < 4; i++) {
+        if (strcasecmp(name, NAMES[i]) == 0) {
+            if (!s_fixed)
+                g_log_level = (log_level_t)i;
+            return true;
+        }
     }
+    return false;
 }

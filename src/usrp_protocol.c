@@ -24,13 +24,9 @@ int usrp_parse(const uint8_t *buf, size_t len, usrp_packet_t *out)
     if (memcmp(buf, USRP_MAGIC, 4) != 0)
         return -1;
 
-    out->seq      = rd32(buf + 4);
-    out->memory   = rd32(buf + 8);
-    out->keyup    = rd32(buf + 12);
-    out->talker   = rd32(buf + 16);
-    out->type     = (usrp_type_t)rd32(buf + 20);
-    out->mpxid    = rd32(buf + 24);
-    out->reserved = rd32(buf + 28);
+    out->seq   = rd32(buf + 4);
+    out->keyup = rd32(buf + 12);
+    out->type  = (usrp_type_t)rd32(buf + 20);
 
     out->has_audio = false;
     out->opus_len = 0;

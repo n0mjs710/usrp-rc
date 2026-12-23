@@ -17,10 +17,13 @@
 #include <sys/epoll.h>
 #include <sys/socket.h>
 
+/* One of our frames fits in an FMD packet. */
+_Static_assert(AUDIO_FRAME <= FM_MAX_SAMPLES, "an audio frame fits in one FMD packet");
+
 /* A backstop: FME ends each transmission. FMP keepalives must not feed it: they
  * arrive each 5 s whether or not anyone is talking. Matches rusrp's
  * network_timeout_ms. */
-#define WATCHDOG_MS 500
+#define RX_WATCHDOG_MS 500
 
 struct radio {
     const config_t *cfg;
@@ -52,17 +55,17 @@ static int mmdvm_create(radio_t **out, const config_t *cfg, int epfd, const radi
     return 0;
 }
 
-static void mmdvm_send(radio_t *r, const int16_t frame[160])
+static void mmdvm_send(radio_t *r, const int16_t frame[AUDIO_FRAME])
 {
     uint8_t buf[FM_MAX_PKT_LEN];
-    size_t len = fm_build_data(buf, frame, 160u);
+    size_t len = fm_build_data(buf, frame, AUDIO_FRAME);
     send(r->sock, buf, len, 0);
 }
 
 /* Each packet of a transmission keys it, if it isn't already, and feeds the watchdog. */
 static void rx_start(radio_t *r, uint64_t now)
 {
-    r->watchdog_deadline = now + WATCHDOG_MS;
+    r->watchdog_deadline = now + RX_WATCHDOG_MS;
     if (r->keyed)
         return;
     r->keyed = true;
@@ -109,7 +112,7 @@ static bool mmdvm_handle(radio_t *r, int fd)
         if (pkt.type == FM_PKT_PING || pkt.type == FM_PKT_NONE)
             continue;
 
-        int16_t frame[160];
+        int16_t frame[AUDIO_FRAME];
         switch (pkt.type) {
         case FM_PKT_START:
             /* A repeat START without an END between is treated as one key-up. */
@@ -137,8 +140,9 @@ static bool mmdvm_handle(radio_t *r, int fd)
             rx_end(r, now, NULL);
             break;
 
-        default:
-            break;
+        case FM_PKT_PING:
+        case FM_PKT_NONE:
+            break;   /* skipped above */
         }
     }
     return true;
@@ -146,7 +150,7 @@ static bool mmdvm_handle(radio_t *r, int fd)
 
 static void mmdvm_set_ptt(radio_t *r, bool on, uint64_t now)
 {
-    r->pace_deadline = on ? now + 20 : 0;
+    r->pace_deadline = on ? now + AUDIO_FRAME_MS : 0;
 }
 
 static uint64_t mmdvm_next_deadline(const radio_t *r)
@@ -162,9 +166,9 @@ static void mmdvm_tick(radio_t *r, uint64_t now)
     if (r->pace_deadline && now >= r->pace_deadline) {
         /* Step the deadline, not now + 20, so late wakeups don't slow the cadence;
          * after a long stall, start again from now rather than send a burst. */
-        r->pace_deadline += 20;
+        r->pace_deadline += AUDIO_FRAME_MS;
         if (r->pace_deadline + 60 < now)
-            r->pace_deadline = now + 20;
+            r->pace_deadline = now + AUDIO_FRAME_MS;
         r->ev.tx_tick(r->ev.arg, now);
     }
     if (r->watchdog_deadline && now >= r->watchdog_deadline)

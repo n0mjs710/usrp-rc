@@ -109,13 +109,6 @@ static double first_order_gain(double b0, double b1, double a1, double hz)
     return sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
 }
 
-static int16_t sat16(double x)
-{
-    if (x > 32767.0)  return 32767;
-    if (x < -32768.0) return -32768;
-    return (int16_t)lrint(x);
-}
-
 /* ── receive ─────────────────────────────────────────────────────────────── */
 
 const double fm_ctcss_hz[FM_CTCSS_N] = {
@@ -153,6 +146,8 @@ void fm_rx_init(fm_rx_t *r, const fm_rx_config_t *c)
     double g = first_order_gain(r->de_b0, r->de_b1, r->de_a1, 300.0);
     r->de_b0 /= g; r->de_b1 /= g;
 
+    r->noise_a = 1.0 - exp(-1.0 / (FM_RATE * NOISE_TAU));
+    r->tone_a  = 1.0 - exp(-1.0 / (FM_RATE * TONE_TAU));
     r->sq = FM_SQ_CLOSED;
     /* The envelope starts at the no-signal noise, closed, as a charged capacitor would. */
     r->nenv = pow(10.0, c->noise_ref_db / 20.0) / sqrt(M_PI / 2.0);
@@ -280,11 +275,10 @@ static void tone_block(fm_rx_t *r)
         r->tone = r->tone_frac >= TONE_OPEN && r->gate_pass >= TONE_PASSES;
 }
 
-void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME],
+void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[AUDIO_FRAME],
                    fm_rx_status_t *st)
 {
-    const double na = 1.0 - exp(-1.0 / (FM_RATE * NOISE_TAU));
-    const double ta = 1.0 - exp(-1.0 / (FM_RATE * TONE_TAU));
+    const double na = r->noise_a, ta = r->tone_a;
     bool squelch = r->c.discriminator && r->c.noise_squelch;
     bool decode  = r->c.discriminator && r->c.tone_hz > 0;
     bool open[FM_BLOCK / FM_SQ_STEP];
@@ -333,8 +327,8 @@ void fm_rx_process(fm_rx_t *r, const int16_t in[FM_BLOCK], int16_t out[FM_FRAME]
     if (squelch) {
         /* Mute each 1 ms step with the squelch closed: the open part of the block goes
          * on, so a fast close cuts the noise inside the frame. */
-        for (int j = 0; j < FM_FRAME && !r->keep_open; j++)
-            if (!open[j / 8])
+        for (int j = 0; j < AUDIO_FRAME && !r->keep_open; j++)
+            if (!open[j / AUDIO_MS(1)])
                 out[j] = 0;
         st->carrier = r->sq != FM_SQ_CLOSED;
     }

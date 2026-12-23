@@ -24,13 +24,9 @@ typedef enum {
     ELEM_CW,
     ELEM_VOICE,
     ELEM_TONE,
-    ELEM_DTMF,   /* a group of keys: cw_text holds them, ms and off_ms the timing */
+    ELEM_DTMF,   /* a group of keys: keys holds them, ms and off_ms the timing */
 } elem_type_t;
 
-/* One word in a voice element's space-separated clip list: either a real
- * clip name, or a pause ("_" = cfg->audio.voice_gap_ms default, "_NNN" =
- * NNN ms explicit — recognized only when '_' is followed solely by digits
- * or nothing, so clip names like "_TEEN" are unaffected). */
 typedef enum {
     VOICE_VAR_NONE = 0,
     VOICE_VAR_TIME,       /* {time}: the current time, in 12-hour form */
@@ -51,6 +47,10 @@ typedef enum {
                            * the word's clip holds the name */
 } voice_var_t;
 
+/* One word in a voice element's space-separated clip list: either a real
+ * clip name, or a pause ("_" = cfg->audio.voice_gap_ms default, "_NNN" =
+ * NNN ms explicit — recognized only when '_' is followed solely by digits
+ * or nothing, so clip names like "_TEEN" are unaffected). */
 typedef struct {
     bool        is_gap;
     int         gap_ms;             /* valid when is_gap; -1 = use configured default */
@@ -61,12 +61,16 @@ typedef struct {
 
 typedef struct {
     elem_type_t type;
-    /* cw */
-    char     cw_text[CFG_STR];
-    /* voice: one or more words, played back to back.
-     * `voice: THISIS _ W ONE` in the config splits into 4 words here. */
-    config_voice_word_t voice_words[CFG_MAX_VOICE_WORDS];
-    int      n_voice_words;
+    union {
+        char cw_text[CFG_STR];   /* cw */
+        char keys[CFG_STR];      /* dtmf: the keys */
+        struct {
+            /* voice: one or more words, played back to back.
+             * `voice: THISIS _ W ONE` in the config splits into 4 words here. */
+            config_voice_word_t voice_words[CFG_MAX_VOICE_WORDS];
+            int n_voice_words;
+        };
+    };
     /* tone, and dtmf */
     double   freq1;
     double   freq2;
@@ -77,7 +81,7 @@ typedef struct {
 
 typedef struct {
     char           name[CFG_NAME_STR];
-    config_elem_t  elements[CFG_MAX_ELEMENTS];
+    config_elem_t *elements;   /* nelements of them; room for CFG_MAX_ELEMENTS while read */
     int            nelements;
     int            line;   /* where it was defined, for error messages */
 } config_message_t;
@@ -333,6 +337,33 @@ typedef struct {
     char timeout_warning_message[CFG_NAME_STR];   /* again and again, mixed, near a time-out */
 } config_events_t;
 
+/* The rotating lists in [events]. Control op 33 N plays the impolite ID as LIST_IMPOLITE;
+ * LIST_NONE is a key that names no list. */
+typedef enum {
+    LIST_NONE = -2,
+    LIST_IMPOLITE = -1,
+    LIST_INITIAL_IDS,
+    LIST_MANDATORY_IDS,
+    LIST_ANXIOUS_IDS,
+    LIST_KERCHUNK_IDS,
+    LIST_TAIL_MESSAGES,
+    LIST_KERCHUNK_MESSAGES,
+    CONFIG_NLISTS
+} config_list_t;
+
+typedef struct {
+    const char *key;     /* in [events] */
+    const char *label;   /* in the log: "initial", "tail" */
+    size_t      names;   /* offsets in config_events_t */
+    size_t      count;
+    bool        id;      /* a list of IDs */
+} config_list_info_t;
+
+extern const config_list_info_t CONFIG_LISTS[CONFIG_NLISTS];
+
+int         config_list_n(const config_events_t *ev, config_list_t l);
+const char *config_list_name(const config_events_t *ev, config_list_t l, int i);
+
 typedef struct {
     char level[16];   /* "error", "warn", "info", or "debug" */
 } config_log_t;
@@ -355,8 +386,8 @@ typedef struct {
 #define CFG_MAX_DAY_RULES     8
 
 /* One setting changed by a macro. Offsets are into
- * config_t. A list keeps its text, for += and -=; anything else holds the value
- * already parsed, ready to copy in. */
+ * config_t. Everything is parsed at load: a list's names, for =, += and -=, and any
+ * other value as it is stored, ready to copy in. */
 typedef enum { OVERRIDE_SET, OVERRIDE_ADD, OVERRIDE_REMOVE } override_op_t;
 
 typedef struct {
@@ -364,8 +395,12 @@ typedef struct {
     size_t size;
     size_t count_offset;   /* for a list of names; 0 = not a list */
     override_op_t op;      /* add and remove only apply to a list */
-    bool   names;          /* value is message names, as text */
-    char   value[CFG_STR];
+    bool   names;          /* message names */
+    union {
+        char value[CFG_STR];   /* not a list: the value, parsed, ready to copy in */
+        char list[CFG_MAX_ID_ROTATION][CFG_NAME_STR];   /* a list: its names */
+    };
+    int    nnames;
 } config_override_t;
 
 /* [macros]: a named set of changes to the running settings. Executing it writes them all;
@@ -470,6 +505,10 @@ const config_macro_t *config_find_macro(const config_t *cfg, int id);
 
 void config_defaults(config_t *cfg);
 
+/* For the tests: setting i of the settings table, the default as the file writes it
+ * (NULL: empty, 0 or not set). NULL past the last. */
+const char *config_setting(size_t i, const char **section, const char **def);
+
 /* Load and validate, along with the tone catalog. Every problem found is
  * logged, not just the first. Returns 0 only if the file is entirely valid:
  * unknown settings, wrong types, out-of-range values and dangling message
@@ -484,8 +523,6 @@ void config_prune_messages(config_t *cfg);
 
 void config_free(config_t *cfg);
 
-/* Apply one schedule setting. */
-void config_apply_override(config_t *cfg, const config_override_t *o);
 
 /* Look up a message by name; returns NULL if not found or name is empty. */
 const config_message_t *config_find_message(const config_t *cfg, const char *name);
@@ -493,6 +530,17 @@ const config_message_t *config_find_message(const config_t *cfg, const char *nam
 /* The [link_ct] message for a link transmission from this repeater, or NULL: none, or
  * link.ct_by_name is off. */
 const char *config_link_ct(const config_t *cfg, const char *name);
+
+/* What goes with each link mode: its name in the log ("RX ONLY"), and the [events]
+ * messages for the reply to a link command and for the local courtesy tone. */
+const char *config_link_mode_log(link_mode_t m);
+const char *config_link_mode_name(link_mode_t m);   /* as the file writes it: "rx" */
+const char *config_link_mode_reply(const config_events_t *ev, link_mode_t m);
+const char *config_link_mode_ct(const config_events_t *ev, link_mode_t m);
+
+/* The name of a choice setting's value, as the file writes it ("flat", "cos"), or "-"
+ * for a value that is not set. */
+const char *config_choice(const char *section, const char *key, int value);
 
 /* The producer a {producer.field} word names, by the part before the dot; NULL if none. */
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var);

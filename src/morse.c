@@ -47,7 +47,7 @@ int morse_has_code(char ch)
 
 static void sbuf_append_silence_s(sbuf_t *b, double seconds)
 {
-    sbuf_append_silence(b, (size_t)(seconds * MORSE_SAMPLE_RATE));
+    sbuf_append_silence(b, (size_t)(seconds * AUDIO_RATE));
 }
 
 int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
@@ -65,6 +65,9 @@ int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
 
     sbuf_t buf = {0};
     int    first_char_in_word = 1;
+    size_t ndit, ndah;
+    int16_t *tdit = tone_render(pitch_hz, 0.0, (int)(dit * 1000.0), level, &ndit);
+    int16_t *tdah = tone_render(pitch_hz, 0.0, (int)(dah * 1000.0), level, &ndah);
 
     for (const char *p = text; *p; p++) {
         char ch = (char)toupper((unsigned char)*p);
@@ -88,16 +91,15 @@ int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
         for (int i = 0; pattern[i]; i++) {
             if (i > 0)
                 sbuf_append_silence_s(&buf, ele);
-            double dur_s = (pattern[i] == '-') ? dah : dit;
-            size_t n;
-            int16_t *tone = tone_render(pitch_hz, 0.0, (int)(dur_s * 1000.0), level, &n);
-            if (tone) {
-                sbuf_append(&buf, tone, n);
-                free(tone);
-            }
+            if (pattern[i] == '-')
+                sbuf_append(&buf, tdah, tdah ? ndah : 0);
+            else
+                sbuf_append(&buf, tdit, tdit ? ndit : 0);
         }
     }
 
+    free(tdit);
+    free(tdah);
     if (buf.len == 0) {
         free(buf.data);
         return NULL;

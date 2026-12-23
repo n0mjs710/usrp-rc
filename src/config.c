@@ -1,8 +1,10 @@
 #include "config.h"
+#include "clips.h"
+#include "crx.h"
+#include "audio.h"
 #include "ini.h"
 #include "fm_dsp.h"
 #include "log.h"
-#include "util.h"
 #include "usrp_protocol.h"
 
 #include <stdio.h>
@@ -11,131 +13,9 @@
 #include <math.h>
 #include <strings.h>
 #include <stddef.h>
-#include <stdarg.h>
 #include <errno.h>
 #include <ctype.h>
 #include <arpa/inet.h>
-
-void config_defaults(config_t *cfg)
-{
-    memset(cfg, 0, sizeof(*cfg));
-
-    strncpy(cfg->mmdvm.local_address, "127.0.0.1", sizeof(cfg->mmdvm.local_address) - 1);
-    cfg->mmdvm.local_port = 4810;
-    strncpy(cfg->mmdvm.rpt_address, "127.0.0.1", sizeof(cfg->mmdvm.rpt_address) - 1);
-    cfg->mmdvm.rpt_port = 3810;
-
-    cfg->radio.interface = RADIO_MMDVM;
-    cfg->rbnano.rx_audio         = -1;
-    cfg->rbnano.rx_access        = RX_ACCESS_COS;
-    cfg->rbnano.rx_carrier       = -1;   /* cos when used: -1 shows it was not set */
-    cfg->rbnano.rx_tone          = -1;
-    cfg->rbnano.rx_noise_open    = 5.0;
-    cfg->rbnano.rx_noise_close   = -3.0;
-    cfg->rbnano.rx_noise_strong  = 3.0;
-    cfg->rbnano.rx_noise_tail_ms = 250;
-    cfg->rbnano.rx_tone_tail_ms  = 200;
-    cfg->rbnano.rx_gain          = 1.0;
-    cfg->rbnano.rx_boost_db      = 0.0;
-    cfg->rbnano.tx_tone          = TX_TONE_NONE;
-    cfg->rbnano.tx_tone_level    = 0.1;
-    cfg->rbnano.tx_ste           = TX_STE_NONE;
-    cfg->rbnano.tx_chicken_ms    = 200;
-    cfg->rbnano.tx_audio         = -1;
-    cfg->rbnano.tx_level_db      = 0.0;
-    cfg->rbnano.tx_limit         = NAN;   /* not set: the most */
-
-    cfg->link.enabled       = true;
-    cfg->link.remote_port  = 34001;
-    cfg->link.local_port   = 34002;
-    strncpy(cfg->link.bind_address, "0.0.0.0", sizeof(cfg->link.bind_address) - 1);
-    cfg->link.codec         = LINK_CODEC_PCM;
-    cfg->link.opus_bitrate  = 8000;
-    cfg->link.opus_frame_ms = 60;
-    cfg->link.start_mode    = LINK_MODE_TX;
-    cfg->link.send_gain     = 1.0;
-    cfg->link.jitter_prefill_ms = 40;
-    cfg->link.receive_gain  = 1.0;
-    cfg->link.ct_by_name    = true;
-
-    cfg->audio.controller_gain      = 1.0;
-    cfg->audio.morse_wpm            = 20;
-    cfg->audio.morse_pitch          = 700;
-    cfg->audio.morse_level          = 0.9;
-    cfg->audio.impolite_morse_level = 0.3;
-    cfg->audio.voice_level          = 0.9;
-    cfg->audio.tone_level           = 0.5;
-    cfg->audio.voice_gap_ms         = 150;
-    cfg->audio.ste_delay_ms         = 0;
-    cfg->audio.lead_trim_ms         = 0;
-    cfg->audio.keyup_delay_ms       = 0;
-    cfg->audio.message_gap_ms       = 0;
-
-    cfg->timers.hang        = 2.5;
-    cfg->timers.ct_delay    = 0.5;
-    cfg->timers.kerchunk    = 0.5;
-    cfg->timers.timeout     = 180.0;
-    cfg->timers.link_timeout = 180.0;
-    cfg->timers.timeout_warning = 20.0;
-    cfg->timers.id_interval = 600.0;
-    cfg->timers.id_anxious  = 60.0;
-    cfg->timers.tail_every  = 0;
-    cfg->timers.tail_min_interval = 0.0;
-
-    /* Off unless asked for: it mutes repeat audio and drops the link, which an
-     * existing site shouldn't start doing just by upgrading. */
-    cfg->dtmf.enabled       = false;
-    cfg->dtmf.user_commands = true;
-    cfg->dtmf.star_unmute   = false;
-    cfg->dtmf.min_tone_ms   = 40;
-    cfg->dtmf.max_tone_ms   = 3000;
-    cfg->dtmf.interdigit_ms = 2000;
-    cfg->dtmf.end_of_tx_ms  = 4000;
-    cfg->dtmf.mute_hang_ms  = 1500;
-    /* Catalog tones (tones.conf), which always exist: one cycle each, played again and
-     * again. */
-    snprintf(cfg->dtmf.cover_message, sizeof(cfg->dtmf.cover_message), "dtmf_cover");
-    snprintf(cfg->events.timeout_warning_message, sizeof(cfg->events.timeout_warning_message),
-             "timeout_beeps");
-    cfg->dtmf.regen_tone_ms = 100;
-    cfg->dtmf.regen_gap_ms  = 100;
-    cfg->dtmf.regen_lead_ms = 200;
-    cfg->dtmf.regen_level   = 0.5;
-    /* ACC's own defaults where they exist: pad test 5, time is demo prefix 3 + 9,
-     * link is prefix 7 + 2 (receive/transmit) or 3 (off). */
-    strncpy(cfg->dtmf.pad_test_prefix, "5", sizeof(cfg->dtmf.pad_test_prefix) - 1);
-    strncpy(cfg->dtmf.time_code, "39", sizeof(cfg->dtmf.time_code) - 1);
-    strncpy(cfg->dtmf.stats_code, "38", sizeof(cfg->dtmf.stats_code) - 1);
-    strncpy(cfg->dtmf.echo_code, "30", sizeof(cfg->dtmf.echo_code) - 1);
-    strncpy(cfg->dtmf.regen_code, "31", sizeof(cfg->dtmf.regen_code) - 1);
-    strncpy(cfg->dtmf.link_on_code, "72", sizeof(cfg->dtmf.link_on_code) - 1);
-    strncpy(cfg->dtmf.link_off_code, "73", sizeof(cfg->dtmf.link_off_code) - 1);
-    strncpy(cfg->dtmf.link_rx_code, "71", sizeof(cfg->dtmf.link_rx_code) - 1);
-    strncpy(cfg->dtmf.link_status_code, "70", sizeof(cfg->dtmf.link_status_code) - 1);
-    strncpy(cfg->dtmf.read_prefix, "4", sizeof(cfg->dtmf.read_prefix) - 1);
-    /* ACC's factory prefix: known, so a new repeater works at once; the owner changes it. */
-    strncpy(cfg->dtmf.control_op_prefix, "123", sizeof(cfg->dtmf.control_op_prefix) - 1);
-    strncpy(cfg->external.dir, "/run/usrp-rc/ext", sizeof(cfg->external.dir) - 1);
-
-    strncpy(cfg->events.time_message, "time_readback", sizeof(cfg->events.time_message) - 1);
-    strncpy(cfg->events.stats_message, "stats_readback", sizeof(cfg->events.stats_message) - 1);
-    strncpy(cfg->events.echo_message, "echo_reply", sizeof(cfg->events.echo_message) - 1);
-    strncpy(cfg->events.echo_cancel_message, "echo_cancel_reply", sizeof(cfg->events.echo_cancel_message) - 1);
-    strncpy(cfg->stats.file, "/var/local/usrp-rc/stats", sizeof(cfg->stats.file) - 1);
-    strncpy(cfg->state.file, "/var/local/usrp-rc/state", sizeof(cfg->state.file) - 1);
-    strncpy(cfg->crx.socket, "/run/usrp-rc/crx.sock", sizeof(cfg->crx.socket) - 1);
-    strncpy(cfg->events.link_on_message, "link_on_reply", sizeof(cfg->events.link_on_message) - 1);
-    strncpy(cfg->events.link_off_message, "link_off_reply", sizeof(cfg->events.link_off_message) - 1);
-    strncpy(cfg->events.link_rx_message, "link_rx_reply", sizeof(cfg->events.link_rx_message) - 1);
-    strncpy(cfg->events.link_none_message, "link_none_reply", sizeof(cfg->events.link_none_message) - 1);
-    strncpy(cfg->events.repeater_up_message, "repeater_up_reply", sizeof(cfg->events.repeater_up_message) - 1);
-    strncpy(cfg->events.user_commands_on_message, "user_commands_on_reply", sizeof(cfg->events.user_commands_on_message) - 1);
-    strncpy(cfg->events.user_commands_off_message, "user_commands_off_reply", sizeof(cfg->events.user_commands_off_message) - 1);
-    strncpy(cfg->events.repeater_down_message, "repeater_down_reply", sizeof(cfg->events.repeater_down_message) - 1);
-
-
-    strncpy(cfg->log.level, "info", sizeof(cfg->log.level) - 1);
-}
 
 /* ── field table ────────────────────────────────────────────────────────
  * Every scalar setting, in one place: where it lives in the file, where it
@@ -162,11 +42,21 @@ typedef struct {
     double             min, max;  /* FT_INT / FT_DOUBLE only */
     const char *const *choices;   /* FT_ENUM, or restricts an FT_STR; NULL-terminated */
     size_t             count_offset;
+    const char        *def;       /* the default, as the file writes it; NULL = empty or 0,
+                                   * and for FT_ENUM not set (-1) */
 } field_t;
 
 static const char *const CODEC_CHOICES[]  = {"pcm", "opus", NULL};       /* link_codec_t order */
 static const char *const AUTO_OFF_CHOICES[] = {"idle", "absolute", NULL};  /* link_auto_off_mode_t order */
 static const char *const LINK_MODE_CHOICES[] = {"off", "rx", "tx", NULL};  /* link_mode_t order */
+
+#define EV(m) offsetof(config_events_t, m)
+static const struct { const char *log; size_t reply, ct; } LINK_MODES[] = {
+    [LINK_MODE_OFF] = {"OFF",     EV(link_off_message), EV(ct_link_off_message)},
+    [LINK_MODE_RX]  = {"RX ONLY", EV(link_rx_message),  EV(ct_link_rx_message)},
+    [LINK_MODE_TX]  = {"ON (TX)", EV(link_on_message),  EV(ct_link_on_message)},
+};
+#undef EV
 static const char *const LEVEL_CHOICES[]  = {"error", "warn", "info", "debug", NULL};
 static const char *const INTERFACE_CHOICES[] = {"mmdvm", "rb-nano", NULL};
 static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
@@ -177,152 +67,154 @@ static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
 static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "reverse_180", NULL};
 
 #define MEMBER_SIZE(type, m) sizeof(((type *)0)->m)
-#define FIELD(sec, k, ft, m, lo, hi) \
-    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), lo, hi, NULL, 0}
-#define STR(sec, k, m)      FIELD(sec, k, FT_STR, m, 0, 0)
-#define PORT(sec, k, m)     FIELD(sec, k, FT_PORT, m, 0, 0)
-#define BOOL(sec, k, m)     FIELD(sec, k, FT_BOOL, m, 0, 0)
-#define INT(sec, k, m, lo, hi)  FIELD(sec, k, FT_INT, m, lo, hi)
-#define DBL(sec, k, m, lo, hi)  FIELD(sec, k, FT_DOUBLE, m, lo, hi)
-#define CHOICE(sec, k, ft, m, c) \
-    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, c, 0}
+#define FIELD(sec, k, ft, m, lo, hi, def) \
+    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), lo, hi, NULL, 0, def}
+#define STR(sec, k, m, def)          FIELD(sec, k, FT_STR, m, 0, 0, def)
+#define PORT(sec, k, m, def)         FIELD(sec, k, FT_PORT, m, 0, 0, def)
+#define BOOL(sec, k, m, def)         FIELD(sec, k, FT_BOOL, m, 0, 0, def)
+#define INT(sec, k, m, lo, hi, def)  FIELD(sec, k, FT_INT, m, lo, hi, def)
+#define DBL(sec, k, m, lo, hi, def)  FIELD(sec, k, FT_DOUBLE, m, lo, hi, def)
+#define CHOICE(sec, k, ft, m, c, def) \
+    {sec, k, ft, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, c, 0, def}
 #define NAMES(k, m, cnt) \
     {"events", k, FT_NAME_LIST, offsetof(config_t, m), MEMBER_SIZE(config_t, m), 0, 0, NULL, \
-     offsetof(config_t, cnt)}
+     offsetof(config_t, cnt), NULL}
 
 static const field_t FIELDS[] = {
-    STR("",       "callsign",    callsign),
-    CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES),
+    STR("",       "callsign",    callsign, NULL),
+    CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES, "info"),
 
-    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES),
+    CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES, "mmdvm"),
 
-    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES),
-    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES),
-    CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES),
-    CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES),
-    DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300),
-    DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0),
-    DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60),
-    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0),
-    DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60),
-    INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000),
-    INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000),
-    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6),
-    DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10),
-    CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES),
-    DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300),
-    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3),
-    CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES),
-    INT("rb-nano", "tx_chicken_ms",    rbnano.tx_chicken_ms, 20, 1000),
-    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES),
-    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0),
-    DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0),
+    CHOICE("rb-nano", "rx_audio",   FT_ENUM, rbnano.rx_audio,   AUDIO_CHOICES, NULL),
+    CHOICE("rb-nano", "rx_access",  FT_ENUM, rbnano.rx_access,  RX_ACCESS_CHOICES, "cos"),
+    CHOICE("rb-nano", "rx_carrier", FT_ENUM, rbnano.rx_carrier, RX_CARRIER_CHOICES, NULL),
+    CHOICE("rb-nano", "rx_tone",    FT_ENUM, rbnano.rx_tone,    RX_TONE_CHOICES, NULL),
+    DBL("rb-nano", "rx_tone_hz",       rbnano.rx_tone_hz, 0, 300, NULL),
+    DBL("rb-nano", "rx_noise_ref",     rbnano.rx_noise_ref, -120, 0, NULL),
+    DBL("rb-nano", "rx_noise_open",    rbnano.rx_noise_open, 0, 60, "5"),
+    DBL("rb-nano", "rx_noise_close",   rbnano.rx_noise_close, -60, 0, "-3"),
+    DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
+    INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
+    INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
+    DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
+    DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
+    CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),
+    DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300, NULL),
+    DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3, "0.1"),
+    CHOICE("rb-nano", "tx_ste",     FT_ENUM, rbnano.tx_ste,     TX_STE_CHOICES, "none"),
+    INT("rb-nano", "tx_chicken_ms",    rbnano.tx_chicken_ms, 20, 1000, "200"),
+    CHOICE("rb-nano", "tx_audio",   FT_ENUM, rbnano.tx_audio,   AUDIO_CHOICES, NULL),
+    DBL("rb-nano", "tx_limit",         rbnano.tx_limit, -30, 0, NULL),
+    DBL("rb-nano", "tx_level_db",      rbnano.tx_level_db, -30, 0, "0"),
 
-    STR("mmdvm",  "local_address", mmdvm.local_address),
-    PORT("mmdvm", "local_port",    mmdvm.local_port),
-    STR("mmdvm",  "rpt_address",   mmdvm.rpt_address),
-    PORT("mmdvm", "rpt_port",      mmdvm.rpt_port),
+    STR("mmdvm",  "local_address", mmdvm.local_address, "127.0.0.1"),
+    PORT("mmdvm", "local_port",    mmdvm.local_port, "4810"),
+    STR("mmdvm",  "rpt_address",   mmdvm.rpt_address, "127.0.0.1"),
+    PORT("mmdvm", "rpt_port",      mmdvm.rpt_port, "3810"),
 
-    BOOL("link", "enabled",       link.enabled),
-    STR("link",  "remote_host",   link.remote_host),
-    PORT("link", "remote_port",   link.remote_port),
-    PORT("link", "local_port",    link.local_port),
-    STR("link",  "bind_address",  link.bind_address),
-    CHOICE("link", "codec", FT_ENUM, link.codec, CODEC_CHOICES),
-    INT("link",  "opus_bitrate",  link.opus_bitrate, 4000, 64000),
-    INT("link",  "opus_frame_ms", link.opus_frame_ms, 20, 60),
-    CHOICE("link", "start_mode", FT_ENUM, link.start_mode, LINK_MODE_CHOICES),
-    INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080),
-    CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES),
-    DBL("link",  "send_gain",     link.send_gain, 0, 10),
-    INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300),
-    DBL("link",  "receive_gain",  link.receive_gain, 0, 10),
-    STR("link",  "name",          link.name),
-    STR("link",  "passphrase",    link.passphrase),
-    BOOL("link", "ct_by_name",    link.ct_by_name),
+    BOOL("link", "enabled",       link.enabled, "true"),
+    STR("link",  "remote_host",   link.remote_host, NULL),
+    PORT("link", "remote_port",   link.remote_port, "34001"),
+    PORT("link", "local_port",    link.local_port, "34002"),
+    STR("link",  "bind_address",  link.bind_address, "0.0.0.0"),
+    CHOICE("link", "codec", FT_ENUM, link.codec, CODEC_CHOICES, "pcm"),
+    INT("link",  "opus_bitrate",  link.opus_bitrate, 4000, 64000, "8000"),
+    INT("link",  "opus_frame_ms", link.opus_frame_ms, 20, 60, "60"),
+    CHOICE("link", "start_mode", FT_ENUM, link.start_mode, LINK_MODE_CHOICES, "tx"),
+    INT("link",  "auto_off_min",  link.auto_off_min, 0, 10080, "0"),
+    CHOICE("link", "auto_off_mode", FT_ENUM, link.auto_off_mode, AUTO_OFF_CHOICES, "idle"),
+    DBL("link",  "send_gain",     link.send_gain, 0, 10, "1.0"),
+    INT("link",  "jitter_prefill_ms", link.jitter_prefill_ms, 0, 300, "40"),
+    DBL("link",  "receive_gain",  link.receive_gain, 0, 10, "1.0"),
+    STR("link",  "name",          link.name, NULL),
+    STR("link",  "passphrase",    link.passphrase, NULL),
+    BOOL("link", "ct_by_name",    link.ct_by_name, "true"),
 
     /* Generous on purpose: these catch typos and nonsense, not unusual sites.
      * Tone and sample scaling clamp to full scale, so >1.0 is legal but clips. */
-    DBL("audio",  "controller_gain",      audio.controller_gain, 0, 10),
-    INT("audio",  "morse_wpm",            audio.morse_wpm, 5, 60),
-    INT("audio",  "morse_pitch",          audio.morse_pitch, 100, 3400),
-    DBL("audio",  "morse_level",          audio.morse_level, 0, 2),
-    DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2),
-    DBL("audio",  "voice_level",          audio.voice_level, 0, 2),
-    DBL("audio",  "tone_level",           audio.tone_level, 0, 2),
-    INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000),
-    INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000),
-    INT("audio",  "lead_trim_ms",         audio.lead_trim_ms, 0, 2000),
-    INT("audio",  "keyup_delay_ms",       audio.keyup_delay_ms, 0, 10000),
-    INT("audio",  "message_gap_ms",       audio.message_gap_ms, 0, 10000),
+    DBL("audio",  "controller_gain",      audio.controller_gain, 0, 10, "1.0"),
+    INT("audio",  "morse_wpm",            audio.morse_wpm, 5, 60, "20"),
+    INT("audio",  "morse_pitch",          audio.morse_pitch, 100, 3400, "700"),
+    DBL("audio",  "morse_level",          audio.morse_level, 0, 2, "0.9"),
+    DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2, "0.3"),
+    DBL("audio",  "voice_level",          audio.voice_level, 0, 2, "0.9"),
+    DBL("audio",  "tone_level",           audio.tone_level, 0, 2, "0.5"),
+    INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000, "150"),
+    INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000, "0"),
+    INT("audio",  "lead_trim_ms",         audio.lead_trim_ms, 0, 2000, "0"),
+    INT("audio",  "keyup_delay_ms",       audio.keyup_delay_ms, 0, 10000, "0"),
+    INT("audio",  "message_gap_ms",       audio.message_gap_ms, 0, 10000, "0"),
 
-    DBL("timers", "hang",        timers.hang, 0, 600),
-    DBL("timers", "ct_delay",    timers.ct_delay, 0, 60),
-    DBL("timers", "kerchunk",    timers.kerchunk, 0, 60),
-    DBL("timers", "timeout",     timers.timeout, 0, 3600),   /* 0 = off */
-    DBL("timers", "link_timeout", timers.link_timeout, 0, 3600),
-    DBL("timers", "timeout_warning", timers.timeout_warning, 0, 3600),   /* 0 = off */
-    DBL("timers", "id_interval", timers.id_interval, 1, 86400),
-    DBL("timers", "id_anxious",  timers.id_anxious, 0, 3600),
-    INT("timers", "tail_every",  timers.tail_every, 0, 1000),
-    DBL("timers", "tail_min_interval", timers.tail_min_interval, 0, 86400),
+    DBL("timers", "hang",        timers.hang, 0, 600, "2.5"),
+    DBL("timers", "ct_delay",    timers.ct_delay, 0, 60, "0.5"),
+    DBL("timers", "kerchunk",    timers.kerchunk, 0, 60, "0.5"),
+    DBL("timers", "timeout",     timers.timeout, 0, 3600, "180"),   /* 0 = off */
+    DBL("timers", "link_timeout", timers.link_timeout, 0, 3600, "180"),
+    DBL("timers", "timeout_warning", timers.timeout_warning, 0, 3600, "20"),   /* 0 = off */
+    DBL("timers", "id_interval", timers.id_interval, 1, 86400, "600"),
+    DBL("timers", "id_anxious",  timers.id_anxious, 0, 3600, "60"),
+    INT("timers", "tail_every",  timers.tail_every, 0, 1000, "0"),
+    DBL("timers", "tail_min_interval", timers.tail_min_interval, 0, 86400, "0"),
 
-    BOOL("dtmf", "enabled",       dtmf.enabled),
-    BOOL("dtmf", "user_commands", dtmf.user_commands),
-    BOOL("dtmf", "star_unmute",   dtmf.star_unmute),
-    INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000),
-    INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000),
-    INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000),
-    INT("dtmf",  "end_of_tx_ms",  dtmf.end_of_tx_ms, 100, 600000),
-    INT("dtmf",  "mute_hang_ms",  dtmf.mute_hang_ms, 0, 60000),
-    STR("dtmf",  "cover_message", dtmf.cover_message),
-    STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix),
-    STR("dtmf",  "time_code",     dtmf.time_code),
-    STR("dtmf",  "stats_code",    dtmf.stats_code),
-    STR("dtmf",  "echo_code",     dtmf.echo_code),
-    STR("dtmf",  "link_on_code",  dtmf.link_on_code),
-    STR("dtmf",  "link_off_code", dtmf.link_off_code),
-    STR("dtmf",  "link_rx_code",  dtmf.link_rx_code),
-    STR("dtmf",  "link_status_code", dtmf.link_status_code),
-    STR("dtmf",  "control_op_prefix", dtmf.control_op_prefix),
-    STR("dtmf",  "regen_code",    dtmf.regen_code),
-    STR("dtmf",  "read_prefix",   dtmf.read_prefix),
-    INT("dtmf",  "regen_tone_ms", dtmf.regen_tone_ms, 40, 1000),
-    INT("dtmf",  "regen_gap_ms",  dtmf.regen_gap_ms, 40, 1000),
-    INT("dtmf",  "regen_lead_ms", dtmf.regen_lead_ms, 0, 2000),
-    DBL("dtmf",  "regen_level",   dtmf.regen_level, 0, 1),
+    BOOL("dtmf", "enabled",       dtmf.enabled, "false"),
+    BOOL("dtmf", "user_commands", dtmf.user_commands, "true"),
+    BOOL("dtmf", "star_unmute",   dtmf.star_unmute, "false"),
+    INT("dtmf",  "min_tone_ms",   dtmf.min_tone_ms, 30, 1000, "40"),
+    INT("dtmf",  "max_tone_ms",   dtmf.max_tone_ms, 100, 60000, "3000"),
+    INT("dtmf",  "interdigit_ms", dtmf.interdigit_ms, 100, 60000, "2000"),
+    INT("dtmf",  "end_of_tx_ms",  dtmf.end_of_tx_ms, 100, 600000, "4000"),
+    INT("dtmf",  "mute_hang_ms",  dtmf.mute_hang_ms, 0, 60000, "1500"),
+    STR("dtmf",  "cover_message", dtmf.cover_message, "dtmf_cover"),
+    STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix, "5"),
+    STR("dtmf",  "time_code",     dtmf.time_code, "39"),
+    STR("dtmf",  "stats_code",    dtmf.stats_code, "38"),
+    STR("dtmf",  "echo_code",     dtmf.echo_code, "30"),
+    STR("dtmf",  "link_on_code",  dtmf.link_on_code, "72"),
+    STR("dtmf",  "link_off_code", dtmf.link_off_code, "73"),
+    STR("dtmf",  "link_rx_code",  dtmf.link_rx_code, "71"),
+    STR("dtmf",  "link_status_code", dtmf.link_status_code, "70"),
+    STR("dtmf",  "control_op_prefix", dtmf.control_op_prefix, "123"),
+    STR("dtmf",  "regen_code",    dtmf.regen_code, "31"),
+    STR("dtmf",  "read_prefix",   dtmf.read_prefix, "4"),
+    INT("dtmf",  "regen_tone_ms", dtmf.regen_tone_ms, 40, 1000, "100"),
+    INT("dtmf",  "regen_gap_ms",  dtmf.regen_gap_ms, 40, 1000, "100"),
+    INT("dtmf",  "regen_lead_ms", dtmf.regen_lead_ms, 0, 2000, "200"),
+    DBL("dtmf",  "regen_level",   dtmf.regen_level, 0, 1, "0.5"),
 
-    STR("stats", "file", stats.file),
-    STR("state", "file", state.file),
-    STR("crx",   "socket", crx.socket),
+    STR("stats", "file", stats.file, STATEDIR "/stats"),
+    STR("state", "file", state.file, STATEDIR "/state"),
+    STR("crx",   "socket", crx.socket, CRX_SOCKET),
+    /* read_external() reads it, with the producers, and checks the path */
+    STR("external", "dir", external.dir, "/run/usrp-rc/ext"),
 
-    STR("events", "startup_message",        events.startup_message),
+    STR("events", "startup_message",        events.startup_message, NULL),
     NAMES("initial_ids",   events.initial_ids,   events.n_initial_ids),
     NAMES("mandatory_ids", events.mandatory_ids, events.n_mandatory_ids),
     NAMES("anxious_ids",   events.anxious_ids,   events.n_anxious_ids),
     NAMES("kerchunk_ids",  events.kerchunk_ids,  events.n_kerchunk_ids),
-    STR("events", "impolite_id",            events.impolite_id),
-    STR("events", "ct_link_on_message",             events.ct_link_on_message),
-    STR("events", "ct_link_message",        events.ct_link_message),
-    STR("events", "ct_link_off_message",    events.ct_link_off_message),
-    STR("events", "ct_link_rx_message",     events.ct_link_rx_message),
+    STR("events", "impolite_id",            events.impolite_id, NULL),
+    STR("events", "ct_link_on_message",             events.ct_link_on_message, NULL),
+    STR("events", "ct_link_message",        events.ct_link_message, NULL),
+    STR("events", "ct_link_off_message",    events.ct_link_off_message, NULL),
+    STR("events", "ct_link_rx_message",     events.ct_link_rx_message, NULL),
     NAMES("tail_messages", events.tail_messages, events.n_tail_messages),
     NAMES("kerchunk_messages", events.kerchunk_messages, events.n_kerchunk_messages),
-    STR("events", "time_message",           events.time_message),
-    STR("events", "stats_message",          events.stats_message),
-    STR("events", "echo_message",           events.echo_message),
-    STR("events", "echo_cancel_message",    events.echo_cancel_message),
-    STR("events", "link_on_message",        events.link_on_message),
-    STR("events", "link_off_message",       events.link_off_message),
-    STR("events", "link_rx_message",        events.link_rx_message),
-    STR("events", "link_none_message",      events.link_none_message),
-    STR("events", "repeater_up_message",    events.repeater_up_message),
-    STR("events", "user_commands_on_message",  events.user_commands_on_message),
-    STR("events", "user_commands_off_message", events.user_commands_off_message),
-    STR("events", "repeater_down_message",  events.repeater_down_message),
-    STR("events", "timeout_message",        events.timeout_message),
-    STR("events", "timeout_cancel_message", events.timeout_cancel_message),
-    STR("events", "timeout_warning_message", events.timeout_warning_message),
+    STR("events", "time_message",           events.time_message, "time_readback"),
+    STR("events", "stats_message",          events.stats_message, "stats_readback"),
+    STR("events", "echo_message",           events.echo_message, "echo_reply"),
+    STR("events", "echo_cancel_message",    events.echo_cancel_message, "echo_cancel_reply"),
+    STR("events", "link_on_message",        events.link_on_message, "link_on_reply"),
+    STR("events", "link_off_message",       events.link_off_message, "link_off_reply"),
+    STR("events", "link_rx_message",        events.link_rx_message, "link_rx_reply"),
+    STR("events", "link_none_message",      events.link_none_message, "link_none_reply"),
+    STR("events", "repeater_up_message",    events.repeater_up_message, "repeater_up_reply"),
+    STR("events", "user_commands_on_message",  events.user_commands_on_message, "user_commands_on_reply"),
+    STR("events", "user_commands_off_message", events.user_commands_off_message, "user_commands_off_reply"),
+    STR("events", "repeater_down_message",  events.repeater_down_message, "repeater_down_reply"),
+    STR("events", "timeout_message",        events.timeout_message, NULL),
+    STR("events", "timeout_cancel_message", events.timeout_cancel_message, NULL),
+    STR("events", "timeout_warning_message", events.timeout_warning_message, "timeout_beeps"),
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
@@ -343,12 +235,8 @@ static const char *const ELEM_TYPES[] = {"cw", "voice", "tone", "dtmf", NULL};
 /* Searched in order, like the vocab directories: a working-directory copy
  * for running from a source tree, then the installed one. */
 static const char *const TONE_CATALOGS[] = {
-    "tones.conf", "/usr/local/share/usrp-rc/tones.conf",
+    "tones.conf", DATADIR "/tones.conf",
 };
-
-/* ── error reporting ────────────────────────────────────────────────────── */
-
-
 
 static void make_path(char *buf, size_t bufsz, const char *section, const char *key)
 {
@@ -422,9 +310,6 @@ static void err_unknown_setting(const char *section, const char *key)
     }
 }
 
-/* ── reading the file ───────────────────────────────────────────────────── */
-
-
 /* ── field reading ──────────────────────────────────────────────────────── */
 
 static void err_choices(const char *path, const char *got, const char *const *choices)
@@ -459,10 +344,32 @@ static bool parse_double(const char *s, double *out)
     return s[0] && !*end;
 }
 
-static void read_name_list(const char *value, const char *path, const field_t *f, config_t *cfg)
+/* A name of a message, a macro or a schedule entry fits in CFG_NAME_STR; else an error. */
+static bool name_fits(const char *name, const char *path)
 {
-    char (*dst)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])((char *)cfg + f->offset);
-    int max = (int)(f->size / CFG_NAME_STR);
+    if (strlen(name) < CFG_NAME_STR)
+        return true;
+    ini_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
+    return false;
+}
+
+/* A setting that holds one message name, copied into out; else an error. */
+static bool read_message_name(const char *value, const char *path, char out[CFG_NAME_STR])
+{
+    if (!value[0] || strpbrk(value, " \t,")) {
+        ini_err("%s: needs one message name\n", path);
+        return false;
+    }
+    if (!name_fits(value, path))
+        return false;
+    strcpy(out, value);
+    return true;
+}
+
+/* Names separated by commas into out, up to max of them: an [events] list or a macro's
+ * list value. Each problem is an error at path. Returns how many. */
+static int parse_names(const char *value, const char *path, int max, char (*out)[CFG_NAME_STR])
+{
     char *copy = strdup(value);
     char *save = NULL;
     int count = 0, seen = 0;
@@ -477,15 +384,19 @@ static void read_name_list(const char *value, const char *path, const field_t *f
         if (!len)
             continue;
         seen++;
-        if (strlen(tok) >= CFG_NAME_STR)
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, tok, CFG_NAME_STR - 1);
-        else if (count < max)
-            strcpy(dst[count++], tok);
+        if (name_fits(tok, path) && count < max)
+            strcpy(out[count++], tok);
     }
     if (seen > max)
         ini_err("%s: has %d entries (max %d)\n", path, seen, max);
-    *(int *)((char *)cfg + f->count_offset) = count;
     free(copy);
+    return count;
+}
+
+static void read_name_list(const char *value, const char *path, const field_t *f, config_t *cfg)
+{
+    char (*dst)[CFG_NAME_STR] = (char (*)[CFG_NAME_STR])((char *)cfg + f->offset);
+    *(int *)((char *)cfg + f->count_offset) = parse_names(value, path, (int)(f->size / CFG_NAME_STR), dst);
 }
 
 static void read_field(const char *value, const char *path, const field_t *f, config_t *cfg)
@@ -551,6 +462,33 @@ static void read_field(const char *value, const char *path, const field_t *f, co
     }
 }
 
+/* Every default comes from FIELDS, read as a line of the file would be, so it is held
+ * to the same range. A choice with no default is not set (-1). */
+void config_defaults(config_t *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    for (size_t i = 0; i < NFIELDS; i++) {
+        const field_t *f = &FIELDS[i];
+        if (f->def) {
+            char path[96];
+            make_path(path, sizeof(path), f->section, f->key);
+            read_field(f->def, path, f, cfg);
+        } else if (f->type == FT_ENUM) {
+            *(int *)((char *)cfg + f->offset) = -1;
+        }
+    }
+    cfg->rbnano.tx_limit = NAN;   /* not set: the most */
+}
+
+const char *config_setting(size_t i, const char **section, const char **def)
+{
+    if (i >= NFIELDS)
+        return NULL;
+    *section = FIELDS[i].section;
+    *def = FIELDS[i].def;
+    return FIELDS[i].key;
+}
+
 /* read_NN in [dtmf]: the message the read prefix plays for keys NN. Returns false if
  * the key isn't of that form. */
 static bool read_slot(const ini_entry_t *e, config_t *cfg)
@@ -559,13 +497,9 @@ static bool read_slot(const ini_entry_t *e, config_t *cfg)
     if (strcmp(e->section, "dtmf") != 0 || strncmp(k, "read_", 5) != 0
         || !isdigit((unsigned char)k[5]) || !isdigit((unsigned char)k[6]) || k[7])
         return false;
-    char *slot = cfg->dtmf.read_messages[(k[5] - '0') * 10 + (k[6] - '0')];
-    if (!e->value[0] || strpbrk(e->value, " \t,"))
-        ini_err("dtmf.%s: needs one message name\n", k);
-    else if (strlen(e->value) >= CFG_NAME_STR)
-        ini_err("dtmf.%s: '%s' is too long (max %d characters)\n", k, e->value, CFG_NAME_STR - 1);
-    else
-        strcpy(slot, e->value);
+    char path[16];
+    snprintf(path, sizeof(path), "dtmf.%s", k);
+    read_message_name(e->value, path, cfg->dtmf.read_messages[(k[5] - '0') * 10 + (k[6] - '0')]);
     return true;
 }
 
@@ -622,21 +556,15 @@ static void read_link_ct(const ini_t *es, config_t *cfg)
                     path, USRP_NAME_MAX);
             continue;
         }
-        if (!e->value[0] || strpbrk(e->value, " \t,")) {
-            ini_err("%s: needs one message name\n", path);
-            continue;
-        }
-        if (strlen(e->value) >= CFG_NAME_STR) {
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, e->value, CFG_NAME_STR - 1);
-            continue;
-        }
         if (cfg->nlink_cts == CFG_MAX_LINK_CTS) {
             ini_err("%s: more than %d repeaters\n", path, CFG_MAX_LINK_CTS);
             continue;
         }
-        config_link_ct_t *c = &cfg->link_cts[cfg->nlink_cts++];
+        config_link_ct_t *c = &cfg->link_cts[cfg->nlink_cts];
+        if (!read_message_name(e->value, path, c->message))
+            continue;
         strcpy(c->name, e->key);
-        strcpy(c->message, e->value);
+        cfg->nlink_cts++;
     }
     ini_line = 0;
 }
@@ -698,16 +626,43 @@ static void read_external(const ini_t *es, config_t *cfg)
             ini_err("%s: after the lifetime, only one message name\n", path);
             continue;
         }
-        if (fallback && strlen(fallback) >= CFG_NAME_STR) {
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, fallback, CFG_NAME_STR - 1);
+        if (fallback && !name_fits(fallback, path))
             continue;
-        }
         p->lifetime_s = (int)secs;
         if (fallback)
             strcpy(p->fallback, fallback);
         x->nproducers++;
     }
     ini_line = 0;
+}
+
+const char *config_link_mode_log(link_mode_t m)
+{
+    return LINK_MODES[m].log;
+}
+
+const char *config_link_mode_name(link_mode_t m)
+{
+    return LINK_MODE_CHOICES[m];
+}
+
+const char *config_link_mode_reply(const config_events_t *ev, link_mode_t m)
+{
+    return (const char *)ev + LINK_MODES[m].reply;
+}
+
+const char *config_link_mode_ct(const config_events_t *ev, link_mode_t m)
+{
+    return (const char *)ev + LINK_MODES[m].ct;
+}
+
+const char *config_choice(const char *section, const char *key, int value)
+{
+    for (size_t i = 0; i < NFIELDS; i++)
+        if (FIELDS[i].choices && strcmp(FIELDS[i].section, section) == 0
+            && strcmp(FIELDS[i].key, key) == 0)
+            return value >= 0 ? FIELDS[i].choices[value] : "-";
+    return "?";
 }
 
 const config_producer_t *config_find_producer(const config_t *cfg, const char *var)
@@ -832,23 +787,17 @@ static void add_voice_clip(config_elem_t *elem, const char *path, const char *cl
     config_voice_word_t *w = new_voice_word(elem, path);
     if (!w)
         return;
-    if (strlen(clip) >= sizeof(w->clip)) {
-        ini_err("%s: clip name '%s' is too long (max %zu characters)\n", path, clip, sizeof(w->clip) - 1);
-        return;
-    }
-    strcpy(w->clip, clip);
+    if (name_fits(clip, path))
+        strcpy(w->clip, clip);
 }
 
 /* Spell the callsign the way it's spoken: letters are their own clips, digits
  * are ZERO..NINE. */
 static void add_voice_callsign(config_elem_t *elem, const char *path, const char *callsign)
 {
-    static const char *const DIGITS[] = {
-        "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
-    };
     for (const char *p = callsign; *p; p++) {
         char letter[2] = {*p, '\0'};
-        add_voice_clip(elem, path, isdigit((unsigned char)*p) ? DIGITS[*p - '0'] : letter);
+        add_voice_clip(elem, path, isdigit((unsigned char)*p) ? NUMBER_CLIPS[*p - '0'] : letter);
     }
 }
 
@@ -924,7 +873,7 @@ static void read_voice(char *words, const char *path, const config_t *cfg, confi
                 snprintf(w->clip, sizeof(w->clip), "%.*s", (int)(len - 6), tok + 5);
             }
         } else if (strchr(tok, '{')) {
-            ini_err("%s: unknown placeholder '%s' (see MANUAL.md 7.5 for the list; each must be its own word)\n",
+            ini_err("%s: unknown placeholder '%s' (see MANUAL.md 7.7 for the list; each must be its own word)\n",
                     path, tok);
         } else if (parse_voice_gap(tok, &gap_ms)) {
             if (gap_ms > 60000)
@@ -988,11 +937,11 @@ static bool parse_tone(const char *tok, config_elem_t *elem)
 static bool parse_dtmf(const char *tok, config_elem_t *elem)
 {
     size_t n = strspn(tok, "0123456789ABCDabcd*#");
-    if (n == 0 || n >= sizeof(elem->cw_text))
+    if (n == 0 || n >= sizeof(elem->keys))
         return false;
     for (size_t i = 0; i < n; i++)
-        elem->cw_text[i] = (char)toupper((unsigned char)tok[i]);
-    elem->cw_text[n] = '\0';
+        elem->keys[i] = (char)toupper((unsigned char)tok[i]);
+    elem->keys[n] = '\0';
     elem->ms = elem->off_ms = -1;
     elem->amp = -1.0;
     const char *p = tok + n;
@@ -1122,23 +1071,51 @@ static void read_message_part(char *part, const char *path, bool catalog,
     }
 }
 
+/* An empty message named `name`, with room for CFG_MAX_ELEMENTS while it is read; see
+ * message_fit(). A site message may replace a catalog tone by reusing its name. */
 static config_message_t *message_slot(config_t *cfg, const char *name, int n_catalog, const char *path)
 {
-    /* A site message may replace a catalog tone by reusing its name. */
-    for (int i = 0; i < n_catalog; i++)
+    config_message_t *m = NULL;
+    bool added = false;
+    for (int i = 0; i < n_catalog && !m; i++)
         if (strcmp(cfg->messages[i].name, name) == 0)
-            return &cfg->messages[i];
-    if (cfg->nmessages == cfg->messages_cap) {
-        int cap = cfg->messages_cap ? cfg->messages_cap * 2 : 64;
-        config_message_t *grown = realloc(cfg->messages, (size_t)cap * sizeof(*grown));
-        if (!grown) {
-            ini_err("%s: out of memory\n", path);
-            return NULL;
+            m = &cfg->messages[i];
+    if (m) {
+        free(m->elements);
+    } else {
+        if (cfg->nmessages == cfg->messages_cap) {
+            int cap = cfg->messages_cap ? cfg->messages_cap * 2 : 64;
+            config_message_t *grown = realloc(cfg->messages, (size_t)cap * sizeof(*grown));
+            if (!grown) {
+                ini_err("%s: out of memory\n", path);
+                return NULL;
+            }
+            cfg->messages = grown;
+            cfg->messages_cap = cap;
         }
-        cfg->messages = grown;
-        cfg->messages_cap = cap;
+        m = &cfg->messages[cfg->nmessages++];
+        added = true;
     }
-    return &cfg->messages[cfg->nmessages++];
+    memset(m, 0, sizeof(*m));
+    snprintf(m->name, sizeof(m->name), "%s", name);
+    m->elements = calloc(CFG_MAX_ELEMENTS, sizeof(config_elem_t));
+    if (!m->elements) {
+        ini_err("%s: out of memory\n", path);
+        if (added)
+            cfg->nmessages--;
+        return NULL;
+    }
+    return m;
+}
+
+/* Read: the message keeps only the elements it has. */
+static void message_fit(config_message_t *m)
+{
+    if (m->nelements > CFG_MAX_ELEMENTS)
+        m->nelements = CFG_MAX_ELEMENTS;
+    config_elem_t *fit = realloc(m->elements, (size_t)(m->nelements ? m->nelements : 1) * sizeof(*fit));
+    if (fit)
+        m->elements = fit;
 }
 
 static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
@@ -1153,10 +1130,8 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
 
         char path[64];
         snprintf(path, sizeof(path), "messages.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (!e->value[0]) {
             ini_err("%s: has no content\n", path);
             continue;
@@ -1164,8 +1139,6 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
         config_message_t *out = message_slot(cfg, e->key, n_catalog, path);
         if (!out)
             continue;
-        memset(out, 0, sizeof(*out));
-        strcpy(out->name, e->key);
         out->line = e->line;
 
         char *copy = strdup(e->value);
@@ -1180,8 +1153,7 @@ static void read_messages(const ini_t *es, config_t *cfg, bool catalog)
             rest = bar + 1;
         }
         free(copy);
-        if (out->nelements > CFG_MAX_ELEMENTS)
-            out->nelements = CFG_MAX_ELEMENTS;
+        message_fit(out);
     }
     ini_line = 0;
 }
@@ -1210,9 +1182,8 @@ static void load_builtin_messages(config_t *cfg)
         config_message_t *m = message_slot(cfg, BUILTIN[i].name, 0, BUILTIN[i].name);
         if (!m)
             return;
-        memset(m, 0, sizeof(*m));
-        strcpy(m->name, BUILTIN[i].name);
         read_voice(words, BUILTIN[i].name, cfg, m);
+        message_fit(m);
     }
 }
 
@@ -1267,6 +1238,9 @@ static int parse_ordinal(const char *tok, const char **rest)
     return n;
 }
 
+/* In tm_wday order. */
+static const char *const WEEKDAYS[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+
 static int name_index(const char *const *names, int n, const char *text)
 {
     for (int i = 0; i < n; i++)
@@ -1277,7 +1251,6 @@ static int name_index(const char *const *names, int n, const char *text)
 
 static bool parse_day_rule(const char *tok, config_day_rule_t *rule)
 {
-    static const char *const WEEKDAYS[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
     static const char *const MONTHS[] = {"jan", "feb", "mar", "apr", "may", "jun",
                                          "jul", "aug", "sep", "oct", "nov", "dec"};
     /* February allows the 29th, which matches in leap years. */
@@ -1321,7 +1294,6 @@ static bool parse_day_rule(const char *tok, config_day_rule_t *rule)
 
 static bool parse_days(const char *text, config_schedule_t *out)
 {
-    static const char *const NAMES[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
     char copy[CFG_STR];
     if (snprintf(copy, sizeof(copy), "%s", text) >= (int)sizeof(copy))
         return false;
@@ -1329,7 +1301,7 @@ static bool parse_days(const char *text, config_schedule_t *out)
     out->nrules = 0;
     char *save = NULL;
     for (char *tok = strtok_r(copy, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-        int wday = name_index(NAMES, 7, tok);
+        int wday = name_index(WEEKDAYS, 7, tok);
         if (strcasecmp(tok, "daily") == 0) {
             out->days |= 0x7Fu;
         } else if (strcasecmp(tok, "weekdays") == 0) {
@@ -1373,7 +1345,8 @@ static bool parse_window(const char *text, int *start, int *end)
 /* Why a setting can't go in a macro, or NULL if it can. */
 static const char *not_in_macro(const field_t *f)
 {
-    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx", NULL};
+    static const char *const STARTUP_SECTIONS[] = {"", "log", "radio", "mmdvm", "rb-nano", "link", "stats", "state", "crx",
+                                                   "external", NULL};
     static const char *const STARTUP_KEYS[] = {
         "dtmf.enabled", "dtmf.min_tone_ms", "dtmf.cover_message",
         "dtmf.regen_code", "dtmf.regen_tone_ms", "dtmf.regen_gap_ms", "dtmf.regen_lead_ms",
@@ -1499,8 +1472,12 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         ini_err("%s: more than %d settings\n", path, CFG_MAX_MACRO_SETS);
         return;
     }
-    if (strlen(value) >= sizeof(out->sets[0].value)) {
+    if (f->type != FT_NAME_LIST && strlen(value) >= sizeof(out->sets[0].value)) {
         ini_err("%s: value for %s is too long\n", path, f->key);
+        return;
+    }
+    if (names && f->type != FT_NAME_LIST && strchr(value, ',')) {
+        ini_err("%s: %s takes at most 1 name\n", path, f->key);
         return;
     }
 
@@ -1511,37 +1488,21 @@ static void read_override(char *tok, const char *path, config_t *scratch, config
         .op     = op,
         .names  = names,
     };
+    /* Parsed and range-checked exactly as the same line in its own section. */
+    char where[256];
+    snprintf(where, sizeof(where), "%s: %s", path, f->key);
+    int before = ini_errors;
     if (f->type == FT_NAME_LIST) {
-        strcpy(o.value, value);
+        o.nnames = parse_names(value, where, (int)(f->size / CFG_NAME_STR), o.list);
     } else {
-        /* Parsed and range-checked exactly as the same line in its own section. */
-        char where[256];
-        snprintf(where, sizeof(where), "%s: %s", path, f->key);
-        int before = ini_errors;
         read_field(value, where, f, scratch);
-        if (ini_errors != before)
-            return;
         memcpy(o.value, (const char *)scratch + f->offset, f->size);
     }
-    out->sets[out->nsets++] = o;
-
-    if (!names)
-        return;
-    char copy[CFG_STR];
-    strcpy(copy, value);
-    int count = 0;
-    char *save = NULL;
-    for (char *name = strtok_r(copy, ",", &save); name; name = strtok_r(NULL, ",", &save)) {
-        count++;
-        if (strlen(name) >= CFG_NAME_STR)
-            ini_err("%s: '%s' is too long (max %d characters)\n", path, name, CFG_NAME_STR - 1);
-    }
-    int max = f->type == FT_NAME_LIST ? (int)(f->size / CFG_NAME_STR) : 1;
-    if (count > max)
-        ini_err("%s: %s takes at most %d name(s)\n", path, f->key, max);
+    if (ini_errors == before)
+        out->sets[out->nsets++] = o;
 }
 
-static int name_position(char (*names)[CFG_NAME_STR], int count, const char *name)
+static int name_position(const char (*names)[CFG_NAME_STR], int count, const char *name)
 {
     for (int i = 0; i < count; i++)
         if (strcmp(names[i], name) == 0)
@@ -1549,7 +1510,7 @@ static int name_position(char (*names)[CFG_NAME_STR], int count, const char *nam
     return -1;
 }
 
-void config_apply_override(config_t *cfg, const config_override_t *o)
+static void apply_override(config_t *cfg, const config_override_t *o)
 {
     char *dst = (char *)cfg + o->offset;
 
@@ -1567,10 +1528,8 @@ void config_apply_override(config_t *cfg, const config_override_t *o)
     if (o->op == OVERRIDE_SET)
         *count = 0;
 
-    char copy[sizeof(o->value)];
-    strcpy(copy, o->value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save)) {
+    for (int i = 0; i < o->nnames; i++) {
+        const char *n = o->list[i];
         int at = name_position(names, *count, n);
         if (o->op == OVERRIDE_REMOVE) {
             if (at >= 0 && *count > min) {
@@ -1600,10 +1559,8 @@ static void revert_override(config_t *cfg, const config_t *base, const config_ov
     int nwas = *(const int *)((const char *)base + o->count_offset);
     int max = (int)(o->size / CFG_NAME_STR);
 
-    char copy[sizeof(o->value)];
-    strcpy(copy, o->value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n && o->op != OVERRIDE_SET; n = strtok_r(NULL, ",", &save)) {
+    for (int i = 0; i < o->nnames && o->op != OVERRIDE_SET; i++) {
+        const char *n = o->list[i];
         int at = name_position(names, *count, n);
         if (name_position(was, nwas, n) >= 0) {
             if (at < 0 && *count < max)
@@ -1623,7 +1580,7 @@ static void revert_override(config_t *cfg, const config_t *base, const config_ov
 void config_execute_macro(config_t *cfg, const config_macro_t *m)
 {
     for (int i = 0; i < m->nsets; i++)
-        config_apply_override(cfg, &m->sets[i]);
+        apply_override(cfg, &m->sets[i]);
 }
 
 void config_revert_macro(config_t *cfg, const config_t *base, const config_macro_t *m)
@@ -1647,9 +1604,9 @@ const config_macro_t *config_find_macro(const config_t *cfg, int id)
 
 static void read_announce(const char *name, const char *path, char out[CFG_NAME_STR])
 {
-    if (!name[0] || strlen(name) >= CFG_NAME_STR)
+    if (!name[0])
         ini_err("%s: announce= needs a message name\n", path);
-    else
+    else if (name_fits(name, path))
         strcpy(out, name);
 }
 
@@ -1669,10 +1626,8 @@ static void read_macros(const ini_t *es, config_t *cfg)
 
         char path[160];
         snprintf(path, sizeof(path), "macros.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (cfg->nmacros == CFG_MAX_MACROS) {
             ini_err("%s: too many macros (max %d)\n", path, CFG_MAX_MACROS);
             continue;
@@ -1702,13 +1657,9 @@ static void read_macros(const ini_t *es, config_t *cfg)
                 out->id = atoi(v);
             } else if (strncmp(tok, "link=", 5) == 0) {
                 const char *v = tok + 5;
-                if (strcmp(v, "off") == 0)
-                    out->link = LINK_MODE_OFF;
-                else if (strcmp(v, "rx") == 0)
-                    out->link = LINK_MODE_RX;
-                else if (strcmp(v, "tx") == 0 || strcmp(v, "on") == 0)
-                    out->link = LINK_MODE_TX;
-                else
+                out->link = strcasecmp(v, "on") == 0 ? LINK_MODE_TX
+                                                     : choice_index(LINK_MODE_CHOICES, v);
+                if (out->link < 0)
                     ini_err("%s: link= needs off, rx or tx (on is tx)\n", path);
                 if (!cfg->link.enabled)
                     LOGW("config: %s: link=, but link.enabled is false: it does nothing\n", path);
@@ -1750,10 +1701,8 @@ static void read_schedule(const ini_t *es, config_t *cfg)
 
         char path[160];
         snprintf(path, sizeof(path), "schedule.%s", e->key);
-        if (strlen(e->key) >= CFG_NAME_STR) {
-            ini_err("%s: name is too long (max %d characters)\n", path, CFG_NAME_STR - 1);
+        if (!name_fits(e->key, path))
             continue;
-        }
         if (cfg->nschedule == CFG_MAX_SCHEDULE) {
             ini_err("%s: too many schedule entries (max %d)\n", path, CFG_MAX_SCHEDULE);
             continue;
@@ -1916,13 +1865,11 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
         if (c->announce[0] && fn(arg, MACROS_SECTION, c->name, c->announce))
             return true;
         for (int j = 0; j < c->nsets; j++) {
-            if (!c->sets[j].names)
-                continue;
-            char copy[CFG_STR];
-            snprintf(copy, sizeof(copy), "%s", c->sets[j].value);
-            char *save = NULL;
-            for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save))
-                if (strlen(n) < CFG_NAME_STR && fn(arg, MACROS_SECTION, c->name, n))
+            const config_override_t *o = &c->sets[j];
+            if (o->names && !o->count_offset && o->value[0] && fn(arg, MACROS_SECTION, c->name, o->value))
+                return true;
+            for (int k = 0; o->count_offset && k < o->nnames; k++)
+                if (fn(arg, MACROS_SECTION, c->name, o->list[k]))
                     return true;
         }
     }
@@ -1939,42 +1886,24 @@ static bool message_refs(const config_t *cfg, message_ref_fn fn, void *arg)
     return false;
 }
 
-static int count_names(const char *value)
-{
-    int count = 0;
-    char copy[CFG_STR];
-    snprintf(copy, sizeof(copy), "%s", value);
-    char *save = NULL;
-    for (char *n = strtok_r(copy, ",", &save); n; n = strtok_r(NULL, ",", &save))
-        count++;
-    return count;
-}
-
 /* Which macros act together depends on the clock and the operator, so these are warnings about what could
  * happen. At run time, a list simply stops growing at its limit, and the last
  * mandatory ID stays. */
 static void check_macro_lists(const config_t *cfg)
 {
     const config_events_t *ev = &cfg->events;
-    static const struct { const char *key; size_t offset; size_t count_offset; } LISTS[] = {
-        {"initial_ids",   offsetof(config_t, events.initial_ids),   offsetof(config_t, events.n_initial_ids)},
-        {"mandatory_ids", offsetof(config_t, events.mandatory_ids), offsetof(config_t, events.n_mandatory_ids)},
-        {"tail_messages", offsetof(config_t, events.tail_messages), offsetof(config_t, events.n_tail_messages)},
-        {"anxious_ids",   offsetof(config_t, events.anxious_ids),   offsetof(config_t, events.n_anxious_ids)},
-        {"kerchunk_ids",  offsetof(config_t, events.kerchunk_ids),  offsetof(config_t, events.n_kerchunk_ids)},
-        {"kerchunk_messages", offsetof(config_t, events.kerchunk_messages), offsetof(config_t, events.n_kerchunk_messages)},
-    };
-    for (size_t l = 0; l < sizeof(LISTS) / sizeof(LISTS[0]); l++) {
-        int most = *(const int *)((const char *)cfg + LISTS[l].count_offset);
+    for (int l = 0; l < CONFIG_NLISTS; l++) {
+        int most = config_list_n(ev, l);
         for (int i = 0; i < cfg->nmacros; i++)
             for (int j = 0; j < cfg->macros[i].nsets; j++) {
                 const config_override_t *o = &cfg->macros[i].sets[j];
-                if (o->offset == LISTS[l].offset && o->op == OVERRIDE_ADD)
-                    most += count_names(o->value);
+                if (o->offset == offsetof(config_t, events) + CONFIG_LISTS[l].names
+                    && o->op == OVERRIDE_ADD)
+                    most += o->nnames;
             }
         if (most > CFG_MAX_ID_ROTATION)
             LOGW("config: macros: += could put more than %d names in %s; any past that are left out\n",
-                 CFG_MAX_ID_ROTATION, LISTS[l].key);
+                 CFG_MAX_ID_ROTATION, CONFIG_LISTS[l].key);
     }
 
     for (int i = 0; i < cfg->nmacros; i++)
@@ -1982,24 +1911,40 @@ static void check_macro_lists(const config_t *cfg)
             const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset != offsetof(config_t, events.mandatory_ids))
                 continue;
-            if (o->op == OVERRIDE_SET && !o->value[0])
+            if (o->op == OVERRIDE_SET && o->nnames == 0)
                 LOGW("config: macros.%s: mandatory_ids= leaves no mandatory ID, so it will use impolite_id\n",
                      cfg->macros[i].name);
             if (o->op != OVERRIDE_REMOVE)
                 continue;
             int kept = 0;
-            for (int n = 0; n < ev->n_mandatory_ids; n++) {
-                char list[CFG_STR + 2];
-                char want[CFG_NAME_STR + 2];
-                snprintf(list, sizeof(list), ",%s,", o->value);
-                snprintf(want, sizeof(want), ",%s,", ev->mandatory_ids[n]);
-                if (!strstr(list, want))
-                    kept++;
-            }
+            for (int n = 0; n < ev->n_mandatory_ids; n++)
+                kept += name_position(o->list, o->nnames, ev->mandatory_ids[n]) < 0;
             if (ev->n_mandatory_ids > 0 && kept == 0)
                 LOGW("config: macros.%s: mandatory_ids-= would remove every ID; the last one stays\n",
                      cfg->macros[i].name);
         }
+}
+
+#define LIST(k, label, id) \
+    {#k, label, offsetof(config_events_t, k), offsetof(config_events_t, n_##k), id}
+const config_list_info_t CONFIG_LISTS[CONFIG_NLISTS] = {
+    LIST(initial_ids,       "initial",   true),
+    LIST(mandatory_ids,     "mandatory", true),
+    LIST(anxious_ids,       "anxious",   true),
+    LIST(kerchunk_ids,      "kerchunk",  true),
+    LIST(tail_messages,     "tail",      false),
+    LIST(kerchunk_messages, "kerchunk",  false),
+};
+#undef LIST
+
+int config_list_n(const config_events_t *ev, config_list_t l)
+{
+    return *(const int *)((const char *)ev + CONFIG_LISTS[l].count);
+}
+
+const char *config_list_name(const config_events_t *ev, config_list_t l, int i)
+{
+    return ((const char (*)[CFG_NAME_STR])((const char *)ev + CONFIG_LISTS[l].names))[i];
 }
 
 /* Where the settings being checked come from: NULL for the file as written, or a
@@ -2062,9 +2007,8 @@ static void check_consistency(const config_t *cfg)
         char buf[CFG_DTMF_CODE_STR];
         snprintf(codes[i], sizeof(codes[i]), "%s", config_dtmf_code(&cfg->dtmf, i, buf));
     }
-#define CODE(i) (codes[i])
     for (size_t i = 0; i < NCODES; i++) {
-        const char *code = CODE(i);
+        const char *code = codes[i];
         /* # and D are the cancel and enter keys, so a code could never be typed. */
         if (code[strspn(code, "0123456789*ABC")])
             ini_err(WHERE_FMT "dtmf.%s: '%s' can only use 0-9, *, A, B and C\n", WHERE_ARGS, CODES[i].key, code);
@@ -2077,23 +2021,24 @@ static void check_consistency(const config_t *cfg)
             ini_err(WHERE_FMT "dtmf.%s: '%s' cannot start with *, which is the unmute key\n", WHERE_ARGS,
                     CODES[i].key, code);
         for (size_t j = 0; j < i; j++)
-            if (code[0] && strcmp(code, CODE(j)) == 0)
+            if (code[0] && strcmp(code, codes[j]) == 0)
                 ini_err(WHERE_FMT "dtmf.%s: '%s' is already used by dtmf.%s\n", WHERE_ARGS,
                         CODES[i].key, code, CODES[j].key);
     }
     for (size_t i = 0; i < NCODES; i++) {
-        const char *own = CODE(i);
+        const char *own = codes[i];
         if (!own[0])
             continue;
         /* A capture code takes every key after it, and a code + keys the keys after it,
          * so no other code can start with one. */
         if (CODES[i].kind != CODE_WHOLE) {
+            char takes[24] = "every key";
+            if (CODES[i].kind == CODE_KEYS)
+                snprintf(takes, sizeof(takes), "%d key%s", CODES[i].nkeys, CODES[i].nkeys == 1 ? "" : "s");
             for (size_t j = 0; j < NCODES; j++)
-                if (j != i && strcmp(CODE(j), own) != 0 && strncmp(CODE(j), own, strlen(own)) == 0)
+                if (j != i && strcmp(codes[j], own) != 0 && strncmp(codes[j], own, strlen(own)) == 0)
                     ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.%s '%s', which takes %s after it\n",
-                            WHERE_ARGS, CODES[j].key, CODE(j), CODES[i].key, own,
-                            CODES[i].kind == CODE_CAPTURE ? "every key"
-                            : CODES[i].nkeys == 1 ? "the key" : "the two keys");
+                            WHERE_ARGS, CODES[j].key, codes[j], CODES[i].key, own, takes);
         }
     }
     /* The prefix sets aside everything after it for control op codes, today's and
@@ -2103,10 +2048,9 @@ static void check_consistency(const config_t *cfg)
         ini_err(WHERE_FMT "dtmf.control_op_prefix: '%s' cannot start with *, which is the unmute key\n",
                 WHERE_ARGS, prefix);
     for (size_t i = 0; prefix[0] && i < NCODES; i++)
-        if (!CODES[i].op_code && strncmp(CODE(i), prefix, strlen(prefix)) == 0)
+        if (!CODES[i].op_code && strncmp(codes[i], prefix, strlen(prefix)) == 0)
             ini_err(WHERE_FMT "dtmf.%s: '%s' starts with dtmf.control_op_prefix '%s'\n",
-                    WHERE_ARGS, CODES[i].key, CODE(i), prefix);
-#undef CODE
+                    WHERE_ARGS, CODES[i].key, codes[i], prefix);
     if (cfg->dtmf.mute_hang_ms >= cfg->dtmf.interdigit_ms)
         ini_err(WHERE_FMT "dtmf.mute_hang_ms (%d) must be less than dtmf.interdigit_ms (%d)\n", WHERE_ARGS,
                 cfg->dtmf.mute_hang_ms, cfg->dtmf.interdigit_ms);
@@ -2116,8 +2060,7 @@ static void check_consistency(const config_t *cfg)
                 cfg->timers.id_anxious, cfg->timers.id_interval);
 }
 
-/* Settings that are legal but worth a second look. For a macro, only what it
- * changes: the file's own settings have already had their say. */
+/* Does the named message have a part of this type? */
 static bool message_uses(const config_t *cfg, const char *name, int type)
 {
     const config_message_t *m = name[0] ? config_find_message(cfg, name) : NULL;
@@ -2130,19 +2073,10 @@ static bool message_uses(const config_t *cfg, const char *name, int type)
 /* Does any ID other than the impolite one use this kind of part? */
 static bool id_uses(const config_t *cfg, int type)
 {
-    const config_events_t *ev = &cfg->events;
-    for (int i = 0; i < ev->n_initial_ids; i++)
-        if (message_uses(cfg, ev->initial_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_mandatory_ids; i++)
-        if (message_uses(cfg, ev->mandatory_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_anxious_ids; i++)
-        if (message_uses(cfg, ev->anxious_ids[i], type))
-            return true;
-    for (int i = 0; i < ev->n_kerchunk_ids; i++)
-        if (message_uses(cfg, ev->kerchunk_ids[i], type))
-            return true;
+    for (int l = 0; l < CONFIG_NLISTS; l++)
+        for (int i = 0; CONFIG_LISTS[l].id && i < config_list_n(&cfg->events, l); i++)
+            if (message_uses(cfg, config_list_name(&cfg->events, l, i), type))
+                return true;
     return false;
 }
 
@@ -2162,15 +2096,15 @@ static bool impolite_silent(const config_t *c)
     return c->audio.impolite_morse_level == 0.0 && message_uses(c, c->events.impolite_id, ELEM_CW);
 }
 
-/* Settings that are legal but worth a second look. For a macro, only what it
- * changes: the file's own settings have already had their say. The ID warnings
- * cite US rules; elsewhere they may not apply, so they don't stop a start. */
 static bool warning_from_keyup(const config_t *c)
 {
     return c->timers.timeout_warning > 0.0 && c->timers.timeout > 0.0
         && c->timers.timeout_warning >= c->timers.timeout;
 }
 
+/* Settings that are legal but worth a second look. For a macro, only what it
+ * changes: the file's own settings have already had their say. The ID warnings
+ * cite US rules; elsewhere they may not apply, so they don't stop a start. */
 static void warn_settings(const config_t *cfg, const config_t *base)
 {
 #define NEWLY(member, test) (cfg->member test && !(base && base->member test))
@@ -2236,7 +2170,6 @@ static bool ctcss_tone(double hz)
  * A setting that rx_access does not use is a warning, and is set to -1. */
 static void validate_rbnano(config_rbnano_t *c)
 {
-    static const char *const ACCESS[] = {"cos", "ctcss", "or", "and"};
     bool use_cos = c->rx_access != RX_ACCESS_CTCSS, use_tone = c->rx_access != RX_ACCESS_COS;
 
     if (c->rx_audio < 0)
@@ -2247,7 +2180,7 @@ static void validate_rbnano(config_rbnano_t *c)
         LOGW("config: rb-nano.rx_tone is set, but rx_access = cos does not use it\n");
     if (use_tone && c->rx_tone < 0)
         ini_err("rb-nano.rx_tone is required with rx_access = %s: input or decode\n",
-                ACCESS[c->rx_access]);
+                RX_ACCESS_CHOICES[c->rx_access]);
     c->rx_carrier = !use_cos ? -1 : c->rx_carrier < 0 ? RX_CARRIER_COS : c->rx_carrier;
     if (!use_tone)
         c->rx_tone = -1;
@@ -2269,7 +2202,7 @@ static void validate_rbnano(config_rbnano_t *c)
         ini_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
-    if (c->tx_chicken_ms % 20 != 0)
+    if (c->tx_chicken_ms % AUDIO_FRAME_MS != 0)
         ini_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
@@ -2297,16 +2230,15 @@ static void validate(const ini_t *es, const config_t *cfg)
 
     check_address("mmdvm.local_address", cfg->mmdvm.local_address);
     check_address("mmdvm.rpt_address", cfg->mmdvm.rpt_address);
-    if (cfg->link.jitter_prefill_ms % 20 != 0)
+    if (cfg->link.jitter_prefill_ms % AUDIO_FRAME_MS != 0)
         ini_err("link.jitter_prefill_ms: %d is not a multiple of 20 ms\n", cfg->link.jitter_prefill_ms);
+    if (cfg->link.opus_frame_ms % AUDIO_FRAME_MS != 0)
+        ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
     if (cfg->link.enabled) {
         if (cfg->link.remote_host[0] == '\0')
             ini_err("link.remote_host is required (or set link.enabled = false)\n");
         check_address("link.remote_host", cfg->link.remote_host);
         check_address("link.bind_address", cfg->link.bind_address);
-        if (cfg->link.codec == LINK_CODEC_OPUS && cfg->link.opus_frame_ms != 20
-            && cfg->link.opus_frame_ms != 40 && cfg->link.opus_frame_ms != 60)
-            ini_err("link.opus_frame_ms must be 20, 40, or 60\n");
         /* A USRP Opus packet carries at most USRP_OPUS_MAX_BYTES of audio. */
         long frame_bytes = (long)cfg->link.opus_bitrate * cfg->link.opus_frame_ms / 8000;
         if (cfg->link.codec == LINK_CODEC_OPUS && frame_bytes > (long)USRP_OPUS_MAX_BYTES)
@@ -2366,8 +2298,7 @@ static void validate(const ini_t *es, const config_t *cfg)
             char where[64];
             for (int i = 0; i < cfg->nmacros; i++) {
                 *open = *cfg;
-                for (int j = 0; j < cfg->macros[i].nsets; j++)
-                    config_apply_override(open, &cfg->macros[i].sets[j]);
+                config_execute_macro(open, &cfg->macros[i]);
                 snprintf(where, sizeof(where), "macros.%s", cfg->macros[i].name);
                 s_where = where;
                 check_consistency(open);
@@ -2394,7 +2325,7 @@ static void validate(const ini_t *es, const config_t *cfg)
     for (int i = 0; i < cfg->nmacros; i++)
         for (int j = 0; j < cfg->macros[i].nsets; j++) {
             const config_override_t *o = &cfg->macros[i].sets[j];
-            if (o->offset == offsetof(config_t, events.tail_messages) && o->value[0])
+            if (o->offset == offsetof(config_t, events.tail_messages) && o->nnames > 0)
                 tail_used = true;
             if (o->offset == offsetof(config_t, timers.tail_every) && *(const int *)o->value > 0)
                 tail_counted = true;
@@ -2412,10 +2343,10 @@ static void validate(const ini_t *es, const config_t *cfg)
 
 int config_load(config_t *cfg, const char *path)
 {
-    config_defaults(cfg);
     ini_errors = 0;
     ini_line = 0;
     ini_file = NULL;
+    config_defaults(cfg);
 
     ini_t es = {0};
     if (ini_read(path, SECTIONS, &es) != 0) {
@@ -2460,6 +2391,7 @@ void config_prune_messages(config_t *cfg)
     for (int i = 0; i < cfg->nmessages; i++) {
         if (!message_in_use(cfg, cfg->messages[i].name)) {
             LOGD("config: message '%s' isn't used, not keeping it\n", cfg->messages[i].name);
+            free(cfg->messages[i].elements);
             continue;
         }
         if (kept != i)
@@ -2478,6 +2410,8 @@ void config_prune_messages(config_t *cfg)
 
 void config_free(config_t *cfg)
 {
+    for (int i = 0; i < cfg->nmessages; i++)
+        free(cfg->messages[i].elements);
     free(cfg->messages);
     cfg->messages = NULL;
     cfg->nmessages = 0;

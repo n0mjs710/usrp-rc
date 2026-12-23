@@ -2,6 +2,7 @@
  * or a clock: both modules are driven only by the frames passed in.
  *
  * Run from the repo root. */
+#include "test.h"
 #include "../src/dtmf.h"
 #include "../src/command.h"
 #include "../src/tone.h"
@@ -15,14 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int s_fail;
-
-static void check(const char *what, int ok)
-{
-    printf("  %s - %s\n", ok ? "ok  " : "FAIL", what);
-    if (!ok)
-        s_fail++;
-}
 
 /* ── audio synthesis ───────────────────────────────────────────────────── */
 
@@ -131,12 +124,12 @@ static void test_decoder(void)
         sound_t s = key_sound(*k, 0.2);
         all &= single(&s, 80, *k);
     }
-    check("all 16 keys decode", all);
+    check(all, "all 16 keys decode");
 
     sound_t five = key_sound('5', 0.2);
-    check("50 ms tone is valid", single(&five, 50, '5'));
-    check("20 ms burst is rejected", single(&five, 20, 0));
-    check("10 ms burst is rejected", single(&five, 10, 0));
+    check(single(&five, 50, '5'), "50 ms tone is valid");
+    check(single(&five, 20, 0), "20 ms burst is rejected");
+    check(single(&five, 10, 0), "10 ms burst is rejected");
 
     /* Across every alignment with the analysis hop. */
     all = 1;
@@ -148,21 +141,32 @@ static void test_decoder(void)
         all &= r.non == 1 && r.on[0] == '5';
         dtmf_decoder_destroy(r.d);
     }
-    check("60 ms tone decodes once at every alignment", all);
+    check(all, "60 ms tone decodes once at every alignment");
 
-    check("quiet tone (-30 dBFS each) decodes", ({ sound_t s = key_sound('8', 0.032); single(&s, 80, '8'); }));
-    check("very quiet tone (-46 dBFS each) is ignored", ({ sound_t s = key_sound('8', 0.005); single(&s, 80, 0); }));
-    check("6 dB twist decodes, high tone low", ({ sound_t s = key_sound('1', 0.2); s.high_amp = 0.1; single(&s, 80, '1'); }));
-    check("6 dB twist decodes, low tone low", ({ sound_t s = key_sound('1', 0.2); s.low_amp = 0.1; single(&s, 80, '1'); }));
-    check("14 dB twist is rejected", ({ sound_t s = key_sound('1', 0.2); s.high_amp = 0.04; single(&s, 80, 0); }));
-    check("1.5% high decodes", ({ sound_t s = key_sound('D', 0.2); s.low *= 1.015; s.high *= 1.015; single(&s, 80, 'D'); }));
-    check("1.5% low decodes", ({ sound_t s = key_sound('1', 0.2); s.low *= 0.985; s.high *= 0.985; single(&s, 80, '1'); }));
-    check("3.5% high is rejected", ({ sound_t s = key_sound('D', 0.2); s.low *= 1.035; s.high *= 1.035; single(&s, 80, 0); }));
-    check("3.5% low is rejected", ({ sound_t s = key_sound('1', 0.2); s.low *= 0.965; s.high *= 0.965; single(&s, 80, 0); }));
-    check("a lone tone is rejected", ({ sound_t s = key_sound('5', 0.2); s.high = 0; single(&s, 200, 0); }));
-    check("tone with noise 12 dB below decodes", ({ sound_t s = key_sound('9', 0.2); s.noise = 0.1; single(&s, 100, '9'); }));
+    check(({ sound_t s = key_sound('8', 0.032); single(&s, 80, '8'); }),
+          "quiet tone (-30 dBFS each) decodes");
+    check(({ sound_t s = key_sound('8', 0.005); single(&s, 80, 0); }),
+          "very quiet tone (-46 dBFS each) is ignored");
+    check(({ sound_t s = key_sound('1', 0.2); s.high_amp = 0.1; single(&s, 80, '1'); }),
+          "6 dB twist decodes, high tone low");
+    check(({ sound_t s = key_sound('1', 0.2); s.low_amp = 0.1; single(&s, 80, '1'); }),
+          "6 dB twist decodes, low tone low");
+    check(({ sound_t s = key_sound('1', 0.2); s.high_amp = 0.04; single(&s, 80, 0); }),
+          "14 dB twist is rejected");
+    check(({ sound_t s = key_sound('D', 0.2); s.low *= 1.015; s.high *= 1.015; single(&s, 80, 'D'); }),
+          "1.5%% high decodes");
+    check(({ sound_t s = key_sound('1', 0.2); s.low *= 0.985; s.high *= 0.985; single(&s, 80, '1'); }),
+          "1.5%% low decodes");
+    check(({ sound_t s = key_sound('D', 0.2); s.low *= 1.035; s.high *= 1.035; single(&s, 80, 0); }),
+          "3.5%% high is rejected");
+    check(({ sound_t s = key_sound('1', 0.2); s.low *= 0.965; s.high *= 0.965; single(&s, 80, 0); }),
+          "3.5%% low is rejected");
+    check(({ sound_t s = key_sound('5', 0.2); s.high = 0; single(&s, 200, 0); }),
+          "a lone tone is rejected");
+    check(({ sound_t s = key_sound('9', 0.2); s.noise = 0.1; single(&s, 100, '9'); }),
+          "tone with noise 12 dB below decodes");
 
-    check("30 ms tone is under the 40 ms minimum", single(&five, 30, 0));
+    check(single(&five, 30, 0), "30 ms tone is under the 40 ms minimum");
 
     /* Sequences. */
     {
@@ -174,7 +178,7 @@ static void test_decoder(void)
             play(&SILENCE, 60, decode_frame, &r);
         }
         r.on[r.non] = 0;
-        check("digit sequence decodes in order", strcmp(r.on, seq) == 0);
+        check(strcmp(r.on, seq) == 0, "digit sequence decodes in order");
         dtmf_decoder_destroy(r.d);
     }
     {
@@ -183,15 +187,15 @@ static void test_decoder(void)
             play(&five, 60, decode_frame, &r);
             play(&SILENCE, 60, decode_frame, &r);
         }
-        check("a repeated key counts each press", r.non == 3 && r.noff == 3);
+        check(r.non == 3 && r.noff == 3, "a repeated key counts each press");
         dtmf_decoder_destroy(r.d);
     }
     {
         decode_run_t r = new_run();
         play(&five, 500, decode_frame, &r);
         play(&SILENCE, 100, decode_frame, &r);
-        check("a long press is one digit, timed", r.non == 1 && r.noff == 1
-              && r.last_off_ms > 450 && r.last_off_ms < 560);
+        check(r.non == 1 && r.noff == 1
+              && r.last_off_ms > 450 && r.last_off_ms < 560, "a long press is one digit, timed");
         dtmf_decoder_destroy(r.d);
     }
 }
@@ -267,7 +271,8 @@ static void test_generator(void)
     const char *keys = "123A456B789C*0#D";
     size_t n;
     int16_t *t = tone_render_dtmf(keys, 200, 100, 100, 200, 0.5, &n);
-    check("length is lead + tones + gaps between + trail", n == 8 * (200 + 16 * 100 + 15 * 100 + 200));
+    check(n == 8 * (200 + 16 * 100 + 15 * 100 + 200),
+          "length is lead + tones + gaps between + trail");
 
     decode_run_t r = new_run();
     int16_t frame[160] = {0};
@@ -277,12 +282,12 @@ static void test_generator(void)
         decode_frame(frame, &r);
     }
     r.on[r.non] = 0;
-    check("every key decodes, in order", strcmp(r.on, keys) == 0);
-    check("the lead is silent", t[0] == 0 && t[8 * 200 - 1] == 0);
+    check(strcmp(r.on, keys) == 0, "every key decodes, in order");
+    check(t[0] == 0 && t[8 * 200 - 1] == 0, "the lead is silent");
     int quiet = 1;
     for (size_t i = n - 8 * 200; i < n; i++)
         quiet &= t[i] == 0;
-    check("so is the trail", quiet);
+    check(quiet, "so is the trail");
     dtmf_decoder_destroy(r.d);
     free(t);
 }
@@ -294,134 +299,141 @@ static void test_commands(void)
     session_run_t r = new_session();
     play(&SILENCE, 200, session_frame, &r);
     press_all(&r, "5123");
-    check("pad test reads back everything after the prefix", strcmp(end(&r), "123") == 0);
+    check(strcmp(end(&r), "123") == 0, "pad test reads back everything after the prefix");
 
     press_all(&r, "5*0A");
-    check("... including star and letters", strcmp(end(&r), "*0A") == 0);
-    check("each transmission starts clean", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "*0A") == 0, "... including star and letters");
+    check(strcmp(end(&r), "") == 0, "each transmission starts clean");
 
     press(&r, '5');
-    check("prefix alone does nothing", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "prefix alone does nothing");
     press_all(&r, "7123");
-    check("a sequence that matches nothing does nothing", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "a sequence that matches nothing does nothing");
 
     /* The whole-code commands. */
     {
         command_t c;
         press_all(&r, "39");
-        check("time code", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME, "time code");
         press_all(&r, "38");
-        check("usage code", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_STATS);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_STATS, "usage code");
         press_all(&r, "72");
-        check("link on code", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_ON);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_ON, "link on code");
         press_all(&r, "73");
-        check("link off code", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_OFF);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_OFF, "link off code");
         press_all(&r, "70");
-        check("link status code", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_STATUS);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_STATUS,
+              "link status code");
         press_all(&r, "391");
-        check("a code plus extra digits doesn't match", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "a code plus extra digits doesn't match");
 
         s_cfg.link.enabled = false;
         press_all(&r, "73");
-        check("link codes reply no link service with no link", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_NO_LINK);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_NO_LINK,
+              "link codes reply no link service with no link");
         press_all(&r, "70");
-        check("... link status too", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_NO_LINK);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_NO_LINK,
+              "... link status too");
         press_all(&r, "39");
-        check("... but time still works", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME,
+              "... but time still works");
         s_cfg.link.enabled = true;
 
         press_all(&r, "30");
-        check("echo test is 30 by default", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_ECHO);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_ECHO,
+              "echo test is 30 by default");
 
         strcpy(s_cfg.dtmf.time_code, "");
         press_all(&r, "39");
-        check("an empty code turns its command off", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "an empty code turns its command off");
         strcpy(s_cfg.dtmf.time_code, "39");
 
         strcpy(s_cfg.dtmf.control_op_prefix, "123");
         press_all(&r, "12300");
-        check("control op 00 is repeater up", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_REPEATER_UP && c.control_op);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_REPEATER_UP && c.control_op, "control op 00 is repeater up");
         press_all(&r, "12301");
-        check("control op 01 is repeater down", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_REPEATER_DOWN && c.control_op);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_REPEATER_DOWN && c.control_op, "control op 01 is repeater down");
         press_all(&r, "39");
-        check("a user command isn't control op", command_session_end_of_tx(r.s, &c) && !c.control_op);
+        check(command_session_end_of_tx(r.s, &c) && !c.control_op,
+              "a user command isn't control op");
         press_all(&r, "123");
-        check("the prefix alone does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "the prefix alone does nothing");
         press_all(&r, "1230");
-        check("half a control op code does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "half a control op code does nothing");
         strcpy(s_cfg.dtmf.control_op_prefix, "8642");
         press_all(&r, "864201");
-        check("the prefix can be changed", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REPEATER_DOWN);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REPEATER_DOWN,
+              "the prefix can be changed");
         press_all(&r, "12301");
-        check("... and the old one stops working", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "... and the old one stops working");
         strcpy(s_cfg.dtmf.control_op_prefix, "");
         press_all(&r, "01");
-        check("an empty prefix turns the tier off", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "an empty prefix turns the tier off");
         strcpy(s_cfg.dtmf.control_op_prefix, "123");
 
         strcpy(s_cfg.events.impolite_id, "imp");
         press_all(&r, "123331");
-        check("force ID 33 + 1 is the impolite ID", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_FORCE_ID && c.control_op && strcmp(c.digits, "1") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_FORCE_ID && c.control_op && strcmp(c.digits, "1") == 0, "force ID 33 + 1 is the impolite ID");
         press_all(&r, "123333");
-        check("... + 3 mandatory, which impolite_id covers", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_FORCE_ID && strcmp(c.digits, "3") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_FORCE_ID && strcmp(c.digits, "3") == 0, "... + 3 mandatory, which impolite_id covers");
         press_all(&r, "123330");
-        check("no initial ID set: + 0 does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no initial ID set: + 0 does nothing");
         press_all(&r, "123332");
-        check("no anxious ID set: + 2 does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no anxious ID set: + 2 does nothing");
         s_cfg.events.n_initial_ids = 1;
         strcpy(s_cfg.events.anxious_ids[0], "anx");
         s_cfg.events.n_anxious_ids = 1;
         press_all(&r, "123330");
-        check("+ 0 is the initial ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '0');
+        check(command_session_end_of_tx(r.s, &c) && c.digits[0] == '0', "+ 0 is the initial ID");
         press_all(&r, "123332");
-        check("+ 2 is the anxious ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '2');
+        check(command_session_end_of_tx(r.s, &c) && c.digits[0] == '2', "+ 2 is the anxious ID");
         s_cfg.events.n_initial_ids = 0;
         s_cfg.events.n_anxious_ids = 0;
         press_all(&r, "123334");
-        check("no kerchunk ID set: + 4 does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no kerchunk ID set: + 4 does nothing");
         s_cfg.events.n_kerchunk_ids = 1;
         press_all(&r, "123334");
-        check("+ 4 is the kerchunk ID", command_session_end_of_tx(r.s, &c) && c.digits[0] == '4');
+        check(command_session_end_of_tx(r.s, &c) && c.digits[0] == '4', "+ 4 is the kerchunk ID");
         s_cfg.events.n_kerchunk_ids = 0;
         press_all(&r, "123335");
-        check("+ 5 is no ID type", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "+ 5 is no ID type");
 
         press_all(&r, "123340");
-        check("no tail messages: 34 + 0 does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no tail messages: 34 + 0 does nothing");
         press_all(&r, "123341");
-        check("no kerchunk messages: 34 + 1 does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no kerchunk messages: 34 + 1 does nothing");
         s_cfg.events.n_tail_messages = 1;
         s_cfg.events.n_kerchunk_messages = 1;
         press_all(&r, "123340");
-        check("34 + 0 is the next tail message", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_NEXT_MESSAGE && c.control_op && c.digits[0] == '0');
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_NEXT_MESSAGE && c.control_op && c.digits[0] == '0', "34 + 0 is the next tail message");
         press_all(&r, "123341");
-        check("34 + 1 is the next kerchunk message", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_NEXT_MESSAGE && c.digits[0] == '1');
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_NEXT_MESSAGE && c.digits[0] == '1', "34 + 1 is the next kerchunk message");
         press_all(&r, "123342");
-        check("34 + 2 is no message list", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "34 + 2 is no message list");
         s_cfg.events.n_tail_messages = 0;
         s_cfg.events.n_kerchunk_messages = 0;
 
         press_all(&r, "1238010000660");
-        check("80 + Hz + dB + seconds is the test tone", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_TEST_TONE && c.control_op && strcmp(c.digits, "10000660") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_TEST_TONE && c.control_op && strcmp(c.digits, "10000660") == 0, "80 + Hz + dB + seconds is the test tone");
         press_all(&r, "123803000060");
-        check("... the seconds can be 1 key, and 3000 Hz is the top", command_session_end_of_tx(r.s, &c)
-              && strcmp(c.digits, "3000060") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && strcmp(c.digits, "3000060") == 0, "... the seconds can be 1 key, and 3000 Hz is the top");
         press_all(&r, "123800030123456");
-        check("... or 4 keys, and 30 Hz is the bottom", command_session_end_of_tx(r.s, &c)
-              && strcmp(c.digits, "0030123456") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && strcmp(c.digits, "0030123456") == 0, "... or 4 keys, and 30 Hz is the bottom");
         press_all(&r, "123800029060");
-        check("29 Hz is too low", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "29 Hz is too low");
         press_all(&r, "123803001060");
-        check("3001 Hz is too high", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "3001 Hz is too high");
         press_all(&r, "12380100006");
-        check("the seconds are needed", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "the seconds are needed");
 
         s_cfg.nmacros = 2;
         s_cfg.macros[0].id = 7;
@@ -430,154 +442,158 @@ static void test_commands(void)
         s_cfg.macros[1].link = -1;
         s_cfg.macros[1].stats_reset = true;
         press_all(&r, "12319071");
-        check("19 + id 07 + 1 executes macro 07", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_MACRO && c.control_op && strcmp(c.digits, "071") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_MACRO && c.control_op && strcmp(c.digits, "071") == 0, "19 + id 07 + 1 executes macro 07");
         press_all(&r, "12319070");
-        check("... + 0 reverts it", command_session_end_of_tx(r.s, &c) && strcmp(c.digits, "070") == 0);
+        check(command_session_end_of_tx(r.s, &c) && strcmp(c.digits, "070") == 0,
+              "... + 0 reverts it");
         press_all(&r, "12319072");
-        check("the last key is 1 or 0", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "the last key is 1 or 0");
         press_all(&r, "1231907");
-        check("a macro that reverts needs it", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "a macro that reverts needs it");
         press_all(&r, "1231908");
-        check("one with nothing to revert runs by id alone", command_session_end_of_tx(r.s, &c)
-              && c.type == COMMAND_MACRO && strcmp(c.digits, "08") == 0);
+        check(command_session_end_of_tx(r.s, &c)
+              && c.type == COMMAND_MACRO && strcmp(c.digits, "08") == 0, "one with nothing to revert runs by id alone");
         press_all(&r, "12319081");
-        check("... and takes no 1 or 0", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "... and takes no 1 or 0");
         press_all(&r, "12319091");
-        check("no macro has id 09", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "no macro has id 09");
         press_all(&r, "123190");
-        check("one key of the id does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "one key of the id does nothing");
         s_cfg.nmacros = 0;
         press_all(&r, "12333");
-        check("33 alone does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "33 alone does nothing");
         press_all(&r, "1233311");
-        check("33 takes one key only", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "33 takes one key only");
 
         press_all(&r, "31*1234");
-        check("regen is 31 by default",
-              command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "*1234") == 0);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "*1234") == 0,
+              "regen is 31 by default");
         press_all(&r, "417");
-        check("read prefix + a number with no message does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c),
+              "read prefix + a number with no message does nothing");
         strcpy(s_cfg.dtmf.read_messages[17], "metar");
         strcpy(s_cfg.dtmf.read_messages[5], "five");
         press_all(&r, "417");
-        check("read prefix 4 + 17 reads message 17",
-              command_session_end_of_tx(r.s, &c) && c.type == COMMAND_READ && strcmp(c.digits, "17") == 0);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_READ && strcmp(c.digits, "17") == 0,
+              "read prefix 4 + 17 reads message 17");
         press_all(&r, "405");
-        check("... always two keys: 05", command_session_end_of_tx(r.s, &c) && c.type == COMMAND_READ
-              && strcmp(c.digits, "05") == 0);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_READ
+              && strcmp(c.digits, "05") == 0, "... always two keys: 05");
         press_all(&r, "45");
-        check("one key isn't enough", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "one key isn't enough");
         press_all(&r, "4170");
-        check("three keys don't match", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "three keys don't match");
         press_all(&r, "41*");
-        check("star isn't a number", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "star isn't a number");
         r.got = 0;
         press_all(&r, "417D");
-        check("D enters it", r.got == 1 && r.cmd.type == COMMAND_READ && strcmp(r.cmd.digits, "17") == 0);
+        check(r.got == 1 && r.cmd.type == COMMAND_READ && strcmp(r.cmd.digits, "17") == 0,
+              "D enters it");
         memset(s_cfg.dtmf.read_messages, 0, sizeof(s_cfg.dtmf.read_messages));
 
         strcpy(s_cfg.dtmf.regen_code, "69");
         press_all(&r, "69*31234");
-        check("regen sends everything after its code",
-              command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "*31234") == 0);
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "*31234") == 0,
+              "regen sends everything after its code");
         r.got = 0;
         press_all(&r, "69#1D");
-        check("... # and D included, with no early entry", r.got == 0
-              && command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "#1D") == 0);
+        check(r.got == 0
+              && command_session_end_of_tx(r.s, &c) && c.type == COMMAND_REGEN && strcmp(c.digits, "#1D") == 0, "... # and D included, with no early entry");
         press_all(&r, "69");
-        check("the regen code alone does nothing", !command_session_end_of_tx(r.s, &c));
+        check(!command_session_end_of_tx(r.s, &c), "the regen code alone does nothing");
         strcpy(s_cfg.dtmf.regen_code, "");
     }
 
     press_all(&r, "39#5123");
-    check("# cancels, and a command can follow", strcmp(end(&r), "123") == 0);
+    check(strcmp(end(&r), "123") == 0, "# cancels, and a command can follow");
     press_all(&r, "39#");
-    check("# at the end leaves nothing", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "# at the end leaves nothing");
 
     {
         command_t c;
         r.got = 0;
         press_all(&r, "39D");
-        check("D forces evaluation mid-transmission", r.got == 1 && r.cmd.type == COMMAND_TIME);
-        check("... and nothing is left for the unkey", !command_session_end_of_tx(r.s, &c));
+        check(r.got == 1 && r.cmd.type == COMMAND_TIME, "D forces evaluation mid-transmission");
+        check(!command_session_end_of_tx(r.s, &c), "... and nothing is left for the unkey");
     }
 
     press_all(&r, "51#2D");
-    check("after the pad test prefix, # and D are read back", strcmp(end(&r), "1#2D") == 0);
+    check(strcmp(end(&r), "1#2D") == 0, "after the pad test prefix, # and D are read back");
     r.got = 0;
     press_all(&r, "512");
     play(&SILENCE, 4500, session_frame, &r);
     press_all(&r, "39D");
-    check("a pause over the interdigit time abandons a pad test", r.got == 1 && r.cmd.type == COMMAND_TIME);
+    check(r.got == 1 && r.cmd.type == COMMAND_TIME,
+          "a pause over the interdigit time abandons a pad test");
     end(&r);
 
     press(&r, '5');
     play(&SILENCE, 2500, session_frame, &r);
     press_all(&r, "5456");
-    check("over the interdigit time, earlier digits are dropped", strcmp(end(&r), "456") == 0);
+    check(strcmp(end(&r), "456") == 0, "over the interdigit time, earlier digits are dropped");
 
     press_all(&r, "512");
     play(&SILENCE, 1500, session_frame, &r);
     press(&r, '3');
-    check("under the interdigit time, the sequence survives", strcmp(end(&r), "123") == 0);
+    check(strcmp(end(&r), "123") == 0, "under the interdigit time, the sequence survives");
 
     press_all(&r, "5123");
     play(&SILENCE, 4500, session_frame, &r);
-    check("a long gap before the unkey discards the command", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "a long gap before the unkey discards the command");
     press_all(&r, "5123");
     play(&SILENCE, 3500, session_frame, &r);
-    check("a shorter one doesn't", strcmp(end(&r), "123") == 0);
+    check(strcmp(end(&r), "123") == 0, "a shorter one doesn't");
 
     {
         press_all(&r, "51");
         sound_t two = key_sound('2', 0.2);
         play(&two, 3200, session_frame, &r);
         play(&SILENCE, 100, session_frame, &r);
-        check("a tone over max_tone_ms discards the sequence", strcmp(end(&r), "") == 0);
+        check(strcmp(end(&r), "") == 0, "a tone over max_tone_ms discards the sequence");
     }
     {
         press(&r, '5');
         sound_t two = key_sound('2', 0.2);
         play(&two, 2500, session_frame, &r);
         play(&SILENCE, 100, session_frame, &r);
-        check("a long tone under it is kept", strcmp(end(&r), "2") == 0);
+        check(strcmp(end(&r), "2") == 0, "a long tone under it is kept");
     }
 
     for (int i = 0; i < 40; i++)
         press(&r, '1');
-    check("an overlong sequence is ignored", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "an overlong sequence is ignored");
     command_session_destroy(r.s);
 
     printf("\nmuting\n");
 
     r = new_session();
     play(&SILENCE, 500, session_frame, &r);
-    check("nothing muted before a tone", r.muted_frames == 0);
+    check(r.muted_frames == 0, "nothing muted before a tone");
     press(&r, '9');
-    check("a digit no command starts with still mutes", command_session_muted(r.s));
+    check(command_session_muted(r.s), "a digit no command starts with still mutes");
     end(&r);
     press_all(&r, "79");
-    check("an entry no command can complete is dropped", strcmp(end(&r), "") == 0);
+    check(strcmp(end(&r), "") == 0, "an entry no command can complete is dropped");
     press_all(&r, "79");
     press_all(&r, "512");
-    check("a fresh entry after a dead one works", strcmp(end(&r), "12") == 0);
+    check(strcmp(end(&r), "12") == 0, "a fresh entry after a dead one works");
 
     press(&r, '5');
-    check("first digit mutes", command_session_muted(r.s));
+    check(command_session_muted(r.s), "first digit mutes");
 
     play(&SILENCE, 1300, session_frame, &r);
-    check("still muted inside the hang", command_session_muted(r.s));
+    check(command_session_muted(r.s), "still muted inside the hang");
     press(&r, '1');
     play(&SILENCE, 1300, session_frame, &r);
-    check("another digit extends the hang", command_session_muted(r.s));
+    check(command_session_muted(r.s), "another digit extends the hang");
     play(&SILENCE, 400, session_frame, &r);
-    check("unmuted once the hang expires", !command_session_muted(r.s));
+    check(!command_session_muted(r.s), "unmuted once the hang expires");
 
     press(&r, '5');
-    check("a later digit mutes again", command_session_muted(r.s));
+    check(command_session_muted(r.s), "a later digit mutes again");
     end(&r);
-    check("the unkey clears the mute", !command_session_muted(r.s));
+    check(!command_session_muted(r.s), "the unkey clears the mute");
     command_session_destroy(r.s);
 
     /* Beep cadence: 100 ms on of every 1000, as the catalog's dtmf_cover: the session
@@ -604,36 +620,36 @@ static void test_commands(void)
         prev = loud;
         on += loud;
     }
-    check("the cover tone repeats once a second", starts == 10);
-    check("for about 100 ms", on >= 50 && on <= 60);
+    check(starts == 10, "the cover tone repeats once a second");
+    check(on >= 50 && on <= 60, "for about 100 ms");
     command_session_set_cover(r.s, NULL, 0);
     command_session_fill_mute(r.s, out);
     bool quiet = true;
     for (int i = 0; i < 160; i++)
         quiet = quiet && out[i] == 0;
-    check("no cover message: the mute is silence", quiet);
+    check(quiet, "no cover message: the mute is silence");
     command_session_destroy(r.s);
 
     /* The link unkeys at the second tone of one entry, never at a single false digit. */
     r = new_session();
     press(&r, '9');
-    check("a digit no code starts with mutes", command_session_muted(r.s));
-    check("... but is no entry", !command_session_entry(r.s));
+    check(command_session_muted(r.s), "a digit no code starts with mutes");
+    check(!command_session_entry(r.s), "... but is no entry");
     press(&r, '9');
-    check("two false digits, each discarded, are no entry", !command_session_entry(r.s));
+    check(!command_session_entry(r.s), "two false digits, each discarded, are no entry");
     end(&r);
     press(&r, '7');
-    check("one digit of a code is no entry yet", !command_session_entry(r.s));
+    check(!command_session_entry(r.s), "one digit of a code is no entry yet");
     press(&r, '2');
-    check("the second digit of an entry is", command_session_entry(r.s));
+    check(command_session_entry(r.s), "the second digit of an entry is");
     end(&r);
-    check("the unkey clears it", !command_session_entry(r.s));
+    check(!command_session_entry(r.s), "the unkey clears it");
     press(&r, '7');
     play(&SILENCE, s_cfg.dtmf.interdigit_ms + 200, session_frame, &r);
     press(&r, '7');
-    check("a digit after interdigit_ms starts a new entry: no entry", !command_session_entry(r.s));
+    check(!command_session_entry(r.s), "a digit after interdigit_ms starts a new entry: no entry");
     press(&r, 'D');
-    check("D after a digit is the entry's second tone", command_session_entry(r.s));
+    check(command_session_entry(r.s), "D after a digit is the entry's second tone");
     command_session_destroy(r.s);
 
     /* A leading * unmutes the rest of the transmission: its tones pass, no command. */
@@ -641,27 +657,27 @@ static void test_commands(void)
     s_cfg.dtmf.star_unmute = true;
     r = new_session();
     press(&r, '*');
-    check("the * itself mutes", r.muted_frames > 0);
-    check("... and the mute ends with it, not after the hang", !command_session_muted(r.s));
+    check(r.muted_frames > 0, "the * itself mutes");
+    check(!command_session_muted(r.s), "... and the mute ends with it, not after the hang");
     r.muted_frames = 0;
     press_all(&r, "512");
-    check("the tones after it are not muted", r.muted_frames == 0);
-    check("... do not unkey the link", !command_session_entry(r.s));
-    check("... and are no command", strcmp(end(&r), "") == 0);
+    check(r.muted_frames == 0, "the tones after it are not muted");
+    check(!command_session_entry(r.s), "... do not unkey the link");
+    check(strcmp(end(&r), "") == 0, "... and are no command");
     press_all(&r, "512");
-    check("the next transmission parses again", strcmp(end(&r), "12") == 0);
+    check(strcmp(end(&r), "12") == 0, "the next transmission parses again");
     press_all(&r, "5*");
-    check("a * that is not first is a normal key", strcmp(end(&r), "*") == 0);
+    check(strcmp(end(&r), "*") == 0, "a * that is not first is a normal key");
     s_cfg.dtmf.user_commands = false;
     press(&r, '*');
     play(&SILENCE, 200, session_frame, &r);
-    check("user commands off: the * does not unmute", command_session_muted(r.s));
+    check(command_session_muted(r.s), "user commands off: the * does not unmute");
     end(&r);
     s_cfg.dtmf.user_commands = true;
     s_cfg.dtmf.star_unmute = false;
     press(&r, '*');
     play(&SILENCE, 200, session_frame, &r);
-    check("star_unmute off: a leading * mutes as any tone", command_session_muted(r.s));
+    check(command_session_muted(r.s), "star_unmute off: a leading * mutes as any tone");
     end(&r);
     command_session_destroy(r.s);
 
@@ -674,7 +690,7 @@ static void test_commands(void)
         end(&r);
         s_fill = 0;
         play(&two, 20, session_frame, &r);
-        check("a partial tone doesn't carry across transmissions", !command_session_muted(r.s));
+        check(!command_session_muted(r.s), "a partial tone doesn't carry across transmissions");
     }
     command_session_destroy(r.s);
 }
@@ -687,7 +703,7 @@ static void test_speech_false_detects(void)
     const char *dirs[] = {"vocab_8k"};
     DIR *dir = opendir("vocab_8k");
     if (!dir || vocab_cache_create(&vocab, dirs, 1) != 0) {
-        check("vocab_8k/ is readable (run from the repo root)", 0);
+        check(0, "vocab_8k/ is readable (run from the repo root)");
         return;
     }
 
@@ -714,7 +730,7 @@ static void test_speech_false_detects(void)
     closedir(dir);
 
     printf("  %d clips, %ld s of speech, %d false digit(s)\n", clips, samples / 8000, r.non);
-    check("speech doesn't produce digits", clips > 100 && r.non == 0);
+    check(clips > 100 && r.non == 0, "speech doesn't produce digits");
     dtmf_decoder_destroy(r.d);
     vocab_cache_destroy(vocab);
 }
@@ -722,10 +738,11 @@ static void test_speech_false_detects(void)
 static void test_clips(void)
 {
     printf("\nspeech\n");
-    check("digits", strcmp(command_digit_clip('0'), "ZERO") == 0 && strcmp(command_digit_clip('9'), "NINE") == 0);
-    check("letters", strcmp(command_digit_clip('A'), "A") == 0);
-    check("star is STAR", strcmp(command_digit_clip('*'), "STAR") == 0);
-    check("pound is POUND", strcmp(command_digit_clip('#'), "POUND") == 0);
+    check(strcmp(command_digit_clip('0'), "ZERO") == 0 && strcmp(command_digit_clip('9'), "NINE") == 0,
+          "digits");
+    check(strcmp(command_digit_clip('A'), "A") == 0, "letters");
+    check(strcmp(command_digit_clip('*'), "STAR") == 0, "star is STAR");
+    check(strcmp(command_digit_clip('#'), "POUND") == 0, "pound is POUND");
 }
 
 int main(void)
@@ -740,10 +757,5 @@ int main(void)
     test_speech_false_detects();
     test_clips();
 
-    if (s_fail) {
-        printf("\n==== %d check(s) FAILED ====\n", s_fail);
-        return 1;
-    }
-    printf("\n==== all checks passed ====\n");
-    return 0;
+    return test_done("dtmf_test");
 }
