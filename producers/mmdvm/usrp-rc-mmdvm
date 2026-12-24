@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""MMDVM signal strength producer for usrp-rc.
+
+MMDVM-Host publishes the RSSI of an FM signal in dBm on MQTT, one average for each
+second. This producer listens, and writes the latest one to <dir>/<name>/ as words.
+It never deletes a file: with a lifetime of a few seconds in [external], usrp-rc
+itself drops a reading that is not of the signal it just heard.
+
+mosquitto_sub (package mosquitto-clients) does the MQTT. The rest is the Python
+standard library.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+S9_DBM = -93        # above 30 MHz: S9 is 5 uV into 50 ohms, and an S unit is 6 dB
+DIGITS = ["ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"]
+TENS = ["TEN", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY"]
+
+
+def s_meter(dbm):
+    """-105 -> S SEVEN, -70 -> S NINE PLUS TWENTY. Less than S1 is S1: the repeater heard it."""
+    over = dbm - S9_DBM
+    if over < 0:
+        return ["S", DIGITS[max(0, 8 + over // 6)]]
+    tens = min(over // 10, len(TENS))
+    return ["S", "NINE"] + (["PLUS", TENS[tens - 1]] if tens else [])
+
+
+def reading(line):
+    """The dBm in a message of MMDVM-Host, or None if it is about something else."""
+    try:
+        rssi = json.loads(line).get("RSSI")
+        return int(rssi["value"]) if rssi["mode"] == "FM" else None
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def mqtt_settings(path):
+    """[MQTT] of MMDVM-Host's own configuration, so its settings are in one place."""
+    settings, section = {}, ""
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                section = line
+            elif section == "[MQTT]" and "=" in line and not line.startswith("#"):
+                key, value = line.split("=", 1)
+                settings[key.strip()] = value.strip()
+    return settings
+
+
+def write_field(outdir, name, words):
+    """Through a temp file and rename, so usrp-rc never reads a half-written file."""
+    fd, tmp = tempfile.mkstemp(dir=outdir, prefix="." + name + ".")
+    with os.fdopen(fd, "w") as f:
+        f.write(" ".join(words) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, os.path.join(outdir, name))
+
+
+def listen(settings):
+    """The lines that MMDVM-Host publishes, until the connection ends."""
+    with tempfile.TemporaryDirectory() as conf:
+        # The password goes in mosquitto_sub's own file: ps would show it as an argument.
+        if settings.get("Auth", "0") == "1":
+            with open(os.path.join(conf, "mosquitto_sub"), "w") as f:
+                f.write(f"-u {settings['Username']}\n-P {settings['Password']}\n")
+        command = ["mosquitto_sub", "-h", settings.get("Host", "127.0.0.1"),
+                   "-p", settings.get("Port", "1883"), "-t", settings.get("Name", "host") + "/json"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace",
+                              env=dict(os.environ, XDG_CONFIG_HOME=conf)) as sub:
+            try:
+                yield from sub.stdout
+            finally:
+                sub.terminate()
+
+
+def main():
+    p = argparse.ArgumentParser(description="MMDVM signal strength producer for usrp-rc.")
+    p.add_argument("--ini", default="/etc/MMDVM-Host.ini",
+                   help="MMDVM-Host configuration, for its [MQTT] (default %(default)s)")
+    p.add_argument("--dir", default="/run/usrp-rc/ext", help="producer directory (default %(default)s)")
+    p.add_argument("--name", default="rssi", help="producer name, the subdirectory (default %(default)s)")
+    p.add_argument("--print", action="store_true", help="print each reading; write no files")
+    args = p.parse_args()
+
+    outdir = os.path.join(args.dir, args.name)
+    try:
+        settings = mqtt_settings(args.ini)
+        if not args.print:
+            os.makedirs(outdir, exist_ok=True)
+        print(f"mmdvm: LISTENING to {settings.get('Name', 'host')}/json", file=sys.stderr, flush=True)
+        for line in listen(settings):
+            dbm = reading(line)
+            if dbm is None:
+                continue
+            if args.print:
+                print(f"{dbm} dBm  {' '.join(s_meter(dbm))}", flush=True)
+            else:
+                write_field(outdir, "dbm", [str(dbm)])
+                write_field(outdir, "smeter", s_meter(dbm))
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, KeyError) as e:
+        print(f"mmdvm: FAILED: {e!r}", file=sys.stderr)
+        return 1
+    print("mmdvm: MQTT connection ENDED", file=sys.stderr)
+    return 1        # systemd starts it again
+
+
+if __name__ == "__main__":
+    sys.exit(main())
