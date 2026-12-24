@@ -319,6 +319,8 @@ static void test_commands(void)
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME, "time code");
         press_all(&r, "38");
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_STATS, "usage code");
+        press_all(&r, "37");
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_SMETER, "S meter code");
         press_all(&r, "72");
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_ON, "link on code");
         press_all(&r, "73");

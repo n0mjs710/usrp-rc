@@ -405,6 +405,11 @@ static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
     }
 }
 
+static int smeter(const app_t *a)
+{
+    return a->radio_ops->smeter ? a->radio_ops->smeter(a->radio) : 0;
+}
+
 static void run_command(app_t *a, const command_t *c)
 {
     switch (c->type) {
@@ -426,6 +431,12 @@ static void run_command(app_t *a, const command_t *c)
         break;
     case COMMAND_STATS:
         reply_with_message(a, a->cfg.events.stats_message);
+        break;
+    case COMMAND_SMETER:
+        if (smeter(a))
+            reply_with_message(a, a->cfg.events.smeter_message);
+        else
+            LOGW("dtmf: S meter: NO READING, it needs rb-nano.rx_carrier = noise and a received signal\n");
         break;
     case COMMAND_LINK_ON:
     case COMMAND_LINK_RX:
@@ -716,6 +727,7 @@ static void stats_for_messages(void *arg, message_stats_t *out)
     out->minutes_local = (long)(local / 60.0 + 0.5);
     out->minutes_link  = (long)(link / 60.0 + 0.5);
     out->minutes       = (long)((local + link) / 60.0 + 0.5);
+    out->smeter        = smeter(a);
 }
 
 static void drop_old_vocabs(app_t *a);

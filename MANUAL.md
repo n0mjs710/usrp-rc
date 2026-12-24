@@ -252,6 +252,7 @@ Control operator commands: [11.7](#117-control-operator-commands).
 | --- | --- | --- |
 | `39` | Time | "Good morning, the time is seven thirty A M" |
 | `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic since the last reset |
+| `37` | S meter | "S seven", or "S nine plus twenty": the strength of your signal. Only on rb-nano with the noise squelch. See [5.4.1](#541-s-meter). |
 | `30` | Echo test | "Echo test ready". Then your next transmission plays back. See [2.7](#27-echo-test). |
 | `72` | Link on: transmit and receive | "Link transmit" |
 | `71` | Link receive only: link audio is repeated, nothing is sent to the link | "Link receive" |
@@ -777,8 +778,36 @@ decreases it ("quieting"). `rx_noise_open` is the squelch setting, in dB of quie
 no noise burst, and a weak signal holds it open for `rx_noise_tail_ms`.
 
 Measure `rx_noise_ref` with the receive level procedure ([5.8](#58-receive-level)), after
-the level is set. The log line `rb-nano: RX started  quieting=N dB` shows the quieting of
-each signal. For the advanced settings, see [13.5](#135-rb-nano).
+the level is set. For the advanced settings, see [13.5](#135-rb-nano).
+
+#### 5.4.1 S meter
+
+The S meter command (`37`) speaks the strength of the signal that carries the command, as
+the ACC controllers do: "S seven", or "S nine plus twenty". It operates only with
+`rx_carrier = noise`. Without it, the command plays nothing, and the log shows why.
+
+The reading is the highest quieting in the first 200 ms after the receiver becomes active.
+`usrp-rc` keeps it until the next signal. The log shows it for each signal:
+
+```text
+rb-nano: RX ended  S7  quieting=21 dB
+```
+
+| Reading | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S9 plus 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Quieting, dB | 5 | 7.5 | 10 | 12.5 | 15 | 17.5 | 20 | 22.5 | 25 | 30 |
+
+Less quieting than the first value is S1. "S9 plus 20" is full quieting: no stronger
+signal can be measured.
+
+The default scale is sufficient for most receivers. To calibrate it (advanced):
+
+1. Do the receive level procedure ([5.8](#58-receive-level)). Record `rx_noise_ref` with
+   no signal.
+2. Apply a signal with no modulation. Subtract the new value from the first: from −32.5
+   to −57.5 is 25 dB of quieting.
+3. Do step 2 again for each reading to change.
+4. Put the ten values in `smeter_scale`, S1 first.
 
 ### 5.5 CTCSS decode
 
@@ -1194,6 +1223,7 @@ separate word in a `voice:` segment.
 | `{minutes}` | Minutes of traffic since the last reset, local and link |
 | `{minutes_local}` | Minutes of local traffic |
 | `{minutes_link}` | Minutes of link traffic |
+| `{smeter}` | The last S meter reading, for example "S seven". Silent with no reading. See [5.4.1](#541-s-meter). |
 
 - `{time}`, `{ampm}` and `{greeting}` use the female `F_` clips. The other variables use
   the standard voice.
@@ -1440,6 +1470,7 @@ sources near a time-out, it plays once, not twice.
 | --- | --- | --- |
 | `time_message` | Reply to the time command | `time_readback` |
 | `stats_message` | Reply to the usage command | `stats_readback` |
+| `smeter_message` | Reply to the S meter command | `smeter_readback` |
 | `echo_message` | Prompt for the echo test | `echo_reply`: "Echo test ready" |
 | `echo_cancel_message` | Echo test with no key-up before the tail ends | `echo_cancel_reply`: "Echo test cancel" |
 | `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply`: "Link transmit" |
@@ -2360,6 +2391,7 @@ board sets the pins and the codec device: they have no settings.
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
+| `smeter_scale` | `5 7.5 10 12.5 15 17.5 20 22.5 25 30` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
 | `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
 | `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
@@ -2449,6 +2481,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `pad_test_prefix` | `5` | 1-7 keys | DTMF pad test prefix. Empty is off. |
 | `time_code` | `39` | 2-7 keys | Time command. Empty is off. |
 | `stats_code` | `38` | 2-7 keys | Usage command. Empty is off. |
+| `smeter_code` | `37` | 2-7 keys | S meter command. Empty is off. See [5.4.1](#541-s-meter). |
 | `echo_code` | `30` | 2-7 keys | Echo test. Empty is off. See [2.7](#27-echo-test). |
 | `link_on_code` | `72` | 2-7 keys | Link-on command. Empty is off. |
 | `link_off_code` | `73` | 2-7 keys | Link-off command. Empty is off. |
@@ -2511,6 +2544,7 @@ event's message in its place.
 | `kerchunk_messages` | Empty | Yes | [8.7](#87-kerchunk-messages) |
 | `time_message` | `time_readback` | No | [8.4](#84-command-replies) |
 | `stats_message` | `stats_readback` | No | [8.4](#84-command-replies) |
+| `smeter_message` | `smeter_readback` | No | [8.4](#84-command-replies) |
 | `echo_message` | `echo_reply` | No | [8.4](#84-command-replies) |
 | `echo_cancel_message` | `echo_cancel_reply` | No | [8.4](#84-command-replies) |
 | `link_on_message` | `link_on_reply` | No | [8.4](#84-command-replies) |
@@ -2798,7 +2832,7 @@ Start with the log ([15.1](#151-log)).
 
 | Symptom | Probable cause | Action |
 | --- | --- | --- |
-| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the interface board. |
+| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Compare `rx_noise_ref` in `usrp-rc --rx-level` with and without a signal: the difference is the quieting, and must be more than `rx_noise_open`. Examine the level control on the interface board. |
 | The noise squelch opens with no signal | `rx_noise_open` is too low, or `rx_noise_ref` is not current. | Increase `rx_noise_open`, or measure `rx_noise_ref` again ([5.8](#58-receive-level)). |
 | The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
 | `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#58-receive-level). |

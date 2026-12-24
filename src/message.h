@@ -9,10 +9,11 @@
  * "ninety nine thousand nine hundred ninety nine". */
 #define MESSAGE_VAR_MAX_CLIPS 8
 
-/* Usage figures for the statistics variables. */
+/* The figures for the statistics and S meter variables. */
 typedef struct {
     long keyups, keyups_local, keyups_link;
     long minutes, minutes_local, minutes_link;
+    int  smeter;   /* 1 to SMETER_MAX; 0 = no reading, and {smeter} is silent */
 } message_stats_t;
 
 /* Where those come from when a message plays; without this they read as zero. */

@@ -39,6 +39,8 @@
 #include <unistd.h>
 
 
+#define SMETER_BLOCKS 10   /* 200 ms: people talk soon after the key-up */
+
 struct radio {
     const config_rbnano_t *c;
     radio_events_t ev;
@@ -52,6 +54,8 @@ struct radio {
     int16_t capbuf[FM_BLOCK];
     int     capfill;
     bool    keyed;
+    int     smeter_blocks;    /* blocks in the S meter reading, up to SMETER_BLOCKS */
+    double  smeter_db;        /* the highest quieting in them */
 
     int16_t txframe[AUDIO_FRAME];
     bool    have_tx;          /* a frame was sent for this block */
@@ -254,6 +258,11 @@ static void log_xruns(radio_t *r)
     }
 }
 
+static int rbnano_smeter(const radio_t *r)
+{
+    return r->smeter_blocks ? config_smeter(r->c->smeter_scale, r->smeter_db) : 0;
+}
+
 static void process_block(radio_t *r, uint64_t now)
 {
     const config_rbnano_t *c = r->c;
@@ -282,18 +291,25 @@ static void process_block(radio_t *r, uint64_t now)
     if (active && !was) {
         r->keyed = true;
         gpio_set(r->led_fd, true);
-        if (c->rx_carrier == RX_CARRIER_NOISE)
-            LOGI("rb-nano: RX started  quieting=%.0f dB\n", r->rx.quieting_db);
-        else
-            LOGI("rb-nano: RX started\n");
+        r->smeter_blocks = 0;
+        LOGI("rb-nano: RX started\n");
         r->ev.rx_key(r->ev.arg, true, now);
     }
+    /* The highest, not the average: the noise envelope is still falling at first, and
+     * voice in the noise band reads as less quieting. */
+    if (active && c->rx_carrier == RX_CARRIER_NOISE && r->smeter_blocks < SMETER_BLOCKS)
+        r->smeter_db = r->smeter_blocks++ ? fmax(r->smeter_db, r->rx.quieting_db) : r->rx.quieting_db;
     if (was || active)
         r->ev.rx_frame(r->ev.arg, frame, now);
     if (was && !active) {
         r->keyed = false;
         gpio_set(r->led_fd, false);
-        LOGI("rb-nano: RX ended\n");
+        int s = rbnano_smeter(r);
+        if (s)
+            LOGI("rb-nano: RX ended  S%d%s  quieting=%.0f dB\n", s < SMETER_MAX ? s : 9,
+                 s < SMETER_MAX ? "" : "+20", r->smeter_db);
+        else
+            LOGI("rb-nano: RX ended\n");
         r->ev.rx_key(r->ev.arg, false, now);
     }
 
@@ -459,5 +475,6 @@ const radio_ops_t radio_rbnano_ops = {
     .tick          = rbnano_tick,
     .describe      = rbnano_describe,
     .tx_clipped    = rbnano_tx_clipped,
+    .smeter        = rbnano_smeter,
     .destroy       = rbnano_destroy,
 };

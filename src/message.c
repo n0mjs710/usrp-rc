@@ -135,6 +135,16 @@ int message_var_clips(voice_var_t var, const struct tm *when, const message_stat
     case VOICE_VAR_MINUTES_LINK:
         n = number_clips(stats->minutes_link, out);
         break;
+    case VOICE_VAR_SMETER:   /* as the ACC controllers say it: "S9 plus twenty" */
+        if (stats->smeter < 1)
+            break;
+        out[n++] = "S";
+        out[n++] = NUMBER_CLIPS[stats->smeter < SMETER_MAX ? stats->smeter : 9];
+        if (stats->smeter >= SMETER_MAX) {
+            out[n++] = "PLUS";
+            out[n++] = "TWENTY";
+        }
+        break;
     case VOICE_VAR_EXTERNAL:   /* read from its file when it plays: see ext_read() */
     case VOICE_VAR_MESSAGE:    /* the message it names: see render_into() */
     case VOICE_VAR_NONE:
@@ -151,7 +161,7 @@ static int validate_var(const config_message_t *m, voice_var_t var, vocab_cache_
     for (int i = 0; i < 1100; i++) {
         struct tm when = {.tm_hour = i % 24, .tm_min = i % 60, .tm_wday = i % 7,
                           .tm_mon = i % 12, .tm_mday = i % 31 + 1, .tm_year = i - 1900};
-        message_stats_t stats = {i, i, i, i, i, i};
+        message_stats_t stats = {i, i, i, i, i, i, i % (SMETER_MAX + 1)};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
         int n = message_var_clips(var, &when, &stats, clips);
         for (int c = 0; c < n; c++) {

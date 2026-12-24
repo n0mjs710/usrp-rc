@@ -99,6 +99,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
     INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
+    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 7.5 10 12.5 15 17.5 20 22.5 25 30"),
     DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),
@@ -173,6 +174,7 @@ static const field_t FIELDS[] = {
     STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix, "5"),
     STR("dtmf",  "time_code",     dtmf.time_code, "39"),
     STR("dtmf",  "stats_code",    dtmf.stats_code, "38"),
+    STR("dtmf",  "smeter_code",   dtmf.smeter_code, "37"),
     STR("dtmf",  "echo_code",     dtmf.echo_code, "30"),
     STR("dtmf",  "link_on_code",  dtmf.link_on_code, "72"),
     STR("dtmf",  "link_off_code", dtmf.link_off_code, "73"),
@@ -206,6 +208,7 @@ static const field_t FIELDS[] = {
     NAMES("kerchunk_messages", events.kerchunk_messages, events.n_kerchunk_messages),
     STR("events", "time_message",           events.time_message, "time_readback"),
     STR("events", "stats_message",          events.stats_message, "stats_readback"),
+    STR("events", "smeter_message",         events.smeter_message, "smeter_readback"),
     STR("events", "echo_message",           events.echo_message, "echo_reply"),
     STR("events", "echo_cancel_message",    events.echo_cancel_message, "echo_cancel_reply"),
     STR("events", "link_on_message",        events.link_on_message, "link_on_reply"),
@@ -899,6 +902,7 @@ static const struct { const char *name; voice_var_t var; } VOICE_VARS[] = {
     {"{minutes}", VOICE_VAR_MINUTES},
     {"{minutes_local}", VOICE_VAR_MINUTES_LOCAL},
     {"{minutes_link}", VOICE_VAR_MINUTES_LINK},
+    {"{smeter}", VOICE_VAR_SMETER},
 };
 
 const char *config_voice_variable(size_t i)
@@ -1269,6 +1273,7 @@ static void load_builtin_messages(config_t *cfg)
         {"user_commands_off_reply", "USER COMMAND _S OFF"},
         {"repeater_down_reply", "REPEATER DOWN"},
         {"stats_readback", "{keyups} KEY UP _S _ {minutes} MINUTES"},
+        {"smeter_readback", "{smeter}"},
         {"echo_reply", "ECHO TEST READY"},
         {"echo_cancel_reply", "ECHO TEST CANCEL"},
     };
@@ -2054,6 +2059,7 @@ static const char *s_where;
 const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(time_code,        CODE_WHOLE,   0, COMMAND_TIME,          "time"),
     USER(stats_code,       CODE_WHOLE,   0, COMMAND_STATS,         "usage"),
+    USER(smeter_code,      CODE_WHOLE,   0, COMMAND_SMETER,        "S meter"),
     USER(echo_code,        CODE_WHOLE,   0, COMMAND_ECHO,          "echo test"),
     USER(link_on_code,     CODE_WHOLE,   0, COMMAND_LINK_ON,       "link on"),
     USER(link_off_code,    CODE_WHOLE,   0, COMMAND_LINK_OFF,      "link off"),
@@ -2265,6 +2271,27 @@ static bool ctcss_tone(double hz)
     return fm_ctcss_index(hz) >= 0;
 }
 
+int config_smeter(const double scale[SMETER_MAX], double db)
+{
+    int s = 1;
+    while (s < SMETER_MAX && db >= scale[s])
+        s++;
+    return s;
+}
+
+/* Ten rising numbers. */
+static bool read_smeter_scale(const char *p, double scale[SMETER_MAX])
+{
+    for (int i = 0; i < SMETER_MAX; i++) {
+        char *end;
+        scale[i] = strtod(p, &end);
+        if (end == p || (*end && *end != ' ') || !isfinite(scale[i]) || (i && scale[i] <= scale[i - 1]))
+            return false;
+        p = end;
+    }
+    return p[strspn(p, " ")] == '\0';
+}
+
 /* The combinations in the manual, Radio interface: each error is one that cannot work.
  * A setting that rx_access does not use is a warning, and is set to -1. */
 static void validate_rbnano(config_rbnano_t *c)
@@ -2303,6 +2330,10 @@ static void validate_rbnano(config_rbnano_t *c)
         ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
     if (c->tx_chicken_ms % AUDIO_FRAME_MS != 0)
         ini_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
+
+    if (!read_smeter_scale(c->smeter_scale_text, c->smeter_scale))
+        ini_err("rb-nano.smeter_scale: '%s' is not %d rising numbers with spaces between\n",
+                c->smeter_scale_text, SMETER_MAX);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
     double max_db = config_tx_limit_max_db(c);

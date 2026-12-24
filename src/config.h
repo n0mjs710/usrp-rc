@@ -41,6 +41,7 @@ typedef enum {
     VOICE_VAR_MINUTES,       /* {minutes}: minutes of traffic, likewise */
     VOICE_VAR_MINUTES_LOCAL, /* {minutes_local} */
     VOICE_VAR_MINUTES_LINK,  /* {minutes_link} */
+    VOICE_VAR_SMETER,        /* {smeter}: the last S meter reading, "S seven" */
     VOICE_VAR_EXTERNAL,   /* {producer.field}: a file an external producer writes;
                            * the word's clip holds "producer.field" */
     VOICE_VAR_MESSAGE,    /* {msg:name}: another message, played in its place;
@@ -123,6 +124,9 @@ typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
 /* reverse: Motorola, -120 degrees for 180 ms. reverse_180: 180 degrees for 150 ms. */
 typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE, TX_STE_REVERSE_180 } tx_ste_t;
 
+/* S meter readings: 1 to 9, then S9 plus 20. 0 is no reading. */
+#define SMETER_MAX 10
+
 typedef struct {
     int    rx_audio;           /* audio_path_t */
     int    rx_access;          /* rx_access_t */
@@ -135,6 +139,8 @@ typedef struct {
     double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
     int    rx_noise_tail_ms;
     int    rx_tone_tail_ms;    /* decode: tail after the tone is lost */
+    char   smeter_scale_text[80];   /* as in the file */
+    double smeter_scale[SMETER_MAX];   /* from it: quieting for S1 to S9 and S9 plus 20 */
     double rx_boost_db;        /* codec ADC gain, 0 to 6 dB, 1.5 dB a step */
     double rx_gain;
     int    tx_tone;            /* tx_tone_t */
@@ -148,6 +154,10 @@ typedef struct {
     double tx_limit_db;        /* from tx_limit: the clip level, dBFS */
     double tx_level_db;        /* the codec's analog line output */
 } config_rbnano_t;
+
+/* The S meter reading for a level in dB on a scale of rising levels: 1 to 9, and
+ * SMETER_MAX for S9 plus 20. Below the scale is 1: the squelch heard it. */
+int config_smeter(const double scale[SMETER_MAX], double db);
 
 /* The highest tx_limit, dBFS: the clipper and its filter need 2 dB of headroom, and a
  * tone on MAIN needs its share of full scale. */
@@ -237,6 +247,7 @@ typedef struct {
     char pad_test_prefix[CFG_DTMF_PREFIX_STR];   /* empty = pad test off */
     char time_code[CFG_DTMF_PREFIX_STR];         /* empty = command off, likewise below */
     char stats_code[CFG_DTMF_PREFIX_STR];
+    char smeter_code[CFG_DTMF_PREFIX_STR];
     char echo_code[CFG_DTMF_PREFIX_STR];
     char link_on_code[CFG_DTMF_PREFIX_STR];
     char link_off_code[CFG_DTMF_PREFIX_STR];
@@ -257,6 +268,7 @@ typedef enum {
     COMMAND_PAD_TEST,   /* read `digits` back to the user */
     COMMAND_TIME,
     COMMAND_STATS,
+    COMMAND_SMETER,
     COMMAND_LINK_ON,
     COMMAND_LINK_OFF,
     COMMAND_LINK_RX,
@@ -324,6 +336,7 @@ typedef struct {
     int  n_kerchunk_messages;
     char time_message[CFG_NAME_STR];
     char stats_message[CFG_NAME_STR];
+    char smeter_message[CFG_NAME_STR];
     char echo_message[CFG_NAME_STR];          /* echo test prompt */
     char echo_cancel_message[CFG_NAME_STR];   /* no keyup to record before the tail ended */
     char link_on_message[CFG_NAME_STR];

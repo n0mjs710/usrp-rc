@@ -43,6 +43,8 @@ These changes apply when you update from 2.0.
    producer that you use: the old one looks for its clips in `vocab_8k/`.
 5. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
    `debug` is an error. Before, the reflector used `info` and started.
+6. The new S meter command is `37` by default. If another `[dtmf]` code is `37`, change that
+   code, or set `smeter_code` to a different code or to empty. `--check` shows the conflict.
 
 ### New functions
 
@@ -52,6 +54,7 @@ These changes apply when you update from 2.0.
 | Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
+| S meter: `37` speaks the strength of your signal, on rb-nano with `rx_carrier = noise` | `dtmf.smeter_code`, `rb-nano.smeter_scale` | 5.4.1 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.7 |
 | Reload: a changed configuration operates without a restart | `systemctl reload usrp-rc` | 3.6 |
 | Configuration editor in `usrp-crx`: menus, checks, earlier versions, and changes on trial | `config` in `usrp-crx` | 3.7 |

@@ -53,6 +53,14 @@ static const test_case_t CASES[] = {
         "tx_ste = chicken\ntx_chicken_ms = 250\n", "not a multiple of 20 ms"},
     {"rb-nano: rx_boost_db above 6 dB", BASE RBNANO
         "rx_audio = flat\ntx_audio = flat\nrx_boost_db = 7.5\n", "out of range"},
+    {"rb-nano: S meter scale", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11 12.5\n", NULL},
+    {"rb-nano: S meter scale of nine", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11\n", "10 rising numbers"},
+    {"rb-nano: S meter scale of eleven", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11 12 13\n", "10 rising numbers"},
+    {"rb-nano: S meter scale not rising", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 6 8 9 10 11 12\n", "10 rising numbers"},
     {"rb-nano: noise squelch with no reference", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\ntx_audio = flat\n",
         "rb-nano.rx_noise_ref is required with rx_carrier = noise"},
@@ -184,7 +192,7 @@ static const test_case_t CASES[] = {
     {"voice variables",     BASE "[messages]\na = voice: F_THE F_TIME F_IS {time} {ampm} _ {greeting}\n", NULL},
     {"replacing a built-in reply", BASE "[messages]\nlink_on_reply = cw: LINK\n", NULL},
     {"silencing a reply",   BASE "[events]\nlink_off_message =\n", NULL},
-    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups} {keyups_local} {keyups_link} {minutes} {minutes_local} {minutes_link}\n", NULL},
+    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups} {keyups_local} {keyups_link} {minutes} {minutes_local} {minutes_link} {smeter}\n", NULL},
     {"stats file setting",  BASE "[stats]\nfile = /tmp/x\n", NULL},
     {"stats file off",      BASE "[stats]\nfile =\n", NULL},
     {"variable in cw",      "callsign = W1XYZ\n" BASE "[messages]\na = cw: {time}\n", "only {call} works in cw"},
@@ -583,7 +591,7 @@ int main(void)
     const config_elem_t *catalog = element("yellow_jacket", 2);
     check(rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50,
           "available without being in the config");
-    check(s_cfg.nmessages == 42, "all 30 tones and 12 built-in replies loaded");
+    check(s_cfg.nmessages == 43, "all 30 tones and 13 built-in replies loaded");
     check(element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9,
           "loud warning keeps its own level");
 
@@ -591,7 +599,7 @@ int main(void)
     const config_message_t *over = config_find_message(&s_cfg, "yellow_jacket");
     check(rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100,
           "same name replaces the catalog tone");
-    check(s_cfg.nmessages == 43, "replacing doesn't add a message, a new tone does");
+    check(s_cfg.nmessages == 44, "replacing doesn't add a message, a new tone does");
 
     printf("[6] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
@@ -731,6 +739,32 @@ int main(void)
             }
         }
         check(good, "numbers speak the right words");
+
+        static const struct { double db; int s; const char *want; } LEVELS[] = {
+            {-3, 1, "S ONE"}, {5, 1, "S ONE"}, {7.4, 1, "S ONE"}, {7.5, 2, "S TWO"}, {21, 7, "S SEVEN"},
+            {25, 9, "S NINE"}, {29.9, 9, "S NINE"}, {30, 10, "S NINE PLUS TWENTY"},
+            {58, 10, "S NINE PLUS TWENTY"},
+        };
+        static const double SCALE[SMETER_MAX] = {5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30};
+        good = 1;
+        for (size_t i = 0; i < sizeof(LEVELS) / sizeof(LEVELS[0]); i++) {
+            struct tm when = {0};
+            message_stats_t st = {.smeter = config_smeter(SCALE, LEVELS[i].db)};
+            const char *clips[MESSAGE_VAR_MAX_CLIPS];
+            int n = message_var_clips(VOICE_VAR_SMETER, &when, &st, clips);
+            char got[96] = "";
+            for (int c = 0; c < n; c++) {
+                strcat(got, c ? " " : "");
+                strcat(got, clips[c]);
+            }
+            good &= st.smeter == LEVELS[i].s && strcmp(got, LEVELS[i].want) == 0;
+        }
+        check(good, "{smeter} speaks the reading for each level");
+        {
+            struct tm none = {0};
+            const char *c[MESSAGE_VAR_MAX_CLIPS];
+            check(message_var_clips(VOICE_VAR_SMETER, &none, &stats, c) == 0, "... and nothing with no reading");
+        }
 
         struct tm when = {.tm_wday = 3, .tm_mon = 10, .tm_mday = 24};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
@@ -1061,7 +1095,7 @@ int main(void)
         static const char *const KEYS[] = {
             "startup_message", "initial_ids", "mandatory_ids", "anxious_ids", "kerchunk_ids", "impolite_id",
             "ct_link_on_message", "ct_link_message", "ct_link_off_message", "tail_messages", "kerchunk_messages",
-            "time_message", "stats_message", "link_on_message", "link_off_message", "link_rx_message",
+            "time_message", "stats_message", "smeter_message", "link_on_message", "link_off_message", "link_rx_message",
             "link_none_message", "ct_link_rx_message", "user_commands_on_message", "user_commands_off_message",
             "repeater_up_message", "repeater_down_message",
             "timeout_message", "timeout_cancel_message",
@@ -1115,7 +1149,7 @@ int main(void)
         char many[4096] = BASE "[messages]\n";
         for (int i = 0; i < 70; i++)
             snprintf(many + strlen(many), sizeof(many) - strlen(many), "m%d = cw: A\n", i);
-        check(load_text(many) == 0 && s_cfg.nmessages == 112, "no limit on how many are defined");
+        check(load_text(many) == 0 && s_cfg.nmessages == 113, "no limit on how many are defined");
     }
 
     printf("[11] clips and messages over 3 minutes\n");

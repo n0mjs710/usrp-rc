@@ -38,6 +38,9 @@ typedef struct {
     /* Transmit samples clipped at the DAC since the last call, then 0 again. NULL: the
      * interface has no DAC of its own. */
     unsigned (*tx_clipped)(radio_t *r);
+    /* The S meter reading of the last received signal, 1 to SMETER_MAX, kept until the next
+     * one; 0 = none. NULL: the interface measures no signal level. */
+    int      (*smeter)(const radio_t *r);
     void     (*destroy)(radio_t *r);
 } radio_ops_t;
 
