@@ -99,7 +99,7 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
     INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
-    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 7.5 10 12.5 15 17.5 20 22.5 25 30"),
+    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 12.5 14.5 16.5 18.5 20.5 22.5 24.5 26.5 30"),
     DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),

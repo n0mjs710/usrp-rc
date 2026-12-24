@@ -790,12 +790,12 @@ The reading is the highest quieting in the first 200 ms after the receiver becom
 `usrp-rc` keeps it until the next signal. The log shows it for each signal:
 
 ```text
-rb-nano: RX ended  S7  quieting=21 dB
+rb-nano: RX ended  S7  quieting=23 dB
 ```
 
 | Reading | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S9 plus 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Quieting, dB | 5 | 7.5 | 10 | 12.5 | 15 | 17.5 | 20 | 22.5 | 25 | 30 |
+| Quieting, dB | 5 | 12.5 | 14.5 | 16.5 | 18.5 | 20.5 | 22.5 | 24.5 | 26.5 | 30 |
 
 Less quieting than the first value is S1. "S9 plus 20" is full quieting: no stronger
 signal can be measured.
@@ -2391,7 +2391,7 @@ board sets the pins and the codec device: they have no settings.
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
-| `smeter_scale` | `5 7.5 10 12.5 15 17.5 20 22.5 25 30` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
+| `smeter_scale` | `5 12.5 14.5 16.5 18.5 20.5 22.5 24.5 26.5 30` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
 | `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
 | `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
