@@ -63,6 +63,7 @@ struct confedit {
     bool       checked;  /* the user has seen them */
 
     char    section[16]; /* the menu we are in */
+    bool    defaults;    /* the menus show the settings that the file does not have */
     state_t state;
     char   *key;         /* ST_EDIT */
     char   *fill;
@@ -408,6 +409,8 @@ static void set_start(confedit_t *e, const char *text)
     build(e);
 }
 
+bool ce_defaults(const confedit_t *e) { return e->defaults; }
+
 bool ce_changed(const confedit_t *e)
 {
     return strcmp(e->stored, e->text) != 0;
@@ -474,9 +477,13 @@ static void show_menu(confedit_t *e)
 {
     ini_t es = items_of(e->text);
     const char *key, *value, *def;
-    int width = 0, n = 0;
+    int width = 0, n = 0, hidden = 0;
     bool tags = false;   /* a column for the settings that the file does not have */
     for (; item(e, &es, n, &key, &value, &def); n++) {
+        if (!value && !e->defaults) {
+            hidden++;
+            continue;
+        }
         if ((int)strlen(key) > width)
             width = (int)strlen(key);
         tags |= !value;
@@ -484,12 +491,17 @@ static void show_menu(confedit_t *e)
     if (e->section[0])
         say(e, CE_HEAD, "[%s]", e->section);
     for (int i = 0; item(e, &es, i, &key, &value, &def); i++) {
+        if (!value && !e->defaults)
+            continue;   /* its number stays its own */
         const char *v = shown(key, value ? value : def);
         say(e, value && def ? CE_SET : CE_PLAIN, "%3d) %-*s  %s%s", i + 1, width, key,
             !tags ? "" : value ? "         " : CE_TAG_ON "default" CE_TAG_OFF "  ", v[0] ? v : "(empty)");
     }
     if (!n)
         say(e, CE_DIM, " nothing yet: add NAME");
+    else if (hidden)
+        say(e, CE_DIM, " %d %s, not in the file: defaults shows %s", hidden,
+            hidden == 1 ? "setting at its default" : "settings at their defaults", hidden == 1 ? "it" : "them");
     ini_free(&es);
     if (e->section[0])
         return;
@@ -710,6 +722,7 @@ static const struct { const char *name, *help; } COMMANDS[] = {
     {"up",       "go up one level"},
     {"add",      "add NAME: a new item in this section"},
     {"delete",   "delete N: delete an item; a setting goes back to its default"},
+    {"defaults", "show or hide the settings that are not in the file"},
     {"changes",  "show the changes that are not committed"},
     {"undo",     "undo N: cancel change N of that list"},
     {"check",    "examine the whole configuration, with the changes"},
@@ -983,6 +996,9 @@ static ce_next_t command(confedit_t *e, char *line)
             say(e, CE_PLAIN, "  %-17s %s", "Enter", "show this menu again");
         } else if (strcmp(cmd, "up") == 0) {
             go(e, "");
+        } else if (strcmp(cmd, "defaults") == 0) {
+            e->defaults = !e->defaults;
+            show_menu(e);
         } else if (strcmp(cmd, "changes") == 0) {
             show_changes(e);
         } else if (strcmp(cmd, "check") == 0) {

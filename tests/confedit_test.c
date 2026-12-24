@@ -154,13 +154,27 @@ static void test_session(void)
 
     SAYS("undo 9", "undo N");
     enter("audio");
-    SAYS("", "voice_level           " CE_TAG_ON "default" CE_TAG_OFF "  0.9");
+    CHECK(!ce_defaults(e) && !strstr(enter(""), "voice_level"), "the defaults are hidden at the start");
+    SAYS("", "settings at their defaults, not in the file: defaults shows them");
+    SAYS("defaults", "voice_level           " CE_TAG_ON "default" CE_TAG_OFF "  0.9");
+    CHECK(ce_defaults(e) && !strstr(said, "not in the file"), "all shown");
+    CHECK(!strstr(enter("defaults"), "voice_level") && !ce_defaults(e), "and hidden again");
     enter("voice_level");
     SAYS("9", "voice_level");
     ce_cancel(e);
     enter("voice_level");
     enter("0.5");
     SAYS("changes", "0.9 (default)  ->  0.5");
+    {
+        char hidden[80] = "", all[80] = "";
+        sscanf(strstr(enter(""), "voice_level") ? strstr(said, "[audio]") + 7 : "", " %79[^)]", hidden);
+        const char *at = strstr(enter("defaults"), "voice_level");
+        while (at && at > said && at[-1] != '\n')
+            at--;
+        sscanf(at ? at : "", " %79[^)]", all);
+        CHECK(hidden[0] && strcmp(hidden, all) == 0, "the same number, hidden '%s' or shown '%s'", hidden, all);
+        enter("defaults");
+    }
     enter("delete voice_level");
     CHECK(!strstr(enter("changes"), "voice_level"), "back to the default");
 

@@ -275,23 +275,20 @@ static void draw_prompt(void)
 
 static const char *dot(void) { return g_utf8 ? "·" : "-"; }
 
-static void draw_status(void)
+/* The connection, or the state of the repeater. Returns the columns used. */
+static int put_status(void)
 {
-    at(R - 2);
     char text[256];
     if (g_conn == TAKEN) {
         snprintf(text, sizeof(text), " %s %s press Enter to take control back", g_why, dot());
-        put_cols(text, C);
-        return;
+        return put_cols(text, C);
     }
     if (g_conn == CONNECTED && !g_st.have) {
-        put_cols(" connected", C);
-        return;
+        return put_cols(" connected", C);
     }
     if (g_conn == RETRYING) {
         snprintf(text, sizeof(text), " %s %s retrying every %d s", g_why, dot(), RETRY_MS / 1000);
-        put_cols(text, C);
-        return;
+        return put_cols(text, C);
     }
 
     char id[32];
@@ -333,7 +330,19 @@ static void draw_status(void)
         fputs("\033[0m", stdout);
     snprintf(text, sizeof(text), "   %sTX %s   RX %s   %s", link,
              strcmp(g_st.tx, "ON") == 0 ? "ON" : "off", rx, id);
-    put_cols(text, C - used);
+    return used + put_cols(text, C - used);
+}
+
+/* In the editor, what its menus show goes at the right, if there is room. */
+static void draw_status(void)
+{
+    enum { WIDTH = sizeof("Defaults: Displayed") - 1 };
+    at(R - 2);
+    int used = put_status();
+    if (!g_conf || !g_ce || used + 2 + WIDTH > C)
+        return;
+    out("\033[%d;%dH", R - 2, C - WIDTH + 1);
+    put_cols(ce_defaults(g_ce) ? "Defaults: " CE_TAG_ON "Displayed" CE_TAG_OFF : "Defaults: Hidden", WIDTH);
 }
 
 static const char *style_on(ce_style_t s)

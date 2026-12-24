@@ -501,11 +501,9 @@ not committed stay in the editor.
 crx> config
 config> audio
 [audio]
-  1) controller_gain           0.5
-  2) morse_wpm        default  20
-  ...
-  7) synth_level      default  0.7
-config audio> 7
+  1) controller_gain  0.5
+ 13 settings at their defaults, not in the file: defaults shows them
+config audio> synth_level
  synth_level: 0 to 2; default 0.7
  synth_level = 0.6
 config audio*> commit
@@ -519,9 +517,13 @@ config audio*> commit
 config audio>
 ```
 
-The menu shows every setting of a section. Those in the file are in bold. `default`, in reverse
-video, shows that the setting is not in the file: the value is the default. An edit puts it in
-the file.
+The menu shows the settings that are in the file, in bold. The others are at their defaults,
+and the menu shows only how many there are. `defaults` shows them also, with `default` in
+reverse video, and `defaults` again hides them. The status line shows `Defaults: Displayed` or
+`Defaults: Hidden`.
+
+A setting has the same number in both views. A hidden setting can be edited by its name or
+its number, and Tab completes it. An edit puts it in the file.
 
 `usrp-crx -f FILE` edits a different file.
 
@@ -552,6 +554,7 @@ sufficient if only one name starts with them.
 | `add NAME` | Add a message, a macro, a schedule entry, a producer, a DTMF code or a link courtesy tone |
 | `delete N` | Delete item `N`. A setting goes back to its default. |
 | `up` | Go to the first menu |
+| `defaults` | Show or hide the settings that are not in the file |
 | `changes` | Show each change that is not committed |
 | `undo N` | Cancel change `N` of the `changes` list |
 | `check` | Examine the whole configuration, with the changes |

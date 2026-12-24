@@ -73,6 +73,7 @@ void ce_trial(confedit_t *e, uint64_t until_ms, const char *text);
 void ce_gone(confedit_t *e);
 
 bool ce_changed(const confedit_t *e);
+bool ce_defaults(const confedit_t *e);       /* the menus show the settings at their defaults */
 
 /* text with one item set, or deleted with value NULL. Only its line changes. A new item is
  * the last of its section, and a new section the last of the text. malloc'd. */
