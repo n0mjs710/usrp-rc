@@ -29,8 +29,10 @@ CSS = """
 
 html { font: 12pt/1.4 "DejaVu Serif"; color: #000; }
 h1, h2, h3, h4 { font-family: "DejaVu Sans"; break-after: avoid; line-height: 1.2; }
-img { width: 100%; margin: 2in 0 0; }   /* the logo, on the cover */
-h1 { font-size: 19pt; margin: 0.8in 0 0.3in; }
+/* The cover: the logo, the title below the middle, and WA0EDA in the lower right corner */
+img { width: 100%; margin: 0.6in 0 0; }
+img.maker { position: absolute; right: 8px; bottom: 0; width: 4.25in; margin: 0; }
+h1 { font-size: 19pt; margin: 3in 0 0.2in; }
 h2 { font-size: 17pt; break-before: page; string-set: chapter content(); margin: 0 0 0.15in; }
 h3 { font-size: 13.5pt; margin: 0.25in 0 0.08in; }
 h4 { font-size: 12pt; margin: 0.18in 0 0.06in; bookmark-level: none; }
@@ -52,7 +54,7 @@ table {
     border-collapse: collapse; width: 100%; margin: 0.04in 0 0.12in;
     font: 10pt/1.3 "DejaVu Sans";
 }
-li table { width: auto; max-width: 100%; }
+li table { width: 100%; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
 th, td {
@@ -61,6 +63,7 @@ th, td {
 }
 th { background: #e8e8e8; }
 td code, th code { font-size: 9pt; overflow-wrap: break-word; }
+li td:last-child code { overflow-wrap: anywhere; }   /* or a wide one pushes the table off the page */
 table.clips { font-size: 8.5pt; line-height: 1.15; }
 table.clips tr { height: 1.15em; }
 table.clips td { border: none; padding: 0 0.04in; width: 14.28%; }
@@ -85,6 +88,8 @@ nav.contents .note { font-weight: normal; font-style: italic; }
 nav.contents > ul > li { margin-top: 0.06in; font-weight: bold; }
 nav.contents > ul > li li { font-weight: normal; }
 """
+
+MAKER = '<img class="maker" src="logo/wa0eda_long2.png" alt="WA0EDA">'
 
 
 def github_to_python_markdown(text):
@@ -151,7 +156,7 @@ def html(text):
                   lambda m: re.sub(r"(</a>): ([^<]*)", r' <span class="note">(\2)</span>\1', m.group(1)),
                   body, count=1, flags=re.S)
     return f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>usrp-rc manual</title>" \
-           f"<style>{CSS}</style></head><body>{body}</body></html>"
+           f"<style>{CSS}</style></head><body>{MAKER}{body}</body></html>"
 
 
 def main(src="MANUAL.md", dst="build/MANUAL.pdf"):
