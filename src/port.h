@@ -13,13 +13,13 @@ typedef struct port port_t;
 int  port_create(port_t **out, const config_t *cfg, vocab_cache_t *vocab);
 void port_destroy(port_t *p);
 
-/* Called when a transmission that counts as usage ends: not kerchunks or time spent
- * timed out, since neither is traffic being repeated. */
 /* A reload: messages render from this vocabulary from now on. The old one must stay until
  * port_holds_audio() is false: a message that plays may use its clips. */
 void port_set_vocab(port_t *p, vocab_cache_t *vocab);
 bool port_holds_audio(const port_t *p);
 
+/* Called when a transmission that counts as usage ends: not kerchunks or time spent
+ * timed out, since neither is traffic being repeated. */
 void port_set_activity_callback(port_t *p, void (*cb)(void *arg, bool link, double seconds),
                                 void *arg);
 
@@ -85,7 +85,7 @@ bool port_link_gate_open(const port_t *p);    /* link RX -> TX (local has priori
 /* Repeater down cuts every path through the repeater: local repeat, local to link,
  * and link to local. The receiver is still decoded for commands. Going down, the
  * reply plays and the station identifies; coming up, the reply plays. Both take
- * ownership of the reply, which may be NULL. */
+ * the audio of the reply, which may be empty. */
 void port_set_repeater_down(port_t *p, bool down, playlist_t reply, uint64_t now);
 /* Down at startup, from the saved state: nothing is transmitted. Call before port_start. */
 void port_restore_repeater_down(port_t *p);

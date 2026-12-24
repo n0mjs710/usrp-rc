@@ -1414,15 +1414,15 @@ void ce_problem(confedit_t *e, const char *text)
         say(e, CE_ERROR, " usrp-rc: %s", text);
 }
 
-void ce_applied(confedit_t *e, bool ok, const char *waits)
+bool ce_applied(confedit_t *e, bool ok, const char *waits)
 {
     if (e->state != ST_WAIT)
-        return;
+        return false;
     to_menu(e);
     if (!ok) {
         say(e, CE_ERROR, e->asked == CE_USE ? " saved, but usrp-rc did NOT use it: it operates as before"
                                             : " usrp-rc did NOT do it: it operates as before");
-        return;
+        return true;
     }
     switch (e->asked) {
     case CE_USE:
@@ -1444,6 +1444,7 @@ void ce_applied(confedit_t *e, bool ok, const char *waits)
         say(e, CE_NOTE, " the saved configuration operates again. Your changes are still here");
         break;
     }
+    return true;
 }
 
 void ce_trial(confedit_t *e, uint64_t until, const char *text)

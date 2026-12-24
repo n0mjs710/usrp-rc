@@ -204,7 +204,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | Term | Meaning |
 | --- | --- |
 | ACC | Advanced Computer Controls, maker of the RC-85 and RC-96 controllers. `usrp-rc` follows its command model. |
-| Configuration file | The file that `usrp-rc` reads at startup, and that a macro does not change |
+| Configuration file | The file that `usrp-rc` reads at startup and at a reload, and that a macro does not change |
 | Control operator | A station that knows `control_op_prefix`. See [11.7](#117-control-operator-commands). |
 | COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
@@ -233,7 +233,7 @@ used. Speech and sound effects are WAV clips and text definitions.
   | --- | --- | --- |
   | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
   | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `synth_level`, `send_gain`, `receive_gain` |
-  | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
+  | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong`, `smeter_scale` |
   | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
 ---
@@ -790,7 +790,8 @@ the ACC controllers do: "S seven", or "S nine plus twenty". It operates only wit
 `rx_carrier = noise`. Without it, the command plays nothing, and the log shows why.
 
 The reading is the highest quieting in the first 200 ms after the receiver becomes active.
-`usrp-rc` keeps it until the next signal. The log shows it for each signal:
+`usrp-rc` keeps it until the next signal. From the control terminal, `37` speaks the reading
+of the last signal. The log shows it for each signal:
 
 ```text
 rb-nano: RX ended  S7  quieting=23 dB
@@ -803,7 +804,7 @@ rb-nano: RX ended  S7  quieting=23 dB
 Less quieting than the first value is S1. "S9 plus 20" is full quieting: no stronger
 signal can be measured.
 
-The default scale is sufficient for most receivers. To calibrate it (advanced):
+The default scale is modeled on a typical receiver. To calibrate it (advanced):
 
 1. Do the receive level procedure ([5.8](#58-receive-level)). Record `rx_noise_ref` with
    no signal.
@@ -1278,7 +1279,7 @@ To add a clip, or to replace a stock clip:
 2. Put it in `/usr/local/share/usrp-rc/user_8k/`. The file name without `.wav` is the clip
    name, not case-sensitive: `sorry.wav` is the clip `SORRY`. A site clip replaces the
    stock clip with the same name. To go back to the stock clip, remove the site clip.
-3. Restart the service.
+3. Reload the configuration ([3.6](#36-reload)).
 
 Use a site clip in a `voice:` segment as a stock clip. `usrp-rc` does not equalize clips:
 it only scales them, by `voice_level` ([7.6](#76-levels)).
@@ -1584,7 +1585,7 @@ A macro can change each setting in these sections:
 - `[dtmf]`, but not `enabled`, `min_tone_ms`, `cover_message` or the `regen_` settings
 - `[events]`, but not `startup_message`
 
-The other settings take effect only at startup. `--check` rejects them in a macro.
+A macro cannot change the other settings: `--check` rejects them.
 
 - Write a setting by its name, for example `hang=1`, or as `timers.hang=1`.
 - Each value has the same range as in its own section.
@@ -2024,8 +2025,8 @@ last tone.
 | `*` as the first tone, with `star_unmute = true` | `cover_message` for the `*` only, then the audio and DTMF | Silence for the `*` only, then the audio and DTMF |
 
 - `cover_message` plays back to back for the length of the mute. The default is
-  `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is rendered at startup, so
-  a macro does not change its level.
+  `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is made at startup and at
+  a reload, so a macro does not change its level.
 - The link gets silence, not the cover tone, so that it is not mistaken for the cover tone
   of the repeater at the other end. The log shows
   `link: DTMF entry, this transmission stays local` when the link unkeys.
@@ -2123,11 +2124,11 @@ controllers.
 #### User commands on and off
 
 `12` stops all user commands from the receiver, for example while the repeater is
-abused: the time, usage, echo, link, read, pad test and regen commands, and the `*`
+abused: the time, usage, S meter, echo, link, read, pad test and regen commands, and the `*`
 unmute. DTMF is still muted. Control operator commands and the control terminal are not
 affected. `11` turns user commands on again.
 
-The state starts from `[dtmf] user_commands` at each restart. A macro can also set
+The state starts from `[dtmf] user_commands` at each restart or reload. A macro can also set
 `user_commands`, for example from the schedule at night. A user command entered while
 they are off is dropped, and the log shows `dtmf: command dropped, user commands off`.
 
@@ -2467,7 +2468,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `voice_level` | `0.9` | 0-2 | Site voice clip level |
 | `synth_level` | `0.7` | 0-2 | Stock voice clip level |
 | `synth_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
-| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
+| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value in the configuration file. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
 | `ste_delay_ms` | `0` | 0-2000 | Delay of local receive audio, for squelch tail elimination. See [6.3](#63-delays-and-gaps). |
 | `lead_trim_ms` | `0` | 0-2000 | Mute at the start of each transmission. See [6.3](#63-delays-and-gaps). |

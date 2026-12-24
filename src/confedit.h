@@ -63,9 +63,10 @@ const char *ce_fill(const confedit_t *e);
 void ce_complete(confedit_t *e, char *line, size_t cap, size_t *pos);
 
 /* From the controller: what was wrong, a line at a time, then the result, with the
- * settings that wait for a restart. */
+ * settings that wait for a restart. Every session hears each result: ce_applied() is false
+ * if this one did not ask, and then what the user types stays. */
 void ce_problem(confedit_t *e, const char *text);
-void ce_applied(confedit_t *e, bool ok, const char *waits);
+bool ce_applied(confedit_t *e, bool ok, const char *waits);
 /* A configuration is on trial until then, or 0. text: not NULL if another session
  * started it. */
 void ce_trial(confedit_t *e, uint64_t until_ms, const char *text);

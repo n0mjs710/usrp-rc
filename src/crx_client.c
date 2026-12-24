@@ -615,8 +615,8 @@ static void on_config_line(const char *line)
     } else if (g_ce && strncmp(line, "@error ", 7) == 0) {
         ce_problem(g_ce, line + 7);
     } else if (g_ce && strncmp(line, "@reload ok", 10) == 0) {
-        ce_applied(g_ce, true, line[10] ? line + 11 : "");
-        set_entry(&g_centry, ce_fill(g_ce));
+        if (ce_applied(g_ce, true, line[10] ? line + 11 : ""))
+            set_entry(&g_centry, ce_fill(g_ce));
     } else if (g_ce && strcmp(line, "@reload fail") == 0) {
         ce_applied(g_ce, false, "");
     }

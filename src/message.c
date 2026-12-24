@@ -196,7 +196,7 @@ static playlist_t render(const config_t *cfg, vocab_cache_t *vocab, const char *
 static int check_length(const config_t *cfg, vocab_cache_t *vocab, const config_message_t *m,
                         const char *where)
 {
-    playlist_t r = render(cfg, vocab, m->name, -1.0, RENDER_CHECK);
+    playlist_t r = render(cfg, vocab, m->name, false, RENDER_CHECK);
     int bad = r.n > (size_t)MESSAGE_MAX_SECONDS * AUDIO_RATE;
     if (bad)
         LOGE("config: line %d: messages.%s: %zu s long%s%s, the limit is %d s\n",

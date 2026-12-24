@@ -20,9 +20,10 @@ the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`
 Controller audio (tones, CW, voice clips) is a playlist (`src/playlist.{c,h}`): a list of
 silences, clips, stock words and tones. `message_render()` builds the list when the state machine
 decides to play a message, so its variables are read then. The samples are made as they
-are taken, 20 ms / 160 samples at a time, in the main loop. The only other thread
-is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
-audio.
+are taken, 20 ms / 160 samples at a time, in the main loop. Two jobs have
+a thread of their own, so that they can't stall the audio: the usage statistics writer
+(`src/stats.c`), for the SD card's `fsync`, and the check of a configuration at a
+[reload](#reload-and-trial).
 
 Nothing in `port.c` keys or drops PTT directly. `update_ptt()` works it out after
 each event: the transmitter is up while a source is repeated, controller audio plays
