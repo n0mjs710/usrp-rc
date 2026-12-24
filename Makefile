@@ -215,7 +215,7 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(WORDS
 # MANUAL.md for print. Needs WeasyPrint and Python-Markdown (Debian: weasyprint,
 # python3-markdown). About 1.5 minutes on a Pi.
 manual-pdf: $(BUILDDIR)/MANUAL.pdf
-$(BUILDDIR)/MANUAL.pdf: MANUAL.md tools/manual_pdf.py tests/docs_check.py
+$(BUILDDIR)/MANUAL.pdf: MANUAL.md logo/usrp-rc_full_logo.png tools/manual_pdf.py tests/docs_check.py
 	@mkdir -p $(@D)
 	python3 -I tools/manual_pdf.py MANUAL.md $@
 

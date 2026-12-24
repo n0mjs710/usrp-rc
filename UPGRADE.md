@@ -17,7 +17,7 @@ sudo systemctl restart usrp-rc
 `make install` keeps the configuration. `--check` shows each out-of-date setting by line
 number: correct them, then do `--check` again before the restart.
 
-## Next version (not released)
+## 2.1 (December 2026)
 
 These changes apply when you update from 2.0.
 
@@ -172,27 +172,6 @@ These changes apply when you update from 1.2.
 
 8. No `[dtmf]` code or prefix can start with `*`, which is now the unmute key. `--check`
    shows each code that does.
-
-### New functions
-
-| Function | Setting | MANUAL.md |
-| --- | --- | --- |
-| Macros: named sets of changes, for the schedule and for commands | `[macros]` | 9.2 |
-| One-shot schedule entries | `once` in a `[schedule]` line | 9.6 |
-| Many schedule entries for one macro | `[schedule]` | 9.6 |
-| Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 12.2 |
-| Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 7.7 |
-| Radio direct through the Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. Existing configurations are not changed: the default is `mmdvm`. | `[radio] interface = rb-nano`, `[rb-nano]` | 5 |
-| Time-out warning: a message again and again before a time-out, 20 s by default | `timers.timeout_warning`, `events.timeout_warning_message` | 8.3.1 |
-| Any message as the DTMF cover | `dtmf.cover_message` | 11.4 |
-| Three link modes: off, receive only and transmit. Codes `70` status, `71` receive only, `72` transmit, `73` off | `link.start_mode`, `dtmf.link_rx_code`, `events.ct_link_rx_message`, `events.link_rx_message`, `link=rx` in `[macros]` | 10.1 |
-| Link audio levels, each way | `link.send_gain`, `link.receive_gain` | 10.4 |
-| Link jitter buffer prefill (advanced) | `link.jitter_prefill_ms` | 10.5 |
-| User commands on and off: prefix + `11` and `12` | `dtmf.user_commands` | 11.7 |
-| A leading `*` passes the DTMF after it, unmuted, to the end of the transmission | `dtmf.star_unmute` | 11.4 |
-| Test tone: prefix + `80` + Hz + dB + seconds | None | 11.7 |
-| rb-nano: chicken burst length, and the 180° reverse burst | `rb-nano.tx_chicken_ms`, `tx_ste = reverse_180` | 5.7 |
-| rb-nano: RX active LED on `PG7` | None | 5.2 |
 
 ### Changes in operation
 

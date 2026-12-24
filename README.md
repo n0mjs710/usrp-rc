@@ -32,7 +32,7 @@ Buffington, N0MJS.
 
 For operation and the settings reference, see [MANUAL.md](MANUAL.md).
 
-Version: 2.0. To update from an earlier version, see [UPGRADE.md](UPGRADE.md).
+Version: 2.1. To update from an earlier version, see [UPGRADE.md](UPGRADE.md).
 
 ## Contents
 

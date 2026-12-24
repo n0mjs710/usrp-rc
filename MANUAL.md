@@ -1,6 +1,8 @@
+![usrp-rc, FM amateur repeater controller](logo/usrp-rc_full_logo.png)
+
 # usrp-rc Operation and Reference Manual
 
-This manual applies to `usrp-rc` version 2.0. To see the installed version, enter
+This manual applies to `usrp-rc` version 2.1. To see the installed version, enter
 `usrp-rc --version`. For installation and the setup of each radio interface, see
 [README.md](README.md).
 
@@ -198,7 +200,8 @@ The repeater functions are the same with each interface. `[radio] interface` sel
 interface.
 
 The operator programs `usrp-rc` with a text configuration file. DTMF programming is not
-used. Speech and sound effects are WAV clips and text definitions.
+used. The stock voice is in the program. Site voice clips are WAV files, and tones are text
+definitions.
 
 ### 1.2 Terms
 
@@ -207,7 +210,7 @@ used. Speech and sound effects are WAV clips and text definitions.
 | ACC | Advanced Computer Controls, maker of the RC-85 and RC-96 controllers. `usrp-rc` follows its command model. |
 | Configuration file | The file that `usrp-rc` reads at startup and at a reload, and that a macro does not change |
 | Control operator | A station that knows `control_op_prefix`. See [11.7](#117-control-operator-commands). |
-| COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
+| COS | Carrier operated switch. The signal that shows that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
 | Event | A setting that names the message for one occasion |
 | Hang | The time that the transmitter stays on after the courtesy tone |
@@ -473,7 +476,8 @@ changes, and the log shows the errors.
 | Settings | The value in the file, also for a setting that a macro changed |
 | A window that was open and is still open | Its macro sets its settings again. It does not announce. |
 | A window that is now open, or no longer open | It opens or closes as usual ([9.6](#96-schedule-entries)). |
-| Link mode, repeater up or down | No change, unless a window opens or closes |
+| Link mode | No change, unless a window opens or closes, or the `link=` of an open window changes |
+| Repeater up or down | No change |
 | ID timer and usage statistics | No change |
 | A timer that is running | Keeps its old value until it starts again |
 | A message that is playing | Plays to its end |
@@ -678,8 +682,9 @@ It connects to MMDVM-Host, preferably on the same computer, with the FM Network 
 
 ### 4.2 Versions
 
-Earlier versions of the MMDVM firmware and MMDVM-Host than those in
-[README.md](README.md#requirements) Requirements decrease the audio quality of FM mode.
+Use the versions of the MMDVM firmware and MMDVM-Host in
+[README.md](README.md#requirements), or later. Earlier versions decrease the audio quality
+of FM mode.
 
 ### 4.3 Setup
 
@@ -1075,10 +1080,10 @@ transmission: an anxious ID or a tail message plays if it is due. The kerchunk d
 count in the usage statistics.
 
 A link kerchunk and a kerchunk that stops a test tone always have no courtesy tone and no
-tail. A keyup that stops a test tone can be a kerchunk, although the transmitter is on.
+tail. A key-up that stops a test tone can be a kerchunk, although the transmitter is on.
 
-If a message every kerchunk is too frequent, messages that are only a pause may be added
-to the `kerchunk_messages` list:
+If a message after every kerchunk is too frequent, add messages that are only a pause to
+the `kerchunk_messages` list:
 
 ```ini
 [messages]
@@ -1529,7 +1534,7 @@ of the first hang after 5 minutes have passed.
 ### 9.1 Function
 
 A macro is a named set of changes to the operation of the repeater. The changes last
-until a later change or a restart. A macro never changes the configuration file.
+until a later change, a reload ([3.6](#36-reload)) or a restart. A macro never changes the configuration file.
 
 A macro runs from the schedule or from a control operator command. The schedule has two
 types of entry:
@@ -2400,7 +2405,7 @@ board sets the pins and the codec device: they have no settings.
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
 | `smeter_scale` | `5 9.5 12.5 15.5 19 22 26 28.5 31 44` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
 | `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
-| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
+| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.9](#59-transmit-level). |
 | `tx_output` | `main` | `main`, `aux` | The output for the voice. See [5.6](#56-transmitter-connection). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
@@ -2434,7 +2439,7 @@ default gives audio that operates but is incorrect.
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |
-| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#102-codec). |
+| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [10.2](#102-codec). |
 
 #### `[link_ct]`
 

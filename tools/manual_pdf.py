@@ -25,11 +25,12 @@ CSS = """
     @top-right { content: string(chapter); font: 9pt "DejaVu Sans"; color: #555; }
     @bottom-center { content: counter(page); font: 9pt "DejaVu Sans"; }
 }
-@page :first { @top-right { content: none; } }
+@page :first { @top-right { content: none; } @bottom-center { content: none; } }
 
 html { font: 12pt/1.4 "DejaVu Serif"; color: #000; }
 h1, h2, h3, h4 { font-family: "DejaVu Sans"; break-after: avoid; line-height: 1.2; }
-h1 { font-size: 22pt; margin: 2in 0 0.3in; }
+img { width: 100%; margin: 2in 0 0; }   /* the logo, on the cover */
+h1 { font-size: 19pt; margin: 0.8in 0 0.3in; }
 h2 { font-size: 17pt; break-before: page; string-set: chapter content(); margin: 0 0 0.15in; }
 h3 { font-size: 13.5pt; margin: 0.25in 0 0.08in; }
 h4 { font-size: 12pt; margin: 0.18in 0 0.06in; bookmark-level: none; }
