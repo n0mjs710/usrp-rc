@@ -104,6 +104,7 @@ class Terminal:
     def __init__(self):
         self.scr = [[' '] * self.C for _ in range(self.R)]
         self.r = self.c = self.top = 0
+        self.rev, self.revs = False, set()   # reverse video: now, and the cells written in it
         self.bot, self.rest, self.status = self.R - 1, b'', None
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
@@ -121,6 +122,8 @@ class Terminal:
             a = [int(x or 0) for x in args.split(';')] if args and '?' not in args else [0]
             if k == 'H':
                 self.r, self.c = max(a[0], 1) - 1, (max(a[1], 1) if len(a) > 1 else 1) - 1
+            elif k == 'm':
+                self.rev = a[-1] == 7 or (self.rev and a[-1] not in (0, 27))
             elif k == 'r':
                 self.top, self.bot = max(a[0], 1) - 1, (a[1] if len(a) > 1 else self.R) - 1
             elif k == 'K':
@@ -134,6 +137,8 @@ class Terminal:
                 self.r += 1
             elif ch and ch >= ' ' and self.c < self.C:
                 self.scr[self.r][self.c] = ch
+                if self.rev:
+                    self.revs.add((self.r, self.c))
                 self.c += 1
 
     def text(self):
@@ -223,6 +228,9 @@ try:
     t.type('config\r', r'config> *$', 'the word config')
     check(t.until(r'Defaults: Hidden\n'), 'the status line: defaults hidden', t.text())
     t.type('defaults\r', r'Defaults: Displayed\n', 'the status line: defaults displayed')
+    below = {(r, c) for r, c in t.revs if r >= t.R - 4}   # the menu is above
+    check(below == {(t.R - 3, c) for c in range(t.C - len('Displayed'), t.C)},
+          '... with only that word in reverse below the menu', sorted(below))
     t.type('defaults\r', r'Defaults: Hidden\n', '... and hidden again')
     t.type('messages\radd hi\rvoice: HELL\t', r' hi = voice: HELLO *$', 'Tab completes a voice word')
     t.type('THERE', r'HELLO THERE$', 'more is typed')

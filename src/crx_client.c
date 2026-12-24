@@ -229,10 +229,12 @@ static void at(int row) { out("\033[%d;1H\033[2K", row); }
 static int log_rows(void) { return R - 4 > 1 ? R - 4 : 1; }
 
 /* At most `width` columns of text, control characters shown as '?'. UTF-8 sequences
- * count one column and are never cut. A tag shows in reverse. Returns the columns used. */
+ * count one column and are never cut. A tag shows in reverse, which ends with
+ * the text also when the text is cut. Returns the columns used. */
 static int put_cols(const char *s, int width)
 {
     int cols = 0;
+    bool tag = false;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         if ((*p & 0xC0) != 0x80) {
             if (cols == width)
@@ -240,12 +242,15 @@ static int put_cols(const char *s, int width)
             cols++;
         }
         if (*p == CE_TAG_ON[0] || *p == CE_TAG_OFF[0]) {
-            fputs(*p == CE_TAG_ON[0] ? "\033[7m" : "\033[27m", stdout);
+            tag = *p == CE_TAG_ON[0];
+            fputs(tag ? "\033[7m" : "\033[27m", stdout);
             cols--;
             continue;
         }
         fputc(*p < 0x20 || *p == 0x7F ? '?' : *p, stdout);
     }
+    if (tag)
+        fputs("\033[27m", stdout);
     return cols;
 }
 
