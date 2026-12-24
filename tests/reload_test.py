@@ -222,6 +222,31 @@ try:
     check(open(C).read() == BASE and bound(P1), 'after a crash in a trial, the file operates')
     s.s.close()
 
+    # ── link= of an open window ──
+    P4, P5 = port(), port()
+    LINK = BASE.replace('enabled = false', f'enabled = true\nremote_host = 127.0.0.1\nremote_port = {P4}\n'
+                        f'local_port = {P5}').replace('hang=9', 'link=off')
+    write(LINK)
+    s = Session()
+    s.ask('@restart\n', 'NEVER')
+    s = Session()
+    check('link=OFF' in s.until('link=OFF'), 'an open window sets link=')
+    write(LINK.replace('link=off', 'hang=9'))
+    r = s.ask('@reload\n') + s.until('link=TX', 2)
+    check('link=TX' in r, 'link= is gone from its macro: the link goes back', r)
+    TWO = LINK.replace('net = link=off', 'net = link=off\nother = link=rx') + 'late = daily 00:00-23:59 other\n'
+    write(TWO)
+    r = s.ask('@reload\n') + s.until('link=RX', 2)
+    check('link=RX' in r, 'a second window sets link=', r)
+    write(TWO.replace('now = daily 00:00-23:59 net\n', ''))
+    r = s.ask('@reload\n') + s.until('NEVER', 1)
+    check('link=TX' not in r.split('@status')[-1], 'one of two windows is gone: link= of the other stays', r)
+    s.s.close()
+    write(BASE)
+    s = Session()
+    s.ask('@restart\n', 'NEVER')
+    Session().s.close()
+
     # ── with the editor ──
     t = Terminal()
     check(t.until('crx: .* CONNECTED'), 'usrp-crx connects', t.text())

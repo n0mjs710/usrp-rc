@@ -971,7 +971,7 @@ static void reload_apply(app_t *a, reload_t *r, uint64_t now)
     free(want);
     int  old_auto_off = a->cfg.link.auto_off_min;
 
-    /* A window that is gone can't close itself: its link= goes back here. */
+    /* A window that is gone, or its macro's link=, can't set the link back: that is done here. */
     bool open[CFG_MAX_SCHEDULE] = {0}, link_back = false;
     int  link_was[CFG_MAX_SCHEDULE];
     for (int i = 0; i < a->base.nschedule; i++) {
@@ -983,6 +983,8 @@ static void reload_apply(app_t *a, reload_t *r, uint64_t now)
         if (j >= 0) {
             open[j] = true;
             link_was[j] = link;
+            int m = r->cfg.schedule[j].macro;
+            link_back |= link >= 0 && (m < 0 || r->cfg.macros[m].link < 0);
         } else {
             LOGI("schedule: '%s' closed: it is not in the new configuration\n", e->name);
             link_back |= link >= 0;
@@ -1010,7 +1012,7 @@ static void reload_apply(app_t *a, reload_t *r, uint64_t now)
     if (a->cfg.link.auto_off_min != old_auto_off)
         link_auto_off_restart(a, now);
     if (link_back && a->cfg.link.enabled)
-        set_link(a, a->base.link.start_mode, "by a reload: its window is gone");
+        set_link(a, a->base.link.start_mode, "by a reload: no longer set by its window");
 
     memcpy(a->window_open, open, sizeof(open));
     for (int i = 0; i < a->base.nschedule; i++) {
@@ -1020,7 +1022,7 @@ static void reload_apply(app_t *a, reload_t *r, uint64_t now)
         const config_macro_t *m = &a->base.macros[e->macro];
         LOGI("macro: '%s' set again, '%s' is open\n", m->name, e->name);
         config_execute_macro(&a->cfg, m);
-        if (m->link >= 0 && m->link != link_was[i] && a->cfg.link.enabled)
+        if (m->link >= 0 && (link_back || m->link != link_was[i]) && a->cfg.link.enabled)
             set_link(a, m->link, "by a reload");
     }
     if (undone)
@@ -1368,7 +1370,7 @@ int main(int argc, char *argv[])
     if (link_create(&a->link, &a->cfg, a->epfd, &lev) != 0)
         return 1;
 
-    char radio_desc[160];
+    char radio_desc[256];
     a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
     if (a->cfg.link.enabled)
         LOGI("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
