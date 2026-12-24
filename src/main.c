@@ -40,7 +40,7 @@
  * loses at most this much of it. */
 #define STATS_SAVE_INTERVAL_MS (15u * 60u * 1000u)
 
-static volatile sig_atomic_t g_stop = 0;
+static volatile sig_atomic_t g_stop = 0;   /* only a signal sets it: it also ends a restart */
 
 static volatile sig_atomic_t g_reload;
 static int g_wake = -1;   /* an eventfd: a reload is asked for by a signal, or is loaded */
@@ -1071,7 +1071,6 @@ static void reload_done(app_t *a, uint64_t now)
             trial_set(a, 0);
         a->restart = true;
         a->restart_trial = trial;
-        g_stop = 1;
         reload_free(r);
         return;
     }
@@ -1412,7 +1411,7 @@ int main(int argc, char *argv[])
     LOGI("usrp-rc %s: ready\n", USRP_RC_VERSION);
 
     struct epoll_event events[MAX_EVENTS];
-    while (!g_stop) {
+    while (!g_stop && !a->restart) {
         uint64_t now = monotonic_ms();
         int timeout_ms = next_timeout_ms(a, now);
 
@@ -1475,6 +1474,10 @@ int main(int argc, char *argv[])
         }
         for (int fd = 3; fd < 256; fd++)
             close(fd);
+        if (g_stop) {   /* a stop came during the shutdown */
+            LOGI("usrp-rc: stopping\n");
+            return 0;
+        }
         execvp(argv[0], argv);
         LOGE("usrp-rc: can't start again: %s\n", strerror(errno));
         return 1;   /* systemd starts it, with the file */

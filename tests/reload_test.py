@@ -69,11 +69,12 @@ class Session:
             self.s = socket.socket(socket.AF_UNIX)
             try:
                 self.s.connect(SOCK)
-                break
+                if '@live' in self.until('@live'):
+                    break   # not the one that stops for a restart
             except OSError:
-                self.s.close()
-                time.sleep(.05)
-        self.until('@live')
+                pass
+            self.s.close()
+            time.sleep(.05)
 
     def until(self, pat, t=6):
         buf, end = '', time.time() + t
@@ -174,7 +175,7 @@ try:
     check('@reload ok mmdvm.local_port\n' in r, 'a setting that waits for a restart is named', r)
     write(BASE.split('[schedule]')[0])
     os.kill(p.pid, signal.SIGUSR1)
-    r = s.until("'now' closed.*\n[\\s\\S]*reload: DONE")
+    r = s.until("'now' closed.*\n[\\s\\S]*reload: DONE[\\s\\S]*@reload ok")
     check('reload: DONE' in r and 'closed' in r, 'by signal: a window that is gone closes', r)
     r = s.ask('@revert\n')
     check('@reload fail' in r, 'nothing on trial to revert', r)
@@ -190,14 +191,26 @@ try:
     r = s.attempt(BASE.replace(str(P1), str(P2)), 60, 'NEVER')
     check('<EOF>' in r, 'a trial that needs a restart', r)
     s = Session()
-    check(p.poll() is None and bound(P2) and not bound(P1), 'the same process, with the new port')
+    check(p.poll() is None and bound(P2, 5) and not bound(P1), 'the same process, with the new port')
     s.ask('@revert\n', 'NEVER')
     s = Session()
-    check(p.poll() is None and bound(P1) and not bound(P2), 'revert: the old port')
+    check(p.poll() is None and bound(P1, 5) and not bound(P2), 'revert: the old port')
     s.attempt(BASE.replace(str(P1), str(P2)), 60, 'NEVER')
     s = Session()
     p.kill()
     p.wait()
+    with open(D + '/log', 'a') as log:
+        p = subprocess.Popen([RC, C], stderr=log)
+    s = Session()
+    s.ask('@restart\n', 'NEVER')   # to the end of the connection: it is on its way down
+    p.terminate()
+    try:
+        stopped = p.wait(3) in (0, -signal.SIGTERM)
+    except subprocess.TimeoutExpired:
+        stopped = False
+        p.kill()
+        p.wait()
+    check(stopped, 'a stop during a restart stops it')
     with open(D + '/log', 'a') as log:
         p = subprocess.Popen([RC, C], stderr=log)
     s = Session()
