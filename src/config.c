@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "ini.h"
 #include "fm_dsp.h"
+#include "lpc.h"
 #include "log.h"
 #include "usrp_protocol.h"
 
@@ -63,6 +64,7 @@ static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
 static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
 static const char *const RX_ACCESS_CHOICES[] = {"cos", "ctcss", "or", "and", NULL};
 static const char *const RX_TONE_CHOICES[]   = {"input", "decode", NULL};
+static const char *const TX_OUTPUT_CHOICES[] = {"main", "aux", NULL};
 static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
 static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "reverse_180", NULL};
 
@@ -82,6 +84,7 @@ static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "r
 
 static const field_t FIELDS[] = {
     STR("",       "callsign",    callsign, NULL),
+    STR("",       "comment",     comment,  NULL),
     CHOICE("log", "level",       FT_STR,  log.level,   LEVEL_CHOICES, "info"),
 
     CHOICE("radio", "interface", FT_ENUM, radio.interface, INTERFACE_CHOICES, "mmdvm"),
@@ -97,8 +100,10 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
     INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
+    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 9.5 12.5 15.5 19 22 26 28.5 31 44"),
     DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
+    CHOICE("rb-nano", "tx_output",  FT_ENUM, rbnano.tx_output,  TX_OUTPUT_CHOICES, "main"),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300, NULL),
     DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3, "0.1"),
@@ -139,6 +144,8 @@ static const field_t FIELDS[] = {
     DBL("audio",  "morse_level",          audio.morse_level, 0, 2, "0.9"),
     DBL("audio",  "impolite_morse_level", audio.impolite_morse_level, 0, 2, "0.3"),
     DBL("audio",  "voice_level",          audio.voice_level, 0, 2, "0.9"),
+    DBL("audio",  "synth_level",          audio.synth_level, 0, 2, "0.7"),
+    INT("audio",  "synth_clock",          audio.synth_clock, LPC_CLOCK_MIN, LPC_CLOCK_MAX, "8000"),
     DBL("audio",  "tone_level",           audio.tone_level, 0, 2, "0.5"),
     INT("audio",  "voice_gap_ms",         audio.voice_gap_ms, 0, 10000, "150"),
     INT("audio",  "ste_delay_ms",         audio.ste_delay_ms, 0, 2000, "0"),
@@ -169,6 +176,7 @@ static const field_t FIELDS[] = {
     STR("dtmf",  "pad_test_prefix", dtmf.pad_test_prefix, "5"),
     STR("dtmf",  "time_code",     dtmf.time_code, "39"),
     STR("dtmf",  "stats_code",    dtmf.stats_code, "38"),
+    STR("dtmf",  "smeter_code",   dtmf.smeter_code, "37"),
     STR("dtmf",  "echo_code",     dtmf.echo_code, "30"),
     STR("dtmf",  "link_on_code",  dtmf.link_on_code, "72"),
     STR("dtmf",  "link_off_code", dtmf.link_off_code, "73"),
@@ -202,6 +210,7 @@ static const field_t FIELDS[] = {
     NAMES("kerchunk_messages", events.kerchunk_messages, events.n_kerchunk_messages),
     STR("events", "time_message",           events.time_message, "time_readback"),
     STR("events", "stats_message",          events.stats_message, "stats_readback"),
+    STR("events", "smeter_message",         events.smeter_message, "smeter_readback"),
     STR("events", "echo_message",           events.echo_message, "echo_reply"),
     STR("events", "echo_cancel_message",    events.echo_cancel_message, "echo_cancel_reply"),
     STR("events", "link_on_message",        events.link_on_message, "link_on_reply"),
@@ -217,6 +226,8 @@ static const field_t FIELDS[] = {
     STR("events", "timeout_warning_message", events.timeout_warning_message, "timeout_beeps"),
 };
 #define NFIELDS (sizeof(FIELDS) / sizeof(FIELDS[0]))
+
+static const char *not_in_macro(const field_t *f);
 
 #define MESSAGES_SECTION "messages"
 #define MACROS_SECTION "macros"
@@ -487,6 +498,85 @@ const char *config_setting(size_t i, const char **section, const char **def)
     *section = FIELDS[i].section;
     *def = FIELDS[i].def;
     return FIELDS[i].key;
+}
+
+/* Everything read once, at startup. A reload keeps these as they run. */
+static bool needs_restart(const field_t *f)
+{
+    static const char *const SECTIONS_[] = {"radio", "mmdvm", "rb-nano", "stats", "state", "crx", NULL};
+    static const char *const KEYS[] = {
+        "link.enabled", "link.remote_host", "link.remote_port", "link.local_port", "link.bind_address",
+        "link.codec", "link.opus_bitrate", "link.opus_frame_ms", "link.jitter_prefill_ms",
+        "link.name", "link.passphrase", "audio.ste_delay_ms", "audio.lead_trim_ms",
+        "dtmf.enabled", "dtmf.min_tone_ms", NULL,
+    };
+    for (int i = 0; SECTIONS_[i]; i++)
+        if (strcmp(f->section, SECTIONS_[i]) == 0)
+            return true;
+    char path[96];
+    make_path(path, sizeof(path), f->section, f->key);
+    for (int i = 0; KEYS[i]; i++)
+        if (strcmp(path, KEYS[i]) == 0)
+            return true;
+    return false;
+}
+
+static bool field_differs(const config_t *a, const config_t *b, const field_t *f)
+{
+    const char *x = (const char *)a + f->offset, *y = (const char *)b + f->offset;
+    return f->type == FT_STR ? strcmp(x, y) != 0 : memcmp(x, y, f->size) != 0;
+}
+
+int config_keep_startup(config_t *next, const config_t *running, char *names, size_t n)
+{
+    int count = 0;
+    size_t len = 0;
+    if (n)
+        names[0] = '\0';
+    for (size_t i = 0; i < NFIELDS; i++) {
+        const field_t *f = &FIELDS[i];
+        if (!needs_restart(f) || !field_differs(next, running, f))
+            continue;
+        count++;
+        if (len < n)
+            len += (size_t)snprintf(names + len, n - len, "%s%s.%s", len ? " " : "", f->section, f->key);
+        memcpy((char *)next + f->offset, (const char *)running + f->offset, f->size);
+    }
+    next->rbnano = running->rbnano;   /* and what its load works out */
+    return count;
+}
+
+bool config_settings_differ(const config_t *a, const config_t *b)
+{
+    for (size_t i = 0; i < NFIELDS; i++)
+        if (field_differs(a, b, &FIELDS[i]))
+            return true;
+    return false;
+}
+
+const char *const *config_sections(void)
+{
+    return SECTIONS;
+}
+
+bool config_setting_info(size_t i, config_setting_info_t *out)
+{
+    if (i >= NFIELDS)
+        return false;
+    const field_t *f = &FIELDS[i];
+    static const char *const BOOLS[] = {"true", "false", NULL};
+    *out = (config_setting_info_t){
+        .section = f->section, .key = f->key, .def = f->def,
+        .choices = f->type == FT_BOOL ? BOOLS : f->choices,
+        .number  = f->type == FT_INT || f->type == FT_DOUBLE || f->type == FT_PORT,
+        .min     = f->type == FT_PORT ? 1 : f->min,
+        .max     = f->type == FT_PORT ? 65535 : f->max,
+        .message = strcmp(f->section, "events") == 0 || strcmp(f->key, "cover_message") == 0,
+        .list    = f->type == FT_NAME_LIST,
+        .restart = needs_restart(f),
+        .in_macro = !not_in_macro(f),
+    };
+    return true;
 }
 
 /* read_NN in [dtmf]: the message the read prefix plays for keys NN. Returns false if
@@ -801,20 +891,32 @@ static void add_voice_callsign(config_elem_t *elem, const char *path, const char
     }
 }
 
+static const struct { const char *name; voice_var_t var; } VOICE_VARS[] = {
+    {"{time}", VOICE_VAR_TIME},
+    {"{ampm}", VOICE_VAR_AMPM},
+    {"{greeting}", VOICE_VAR_GREETING},
+    {"{day}", VOICE_VAR_DAY},
+    {"{date}", VOICE_VAR_DATE},
+    {"{year}", VOICE_VAR_YEAR},
+    {"{keyups}", VOICE_VAR_KEYUPS},
+    {"{keyups_local}", VOICE_VAR_KEYUPS_LOCAL},
+    {"{keyups_link}", VOICE_VAR_KEYUPS_LINK},
+    {"{minutes}", VOICE_VAR_MINUTES},
+    {"{minutes_local}", VOICE_VAR_MINUTES_LOCAL},
+    {"{minutes_link}", VOICE_VAR_MINUTES_LINK},
+    {"{smeter}", VOICE_VAR_SMETER},
+};
+
+const char *config_voice_variable(size_t i)
+{
+    return i < sizeof(VOICE_VARS) / sizeof(VOICE_VARS[0]) ? VOICE_VARS[i].name : NULL;
+}
+
 static voice_var_t voice_var(const char *tok)
 {
-    if (strcmp(tok, "{time}") == 0)     return VOICE_VAR_TIME;
-    if (strcmp(tok, "{ampm}") == 0)     return VOICE_VAR_AMPM;
-    if (strcmp(tok, "{greeting}") == 0) return VOICE_VAR_GREETING;
-    if (strcmp(tok, "{day}") == 0)      return VOICE_VAR_DAY;
-    if (strcmp(tok, "{date}") == 0)     return VOICE_VAR_DATE;
-    if (strcmp(tok, "{year}") == 0)     return VOICE_VAR_YEAR;
-    if (strcmp(tok, "{keyups}") == 0)        return VOICE_VAR_KEYUPS;
-    if (strcmp(tok, "{keyups_local}") == 0)  return VOICE_VAR_KEYUPS_LOCAL;
-    if (strcmp(tok, "{keyups_link}") == 0)   return VOICE_VAR_KEYUPS_LINK;
-    if (strcmp(tok, "{minutes}") == 0)       return VOICE_VAR_MINUTES;
-    if (strcmp(tok, "{minutes_local}") == 0) return VOICE_VAR_MINUTES_LOCAL;
-    if (strcmp(tok, "{minutes_link}") == 0)  return VOICE_VAR_MINUTES_LINK;
+    for (size_t i = 0; i < sizeof(VOICE_VARS) / sizeof(VOICE_VARS[0]); i++)
+        if (strcmp(tok, VOICE_VARS[i].name) == 0)
+            return VOICE_VARS[i].var;
     return VOICE_VAR_NONE;
 }
 
@@ -832,7 +934,7 @@ static bool parse_producer_var(const char *tok, const char *path, const config_t
     }
     snprintf(name, CFG_NAME_STR, "%.*s", (int)(len - 2), tok + 1);
     if (!config_find_producer(cfg, name)) {
-        ini_err("%s: '%s' names no producer in [external]\n", path, tok);
+        ini_err_missing("%s: '%s' names no producer in [external]\n", path, tok);
         return false;
     }
     return true;
@@ -1173,6 +1275,7 @@ static void load_builtin_messages(config_t *cfg)
         {"user_commands_off_reply", "USER COMMAND _S OFF"},
         {"repeater_down_reply", "REPEATER DOWN"},
         {"stats_readback", "{keyups} KEY UP _S _ {minutes} MINUTES"},
+        {"smeter_readback", "{smeter}"},
         {"echo_reply", "ECHO TEST READY"},
         {"echo_cancel_reply", "ECHO TEST CANCEL"},
     };
@@ -1767,9 +1870,9 @@ static void read_schedule(const ini_t *es, config_t *cfg)
                     if (ini_closer(tok, cfg->macros[m].name, hint))
                         hint = cfg->macros[m].name;
                 if (hint)
-                    ini_err("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
+                    ini_err_missing("%s: no macro named '%s' (did you mean '%s'?)\n", path, tok, hint);
                 else
-                    ini_err("%s: no macro named '%s'\n", path, tok);
+                    ini_err_missing("%s: no macro named '%s'\n", path, tok);
             }
         }
         if (ini_errors == before && out->macro < 0 && !out->announce[0])
@@ -1809,9 +1912,9 @@ static void check_message_ref(const config_t *cfg, const char *path, const char 
         if (ini_closer(name, cfg->messages[i].name, hint))
             hint = cfg->messages[i].name;
     if (hint)
-        ini_err("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
+        ini_err_missing("%s: no message named '%s' (did you mean '%s'?)\n", path, name, hint);
     else
-        ini_err("%s: no message named '%s'\n", path, name);
+        ini_err_missing("%s: no message named '%s'\n", path, name);
 }
 
 /* The names an [events] setting holds. Every [events] setting is a message name, so
@@ -1958,6 +2061,7 @@ static const char *s_where;
 const config_dtmf_code_t CONFIG_DTMF_CODES[] = {
     USER(time_code,        CODE_WHOLE,   0, COMMAND_TIME,          "time"),
     USER(stats_code,       CODE_WHOLE,   0, COMMAND_STATS,         "usage"),
+    USER(smeter_code,      CODE_WHOLE,   0, COMMAND_SMETER,        "S meter"),
     USER(echo_code,        CODE_WHOLE,   0, COMMAND_ECHO,          "echo test"),
     USER(link_on_code,     CODE_WHOLE,   0, COMMAND_LINK_ON,       "link on"),
     USER(link_off_code,    CODE_WHOLE,   0, COMMAND_LINK_OFF,      "link off"),
@@ -2086,11 +2190,12 @@ static bool cw_id_fast(const config_t *c)
         && (id_uses(c, ELEM_CW) || message_uses(c, c->events.impolite_id, ELEM_CW));
 }
 static bool cw_id_silent(const config_t *c)     { return c->audio.morse_level == 0.0 && id_uses(c, ELEM_CW); }
-static bool voice_id_silent(const config_t *c)
+static bool voice_id(const config_t *c)
 {
-    return c->audio.voice_level == 0.0
-        && (id_uses(c, ELEM_VOICE) || message_uses(c, c->events.impolite_id, ELEM_VOICE));
+    return id_uses(c, ELEM_VOICE) || message_uses(c, c->events.impolite_id, ELEM_VOICE);
 }
+static bool voice_id_silent(const config_t *c)  { return c->audio.voice_level == 0.0 && voice_id(c); }
+static bool synth_id_silent(const config_t *c)  { return c->audio.synth_level == 0.0 && voice_id(c); }
 static bool impolite_silent(const config_t *c)
 {
     return c->audio.impolite_morse_level == 0.0 && message_uses(c, c->events.impolite_id, ELEM_CW);
@@ -2130,7 +2235,9 @@ static void warn_settings(const config_t *cfg, const config_t *base)
     if (NEWLY_P(cw_id_silent))
         LOGW("config: " WHERE_FMT "audio.morse_level is 0: CW IDs are silent\n", WHERE_ARGS);
     if (NEWLY_P(voice_id_silent))
-        LOGW("config: " WHERE_FMT "audio.voice_level is 0: voice IDs are silent\n", WHERE_ARGS);
+        LOGW("config: " WHERE_FMT "audio.voice_level is 0: site clips in voice IDs are silent\n", WHERE_ARGS);
+    if (NEWLY_P(synth_id_silent))
+        LOGW("config: " WHERE_FMT "audio.synth_level is 0: stock words in voice IDs are silent\n", WHERE_ARGS);
     if (NEWLY_P(impolite_silent))
         LOGW("config: " WHERE_FMT "audio.impolite_morse_level is 0: the impolite ID is silent\n", WHERE_ARGS);
 #undef NEWLY_P
@@ -2166,6 +2273,27 @@ static bool ctcss_tone(double hz)
     return fm_ctcss_index(hz) >= 0;
 }
 
+int config_smeter(const double scale[SMETER_MAX], double db)
+{
+    int s = 1;
+    while (s < SMETER_MAX && db >= scale[s])
+        s++;
+    return s;
+}
+
+/* Ten rising numbers. */
+static bool read_smeter_scale(const char *p, double scale[SMETER_MAX])
+{
+    for (int i = 0; i < SMETER_MAX; i++) {
+        char *end;
+        scale[i] = strtod(p, &end);
+        if (end == p || (*end && *end != ' ') || !isfinite(scale[i]) || (i && scale[i] <= scale[i - 1]))
+            return false;
+        p = end;
+    }
+    return p[strspn(p, " ")] == '\0';
+}
+
 /* The combinations in the manual, Radio interface: each error is one that cannot work.
  * A setting that rx_access does not use is a warning, and is set to -1. */
 static void validate_rbnano(config_rbnano_t *c)
@@ -2198,12 +2326,17 @@ static void validate_rbnano(config_rbnano_t *c)
         ini_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
     if (c->tx_audio < 0)
         ini_err("rb-nano.tx_audio is required: flat or processed\n");
-    if (c->tx_tone == TX_TONE_MAIN && c->tx_audio == AUDIO_PROCESSED)
-        ini_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
+    if (config_tx_mixed(c) && c->tx_audio == AUDIO_PROCESSED)
+        ini_err("rb-nano.tx_tone = %s needs tx_audio = flat: the voice is on that output, and a "
+                "microphone input removes the tone\n", TX_TONE_CHOICES[c->tx_tone]);
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
     if (c->tx_chicken_ms % AUDIO_FRAME_MS != 0)
         ini_err("rb-nano.tx_chicken_ms: %d is not a multiple of 20 ms\n", c->tx_chicken_ms);
+
+    if (!read_smeter_scale(c->smeter_scale_text, c->smeter_scale))
+        ini_err("rb-nano.smeter_scale: '%s' is not %d rising numbers with spaces between\n",
+                c->smeter_scale_text, SMETER_MAX);
 
     /* tx_limit: a level in dBFS, 0 = off (no level can be 0), or not set: the most. */
     double max_db = config_tx_limit_max_db(c);
@@ -2212,15 +2345,20 @@ static void validate_rbnano(config_rbnano_t *c)
     if (!c->tx_limit_off && c->tx_limit_db > max_db + 0.005)
         ini_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
                 "clipper its 2 dB%s; 0 = off\n", c->tx_limit_db, max_db,
-                c->tx_tone == TX_TONE_MAIN ? " and the CTCSS tone its share" : "");
+                config_tx_mixed(c) ? " and the CTCSS tone its share" : "");
     if (c->tx_limit_off)
         LOGW("config: rb-nano.tx_limit = 0: no clipper. Loud audio can clip the DAC and "
              "overdeviate the transmitter\n");
 }
 
+bool config_tx_mixed(const config_rbnano_t *c)
+{
+    return c->tx_tone == (c->tx_output == TX_OUTPUT_AUX ? TX_TONE_AUX : TX_TONE_MAIN);
+}
+
 double config_tx_limit_max_db(const config_rbnano_t *c)
 {
-    double share = c->tx_tone == TX_TONE_MAIN ? c->tx_tone_level : 0.0;
+    double share = config_tx_mixed(c) ? c->tx_tone_level : 0.0;
     return -2.0 + 20.0 * log10(1.0 - share);
 }
 
@@ -2327,8 +2465,10 @@ static void validate(const ini_t *es, const config_t *cfg)
             const config_override_t *o = &cfg->macros[i].sets[j];
             if (o->offset == offsetof(config_t, events.tail_messages) && o->nnames > 0)
                 tail_used = true;
-            if (o->offset == offsetof(config_t, timers.tail_every) && *(const int *)o->value > 0)
-                tail_counted = true;
+            int every = 0;
+            if (o->offset == offsetof(config_t, timers.tail_every))
+                memcpy(&every, o->value, sizeof(every));
+            tail_counted |= every > 0;
         }
     if (tail_used && !tail_counted)
         LOGW("config: a tail message is set, but timers.tail_every is 0, so it won't play\n");
@@ -2343,22 +2483,31 @@ static void validate(const ini_t *es, const config_t *cfg)
 
 int config_load(config_t *cfg, const char *path)
 {
+    char *text = ini_read_file(path);
+    if (!text) {
+        LOGE("config: cannot open %s: %s\n", path, strerror(errno));
+        config_defaults(cfg);
+        return -1;
+    }
+    int rc = config_parse(cfg, text);
+    free(text);
+    return rc;
+}
+
+int config_parse(config_t *cfg, const char *text)
+{
     ini_errors = 0;
     ini_line = 0;
     ini_file = NULL;
     config_defaults(cfg);
 
     ini_t es = {0};
-    if (ini_read(path, SECTIONS, &es) != 0) {
-        LOGE("config: cannot open %s: %s\n", path, strerror(errno));
-        return -1;
-    }
+    ini_parse(text, SECTIONS, &es);
 
     read_settings(&es, cfg);
     read_external(&es, cfg);
     read_link_ct(&es, cfg);
     check_callsign(&es, cfg);
-    log_set_level(cfg->log.level);
 
     load_tone_catalog(cfg);
     load_builtin_messages(cfg);
@@ -2392,6 +2541,7 @@ void config_prune_messages(config_t *cfg)
         if (!message_in_use(cfg, cfg->messages[i].name)) {
             LOGD("config: message '%s' isn't used, not keeping it\n", cfg->messages[i].name);
             free(cfg->messages[i].elements);
+            cfg->messages[i].nelements = 0;   /* the checks of the next ones still pass here */
             continue;
         }
         if (kept != i)

@@ -1,6 +1,8 @@
+![usrp-rc, FM amateur repeater controller](logo/usrp-rc_full_logo.png)
+
 # usrp-rc Operation and Reference Manual
 
-This manual applies to `usrp-rc` version 2.0. To see the installed version, enter
+This manual applies to `usrp-rc` version 2.1. To see the installed version, enter
 `usrp-rc --version`. For installation and the setup of each radio interface, see
 [README.md](README.md).
 
@@ -9,6 +11,7 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
 | Task | Section |
 | --- | --- |
 | Apply a configuration change | [3.3](#33-apply-a-change) |
+| Change the configuration with menus | [3.7](#37-configuration-editor) |
 | Find the default or the range of a setting | [13](#13-settings-reference) |
 | Find a DTMF code | [2.1](#21-default-user-dtmf-commands), [11.7](#117-control-operator-commands) |
 | Change the ID, or how often it plays | [8.1](#81-identification) |
@@ -54,6 +57,8 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [3.3 Apply a change](#33-apply-a-change)
   - [3.4 Configuration errors](#34-configuration-errors)
   - [3.5 Command line](#35-command-line)
+  - [3.6 Reload](#36-reload)
+  - [3.7 Configuration editor](#37-configuration-editor)
 - [4. MMDVM interface](#4-mmdvm-interface): read 4 or 5, for the interface in use
   - [4.1 Function](#41-function)
   - [4.2 Versions](#42-versions)
@@ -173,6 +178,7 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [C.3 Results](#c3-results)
   - [C.4 Messages for a producer](#c4-messages-for-a-producer)
   - [C.5 Sample producers](#c5-sample-producers)
+- [Appendix D: S meter reference](#appendix-d-s-meter-reference)
 
 ---
 
@@ -194,16 +200,17 @@ The repeater functions are the same with each interface. `[radio] interface` sel
 interface.
 
 The operator programs `usrp-rc` with a text configuration file. DTMF programming is not
-used. Speech and sound effects are WAV clips and text definitions.
+used. The stock voice is in the program. Site voice clips are WAV files, and tones are text
+definitions.
 
 ### 1.2 Terms
 
 | Term | Meaning |
 | --- | --- |
 | ACC | Advanced Computer Controls, maker of the RC-85 and RC-96 controllers. `usrp-rc` follows its command model. |
-| Configuration file | The file that `usrp-rc` reads at startup, and that a macro does not change |
+| Configuration file | The file that `usrp-rc` reads at startup and at a reload, and that a macro does not change |
 | Control operator | A station that knows `control_op_prefix`. See [11.7](#117-control-operator-commands). |
-| COS | Carrier operated switch. The signal that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
+| COS | Carrier operated switch. The signal that shows that a station transmits. `usrp-rc` gets it from the radio interface and from the link. |
 | Courtesy tone | The sound after a transmission. It shows that the next station can transmit. |
 | Event | A setting that names the message for one occasion |
 | Hang | The time that the transmitter stays on after the courtesy tone |
@@ -229,8 +236,8 @@ used. Speech and sound effects are WAV clips and text definitions.
   | Unit | Meaning | Settings |
   | --- | --- | --- |
   | Fraction of full scale | Level of audio that `usrp-rc` generates. 1.0 is full scale. | `morse_level`, `impolite_morse_level`, `tone_level`, `tx_tone_level`, `regen_level`, `@LEVEL` |
-  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `send_gain`, `receive_gain` |
-  | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong` |
+  | Multiplier | Gain on audio that exists. 1.0 is no change. | `rx_gain`, `controller_gain`, `voice_level`, `synth_level`, `send_gain`, `receive_gain` |
+  | dB | Change of level. Names end in `_db`, or the setting is a quieting. | `rx_boost_db`, `tx_level_db`, `rx_noise_open`, `rx_noise_close`, `rx_noise_strong`, `smeter_scale` |
   | dBFS | Level relative to codec full scale | `rx_noise_ref`, `tx_limit` |
 
 ---
@@ -249,6 +256,7 @@ Control operator commands: [11.7](#117-control-operator-commands).
 | --- | --- | --- |
 | `39` | Time | "Good morning, the time is seven thirty A M" |
 | `38` | Usage | "*n* key ups, *n* minutes": key-ups and minutes of traffic since the last reset |
+| `37` | S meter | "S seven", or "S nine plus twenty": the strength of your signal. Only on rb-nano with the noise squelch. See [5.4.1](#541-s-meter). |
 | `30` | Echo test | "Echo test ready". Then your next transmission plays back. See [2.7](#27-echo-test). |
 | `72` | Link on: transmit and receive | "Link transmit" |
 | `71` | Link receive only: link audio is repeated, nothing is sent to the link | "Link receive" |
@@ -366,6 +374,7 @@ operator assigns to that number.
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
 | `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
 | `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
+| `/etc/usrp-rc/versions/` | Earlier versions of the configuration, from the [configuration editor](#37-configuration-editor) |
 
 ### 3.2 Format
 
@@ -389,6 +398,8 @@ key = value   # a comment after a value
 
 ### 3.3 Apply a change
 
+Use the configuration editor ([3.7](#37-configuration-editor)), or a text editor:
+
 1. Edit the configuration:
 
    ```bash
@@ -402,10 +413,10 @@ key = value   # a comment after a value
    ```
 
 3. Correct all errors. Then do step 2 again.
-4. Restart the service:
+4. Reload the configuration ([3.6](#36-reload)):
 
    ```bash
-   sudo systemctl restart usrp-rc
+   sudo systemctl reload usrp-rc
    ```
 
 5. Monitor the log:
@@ -440,10 +451,216 @@ Without a file, `usrp-rc` reads `/etc/usrp-rc/usrp-rc.conf`. The service starts 
 | `--version` | Show the version, then stop |
 | `--rx-level` | rb-nano: show the receive level. See [5.8](#58-receive-level). |
 | `--tx-level` | rb-nano: transmit test signals to set the transmit level. See [5.9](#59-transmit-level). |
+| `--export-voice DIR` | Write each stock word to a WAV file in `DIR`, at `synth_clock`, then stop |
 | `--ptt-off` | rb-nano: set PTT off, then stop. The service does this after each stop. |
 
-`usrp-rc` reads `tones.conf`, `user_8k/` and `vocab_8k/` from the current directory first,
+`usrp-rc` reads `tones.conf` and `user_8k/` from the current directory first,
 then from `/usr/local/share/usrp-rc`. In the source directory, it uses the files there.
+
+### 3.6 Reload
+
+A reload makes a changed configuration file operate without a restart. The transmitter, the
+link and a transmission in progress continue.
+
+```bash
+sudo systemctl reload usrp-rc
+```
+
+The configuration editor does a reload at each `commit` ([3.7](#37-configuration-editor)).
+
+`usrp-rc` first examines the file as `--check` does. If the file has an error, nothing
+changes, and the log shows the errors.
+
+| Item | After a reload |
+| --- | --- |
+| Settings | The value in the file, also for a setting that a macro changed |
+| A window that was open and is still open | Its macro sets its settings again. It does not announce. |
+| A window that is now open, or no longer open | It opens or closes as usual ([9.6](#96-schedule-entries)). |
+| Link mode | No change, unless a window opens or closes, or the `link=` of an open window changes |
+| Repeater up or down | No change |
+| ID timer and usage statistics | No change |
+| A timer that is running | Keeps its old value until it starts again |
+| A message that is playing | Plays to its end |
+| Site voice clips | Read again from `user_8k/` |
+
+These settings take effect only at a restart. If one of them is different, the log shows its
+name, and all other changes operate:
+
+- `[radio]`, `[mmdvm]`, `[rb-nano]`, `[stats]`, `[state]` and `[crx]`
+- `[link]`: the addresses, the ports, the codec settings, `name`, `passphrase`, `enabled`
+  and `jitter_prefill_ms`
+- `[audio]`: `ste_delay_ms` and `lead_trim_ms`
+- `[dtmf]`: `enabled` and `min_tone_ms`
+
+### 3.7 Configuration editor
+
+The configuration editor is a part of the control terminal, `usrp-crx`
+([11.9](#119-control-terminal)). It shows the configuration as menus, examines each value,
+and makes a group of changes operate together. It changes only the lines that you change:
+comments, blank lines and the sequence of the file stay.
+
+In `usrp-crx`, enter `config` to go to the editor, and `crx` to go back. The changes that are
+not committed stay in the editor.
+
+```text
+crx> config
+config> audio
+[audio]
+  1) controller_gain  0.5
+ 13 settings at their defaults, not in the file: defaults shows them
+config audio> synth_level
+ synth_level: 0 to 2; default 0.7
+ synth_level = 0.6
+config audio*> commit
+ OK
+[audio]
+  1) synth_level:  0.7 (default)  ->  0.6
+ checked: OK
+ Enter commits. Esc: do not.
+ comment: voice was too loud
+ saved, and in use
+config audio>
+```
+
+The menu shows the settings that are in the file, in bold. The others are at their defaults,
+and the menu shows only how many there are. `defaults` shows them also, with `default` in
+reverse video, and `defaults` again hides them. The status line shows `Defaults: Displayed` or
+`Defaults: Hidden`.
+
+A setting has the same number in both views. A hidden setting can be edited by its name or
+its number, and Tab completes it. An edit puts it in the file.
+
+`usrp-crx -f FILE` edits a different file.
+
+#### Prompt
+
+| Prompt | Meaning |
+| --- | --- |
+| `config>` | No changes |
+| `config*>` | There are changes that are not committed. |
+| `config(RO)>` | Read only: this user cannot write in the directory of the file. |
+| `config(SU)>` | The user is `root`. |
+| `config(TRIAL 0:42)>` | A configuration is on trial for 42 more seconds. |
+
+- `make install` lets the members of the group `usrp-rc` write in `/etc/usrp-rc`.
+- When read only, the editor shows the reason and refuses changes. All else operates.
+- As `root`, the editor shows a warning and operates. Use a member of the group `usrp-rc`: an
+  error in a program that runs as `root` can damage the whole system.
+
+#### Commands
+
+Enter with no entry shows the menu again. The first letters of a command or a section are
+sufficient if only one name starts with them.
+
+| Command | Function |
+| --- | --- |
+| A section, for example `link` | Go to that section |
+| A number, or the name of an item | Edit that item |
+| `add NAME` | Add a message, a macro, a schedule entry, a producer, a DTMF code or a link courtesy tone |
+| `delete N` | Delete item `N`. A setting goes back to its default. |
+| `up` | Go to the first menu |
+| `defaults` | Show or hide the settings that are not in the file |
+| `changes` | Show each change that is not committed |
+| `undo N` | Cancel change `N` of the `changes` list |
+| `check` | Examine the whole configuration, with the changes |
+| `commit` | Check, ask for a comment, then save and reload ([Commit](#commit)) |
+| `commit confirmed SECONDS` | Put the changes on trial ([Trial](#trial)) |
+| `revert` | End the trial now |
+| `discard` | Cancel all changes |
+| `versions` | Show the earlier versions, with their times and comments |
+| `rollback N` | Load version `N` as a change. `commit` then makes it operate. |
+| `crx` | Go to the control terminal |
+| `exit` | Stop. If there are changes, ask first. |
+| `?` | Show the commands |
+
+The section `[crx]` has the name of a command. Enter `[crx]` to go there.
+
+| Key | Function |
+| --- | --- |
+| Tab | Complete the word, or show what it can be |
+| Up, Down | Earlier commands |
+| Page Up, Page Down | Look back |
+| Ctrl+U, Ctrl+W | Delete the line, or the word before the cursor |
+| Ctrl+C | Cancel an edit. At a menu: `exit`. |
+
+#### Edit an item
+
+The line shows the current value, ready to edit. Enter accepts it. Esc cancels.
+
+- The editor refuses a value that is wrong by itself, and shows the reason: out of range, not
+  one of the choices, a word that is not a voice clip, a character with no Morse code.
+- The editor accepts a name that does not exist yet, and shows a note. Thus you can make a
+  schedule entry, its macro and its message in any sequence. `check` finds each name that
+  is still missing.
+- `link.passphrase` shows as `(set)`, except while you edit it.
+
+| In | Tab completes |
+| --- | --- |
+| `[messages]` | Segment types. In `voice:`, variables, messages as `{msg:NAME}`, site clips and stock words. |
+| `[macros]` | Settings, their choices, and message names |
+| `[schedule]` | Days, macros, producers, and message names |
+| Settings that name messages | Message names |
+| Settings with choices | The choices |
+
+If there are more than 120 stock words to show, Tab shows only their number. Push Tab again
+to list them, and Page Up to look back.
+
+```text
+config messages> add net_start
+ net_start = voice: THIS NET WILL STA<Tab>
+  STABILIZE  STABLE     STALL      STAR       START      STATE
+```
+
+#### Where changes go
+
+| Change | Place in the file |
+| --- | --- |
+| An item that the file has | On the same line. A comment at the end of the line stays. |
+| A new item | A new line at the end of its section |
+| A new section | At the end of the file |
+| A deleted item | Its line is removed. Comments near it stay. |
+
+The editor does not change comments, and a setting in a comment is not an item. To group or
+move lines, use a text editor.
+
+#### Commit
+
+The comment goes into the file as the top-level setting `comment`, and shows in `versions`.
+It can be empty.
+
+`commit` saves nothing if:
+
+- the check finds an error.
+- the file changed after the editor read it. Your changes stay, on top of the file as it is
+  now. Examine them with `changes`, then commit again.
+- a text editor has a lock file for the configuration. `vim` makes one, `nano` only with
+  `set locking` in its configuration.
+
+If a changed setting needs a restart ([3.6](#36-reload)), `commit` asks if `usrp-rc` must
+restart now. A restart stops the repeater for approximately one second.
+
+The editor replaces the file in one step, so a power failure leaves the old file or the new
+one, complete. The file before the commit goes to `/etc/usrp-rc/versions`. The last 20 stay.
+
+#### Trial
+
+Use a trial for a change that can stop your access to the repeater, for example the active
+level of the PTT line or a network address:
+
+```text
+config rb-nano*> commit confirmed 120
+```
+
+The changes operate, with a restart if they need one, but the file stays as it was. Then:
+
+| Event | Result |
+| --- | --- |
+| `commit` in time | The changes are saved, and continue. |
+| The time ends, or `revert` | The configuration in the file operates again. The changes stay in the editor. |
+| `usrp-rc` or the computer stops | The configuration in the file operates at the next start. |
+
+The time is 10 to 3600 seconds. The trial continues if you go to the control terminal or stop
+`usrp-crx`. A new session loads the configuration that is on trial, thus it can also commit.
 
 ---
 
@@ -465,8 +682,9 @@ It connects to MMDVM-Host, preferably on the same computer, with the FM Network 
 
 ### 4.2 Versions
 
-Earlier versions of the MMDVM firmware and MMDVM-Host than those in
-[README.md](README.md#requirements) Requirements decrease the audio quality of FM mode.
+Use the versions of the MMDVM firmware and MMDVM-Host in
+[README.md](README.md#requirements), or later. Earlier versions decrease the audio quality
+of FM mode.
 
 ### 4.3 Setup
 
@@ -500,7 +718,7 @@ Connections on the NanoPi NEO:
 | --- | --- | --- | --- |
 | Receive audio | MIC1, single-ended, through the level control on the interface board | Input | |
 | MAIN TX audio | Line Out, left | Output | |
-| AUX TX audio | Line Out, right, through the CTCSS low-pass filter on the interface board | Output | |
+| AUX TX audio | Line Out, right, through a 14 kHz low-pass filter on the interface board | Output | |
 | PTT | `PA6` | Output | High |
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
@@ -569,8 +787,38 @@ decreases it ("quieting"). `rx_noise_open` is the squelch setting, in dB of quie
 no noise burst, and a weak signal holds it open for `rx_noise_tail_ms`.
 
 Measure `rx_noise_ref` with the receive level procedure ([5.8](#58-receive-level)), after
-the level is set. The log line `rb-nano: RX started  quieting=N dB` shows the quieting of
-each signal. For the advanced settings, see [13.5](#135-rb-nano).
+the level is set. For the advanced settings, see [13.5](#135-rb-nano).
+
+#### 5.4.1 S meter
+
+The S meter command (`37`) speaks the strength of the signal that carries the command, as
+the ACC controllers do: "S seven", or "S nine plus twenty". It operates only with
+`rx_carrier = noise`. Without it, the command plays nothing, and the log shows why.
+
+The reading is the highest quieting in the first 200 ms after the receiver becomes active.
+`usrp-rc` keeps it until the next signal. From the control terminal, `37` speaks the reading
+of the last signal. The log shows it for each signal:
+
+```text
+rb-nano: RX ended  S7  quieting=27 dB
+```
+
+| Reading | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S9 plus 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Quieting, dB | 5 | 9.5 | 12.5 | 15.5 | 19 | 22 | 26 | 28.5 | 31 | 44 |
+
+Less quieting than the first value is S1. "S9 plus 20" is full quieting: no stronger
+signal can be measured.
+
+The default scale is modeled on a typical receiver ([Appendix D](#appendix-d-s-meter-reference)).
+To calibrate it (advanced):
+
+1. Do the receive level procedure ([5.8](#58-receive-level)). Record `rx_noise_ref` with
+   no signal.
+2. Apply a signal with no modulation. Subtract the new value from the first: from −32.5
+   to −57.5 is 25 dB of quieting.
+3. Do step 2 again for each reading to change.
+4. Put the ten values in `smeter_scale`, S1 first.
 
 ### 5.5 CTCSS decode
 
@@ -579,27 +827,28 @@ decode time, see [5.10](#510-timing).
 
 ### 5.6 Transmitter connection
 
-MAIN carries the voice, with or without the CTCSS tone. AUX can carry the CTCSS tone.
+The voice and the CTCSS tone can each go to MAIN or to AUX. If they go to the same output,
+they are mixed.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
+| `tx_output` | `main`, `aux` | The output for the voice, which is all audio but the CTCSS tone |
 | `tx_tone` | `none` | `usrp-rc` sends no CTCSS tone. The radio can have a CTCSS encoder that is always on. |
-| | `main` | `usrp-rc` adds the CTCSS tone to the voice on MAIN. MAIN must go to a modulator input. |
-| | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
-| `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
-| | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
+| | `main`, `aux` | `usrp-rc` sends the CTCSS tone on this output. Without the voice, connect the output to the tone input of the radio. With the voice, connect it to a modulator input. |
+| `tx_audio` | `flat` | The voice goes to a modulator input. `usrp-rc` applies pre-emphasis. |
+| | `processed` | The voice goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse`, `reverse_180` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
 
-A CTCSS tone on MAIN needs `tx_audio = flat`: a flat modulator input, with pre-emphasis by
-`usrp-rc`.
+A CTCSS tone mixed with the voice needs `tx_audio = flat`: a flat modulator input, with
+pre-emphasis by `usrp-rc`.
 
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
 | `none` | `flat`, `processed` | `none` | Valid |
 | `none` | any | not `none` | **Error**. There is no CTCSS tone to change. |
-| `main` | `flat` | any | Valid |
-| `main` | `processed` | any | **Error** |
-| `aux` | `flat`, `processed` | any | Valid |
+| The output with the voice | `flat` | any | Valid |
+| The output with the voice | `processed` | any | **Error** |
+| The other output | `flat`, `processed` | any | Valid |
 
 #### Transmit processing
 
@@ -609,8 +858,8 @@ A CTCSS tone on MAIN needs `tx_audio = flat`: a flat modulator input, with pre-e
 | Voice high-pass filter, 300 Hz | When `tx_tone` is `main` or `aux` |
 | Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_audio = flat` |
 | Clipper at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
-| CTCSS tone at `tx_tone_level`, added to MAIN | When `tx_tone = main` |
-| CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |
+| Voice on MAIN or AUX | From `tx_output` |
+| CTCSS tone at `tx_tone_level`, on MAIN or AUX | From `tx_tone` |
 | Line Out gain, `tx_level_db` (analog) | Always |
 
 The voice high-pass filter keeps voice out of the CTCSS band. CTCSS is added after
@@ -618,7 +867,7 @@ the clipper, so the clipper does not change the CTCSS level.
 
 `tx_limit` is the clip level, in dBFS. A low-pass filter after the clipper removes the
 clipping harmonics. The default is the highest value: −2 dBFS, less the share of a CTCSS
-tone on MAIN (−2.63 with `tx_tone_level = 0.07`). There it only keeps the audio inside the
+tone mixed with the voice (−2.63 with `tx_tone_level = 0.07`). There it only keeps the audio inside the
 DAC range. A lower value limits deviation: see [5.9](#59-transmit-level). `tx_limit = 0`
 turns the clipper off, with a `--check` warning. Do this only if the radio limits its own
 deviation, for example with an IDC circuit.
@@ -831,10 +1080,10 @@ transmission: an anxious ID or a tail message plays if it is due. The kerchunk d
 count in the usage statistics.
 
 A link kerchunk and a kerchunk that stops a test tone always have no courtesy tone and no
-tail. A keyup that stops a test tone can be a kerchunk, although the transmitter is on.
+tail. A key-up that stops a test tone can be a kerchunk, although the transmitter is on.
 
-If a message every kerchunk is too frequent, messages that are only a pause may be added
-to the `kerchunk_messages` list:
+If a message after every kerchunk is too frequent, add messages that are only a pause to
+the `kerchunk_messages` list:
 
 ```ini
 [messages]
@@ -889,6 +1138,17 @@ A voice segment is a list of clip names. The clips play in sequence. For the sto
 | `{time}` and other variables | See [7.7](#77-variables) |
 | `{msg:name}` | The message `name`. See [7.8](#78-message-references). |
 
+#### Voice speed and pitch
+
+`usrp-rc` makes the stock voice as it plays, as the TMS5220 speech chip of the older
+controllers did. Many of those controllers did not run the chip at exactly 8000 Hz.
+`audio.synth_clock` sets this clock. A higher value makes the voice faster and higher.
+
+- The default, `8000`, uses the least processor time. Any other value uses approximately
+  one tenth more for the voice, or 0.1% of one processor core on a Raspberry Pi 3.
+- `8240` gives the voice of versions 1.1 to 2.0.
+- The clock has no effect on site voice clips, CW or tones.
+
 ### 7.3 CW segments
 
 A CW segment is the text to send. A space is a Morse word gap. `{call}` sends the callsign.
@@ -940,14 +1200,14 @@ page = dtmf: 123 _1500 456#:80/80
 
 ### 7.6 Levels
 
-`[audio]` sets one level for each segment type: `voice_level`, `morse_level`, `tone_level`
-(tone and DTMF segments without `@LEVEL`), and `impolite_morse_level` for CW in an
-impolite ID. `controller_gain` then multiplies all controller audio. A level above 1.0 can
-clip.
+`[audio]` sets one level for each type of sound: `voice_level` (site clips), `synth_level`
+(stock voice clips), `morse_level`, `tone_level` (tone and DTMF segments without `@LEVEL`),
+and `impolite_morse_level` for a CW ID under repeated audio ([8.1](#81-identification)).
+`controller_gain` then multiplies all controller audio. A level above 1.0 can clip.
 
 1. Set `controller_gain` for the transmitter deviation. Start well below 1.0: a steady tone
    gives more deviation than speech at the same peak level.
-2. Set `voice_level`, `morse_level` and `tone_level` to balance the sounds, usually a
+2. Set `synth_level`, `voice_level`, `morse_level` and `tone_level` to balance the sounds, usually a
    little below the repeat level. Voice and tones sound louder than an oscilloscope shows:
    set them by ear, then make sure that they do not reach a clipper.
 3. Measure the deviation with a deviation meter.
@@ -975,6 +1235,7 @@ separate word in a `voice:` segment.
 | `{minutes}` | Minutes of traffic since the last reset, local and link |
 | `{minutes_local}` | Minutes of local traffic |
 | `{minutes_link}` | Minutes of link traffic |
+| `{smeter}` | The last S meter reading, for example "S seven". Silent with no reading. See [5.4.1](#541-s-meter). |
 
 - `{time}`, `{ampm}` and `{greeting}` use the female `F_` clips. The other variables use
   the standard voice.
@@ -1026,14 +1287,14 @@ To add a clip, or to replace a stock clip:
 2. Put it in `/usr/local/share/usrp-rc/user_8k/`. The file name without `.wav` is the clip
    name, not case-sensitive: `sorry.wav` is the clip `SORRY`. A site clip replaces the
    stock clip with the same name. To go back to the stock clip, remove the site clip.
-3. Restart the service.
+3. Reload the configuration ([3.6](#36-reload)).
 
 Use a site clip in a `voice:` segment as a stock clip. `usrp-rc` does not equalize clips:
-it only scales them, by the levels ([7.6](#76-levels)).
+it only scales them, by `voice_level` ([7.6](#76-levels)).
 
-> **Note:** Do not normalize clips to full scale: they will be louder than repeat audio,
-> and pre-emphasis adds to the highs. Start with peaks near −10 dBFS, then adjust by ear or
-> with a deviation meter.
+> **Note:** Give all site clips the same peak, near -1 dBFS, which is the peak of the stock
+> clips. Do this last, after all filters and the change to 8000 Hz. Then set `voice_level`
+> and `synth_level` by ear until the two voices match.
 
 ### 7.11 Limits
 
@@ -1085,7 +1346,7 @@ nothing. No event falls back to another event's message.
 | `mandatory_ids` | When the ID timer (`timers.id_interval`) expires and no station transmits. The courtesy tone and the end of the hang wait for it. | Yes |
 | `kerchunk_ids` | In place of an initial ID, after a local kerchunk. See [6.2](#62-kerchunk). | Yes |
 | `anxious_ids` | In a tail during the last `timers.id_anxious` seconds before the ID timer expires | Yes |
-| `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. CW plays at `audio.impolite_morse_level`. **Required.** | No |
+| `impolite_id` | When the ID timer expires during a transmission, mixed with the conversation. **Required.** | No |
 
 A setting with a list rotates: each ID is the next name in the list. A control operator
 can also send each type of ID by DTMF ([11.7](#117-control-operator-commands)).
@@ -1109,9 +1370,18 @@ warns about an empty `mandatory_ids`. Always set `mandatory_ids`.
 | ID type | Result of a key-up |
 | --- | --- |
 | Voice | The ID stops. The impolite ID plays in its place. |
-| CW | The ID continues under the repeated audio. |
+| CW | The ID continues under the repeated audio, at the lower level. |
 
 Either way, the ID counts as sent.
+
+#### CW ID level
+
+The level of a CW ID changes while it plays:
+
+| Repeated audio | Level |
+| --- | --- |
+| Yes, from the receiver or the link | `audio.impolite_morse_level` |
+| No | `audio.morse_level` |
 
 #### US rules
 
@@ -1122,7 +1392,7 @@ have other rules.
 | --- | --- |
 | An ID at least every 10 minutes | `id_interval` is more than 600 |
 | A CW ID at 20 WPM or less | `morse_wpm` is more than 20 and an ID uses CW |
-| The ID must be heard | An ID level is 0: `controller_gain`, `morse_level`, `voice_level` or `impolite_morse_level` |
+| The ID must be heard | An ID level is 0: `controller_gain`, `morse_level`, `voice_level`, `synth_level` or `impolite_morse_level` |
 
 `--check` cannot tell whether an ID contains the call sign: use `{call}` or a site clip
 that speaks it. When an ID keys the transmitter, `keyup_delay_ms` adds to the time between
@@ -1212,6 +1482,7 @@ sources near a time-out, it plays once, not twice.
 | --- | --- | --- |
 | `time_message` | Reply to the time command | `time_readback` |
 | `stats_message` | Reply to the usage command | `stats_readback` |
+| `smeter_message` | Reply to the S meter command | `smeter_readback` |
 | `echo_message` | Prompt for the echo test | `echo_reply`: "Echo test ready" |
 | `echo_cancel_message` | Echo test with no key-up before the tail ends | `echo_cancel_reply`: "Echo test cancel" |
 | `link_on_message` | Reply to link on, and to link status with the link on | `link_on_reply`: "Link transmit" |
@@ -1263,7 +1534,7 @@ of the first hang after 5 minutes have passed.
 ### 9.1 Function
 
 A macro is a named set of changes to the operation of the repeater. The changes last
-until a later change or a restart. A macro never changes the configuration file.
+until a later change, a reload ([3.6](#36-reload)) or a restart. A macro never changes the configuration file.
 
 A macro runs from the schedule or from a control operator command. The schedule has two
 types of entry:
@@ -1322,7 +1593,7 @@ A macro can change each setting in these sections:
 - `[dtmf]`, but not `enabled`, `min_tone_ms`, `cover_message` or the `regen_` settings
 - `[events]`, but not `startup_message`
 
-The other settings take effect only at startup. `--check` rejects them in a macro.
+A macro cannot change the other settings: `--check` rejects them.
 
 - Write a setting by its name, for example `hang=1`, or as `timers.hang=1`.
 - Each value has the same range as in its own section.
@@ -1762,8 +2033,8 @@ last tone.
 | `*` as the first tone, with `star_unmute = true` | `cover_message` for the `*` only, then the audio and DTMF | Silence for the `*` only, then the audio and DTMF |
 
 - `cover_message` plays back to back for the length of the mute. The default is
-  `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is rendered at startup, so
-  a macro does not change its level.
+  `dtmf_cover`, a 440 Hz beep each second. Empty is silence. It is made at startup and at
+  a reload, so a macro does not change its level.
 - The link gets silence, not the cover tone, so that it is not mistaken for the cover tone
   of the repeater at the other end. The log shows
   `link: DTMF entry, this transmission stays local` when the link unkeys.
@@ -1861,11 +2132,11 @@ controllers.
 #### User commands on and off
 
 `12` stops all user commands from the receiver, for example while the repeater is
-abused: the time, usage, echo, link, read, pad test and regen commands, and the `*`
+abused: the time, usage, S meter, echo, link, read, pad test and regen commands, and the `*`
 unmute. DTMF is still muted. Control operator commands and the control terminal are not
 affected. `11` turns user commands on again.
 
-The state starts from `[dtmf] user_commands` at each restart. A macro can also set
+The state starts from `[dtmf] user_commands` at each restart or reload. A macro can also set
 `user_commands`, for example from the schedule at night. A user command entered while
 they are off is dropped, and the log shows `dtmf: command dropped, user commands off`.
 
@@ -1966,12 +2237,15 @@ there are no time limits between keys. Spaces are allowed, for example `123 33 1
 
 | Key | Function |
 | --- | --- |
-| `0`-`9`, `*`, `#`, `A`-`D`, space | Entry. Other keys sound the bell. |
+| `0`-`9`, `*`, `#`, `A`-`D`, space | Entry. Other keys sound the bell, except in the words below. |
 | Enter | Sends the entry |
 | Backspace | Deletes the last key |
 | Up, Down | Earlier entries. They are kept in `~/.usrp-crx_history`. |
+| Left, Right, Home, End, Delete | Edit the entry |
 | Ctrl+U | Clears the entry |
 | Ctrl+L | Draws the screen again |
+| `config` | Goes to the [configuration editor](#37-configuration-editor) |
+| `log` | Turns the log area off or on. The status line stays. |
 | Ctrl+C, Ctrl+D | Exit |
 
 #### Display
@@ -2081,6 +2355,7 @@ These settings go before the first section.
 | Setting | Default | Range | Function |
 | --- | --- | --- | --- |
 | `callsign` | None | Letters and digits | Used by `{call}`. Add `/R` or `REPEATER` in the message. |
+| `comment` | Empty | Text | What this version of the file is for. The configuration editor writes it ([3.7](#37-configuration-editor)). |
 
 ### 13.2 `[log]`
 
@@ -2128,15 +2403,17 @@ board sets the pins and the codec device: they have no settings.
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
+| `smeter_scale` | `5 9.5 12.5 15.5 19 22 26 28.5 31 44` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
 | `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
-| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
+| `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.9](#59-transmit-level). |
+| `tx_output` | `main` | `main`, `aux` | The output for the voice. See [5.6](#56-transmitter-connection). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#59-transmit-level). |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse`, `reverse_180` | See [5.7](#57-transmit-squelch-tail-elimination) |
 | `tx_chicken_ms` | `200` | 20-1000, a multiple of 20 | Length of the chicken burst, ms |
-| `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
-| `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
+| `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone` is the output with the voice. See [5.6](#56-transmitter-connection). |
+| `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone mixed with the voice. 0 = off, with a warning. |
 | `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, both outputs, dB, 1.5 dB a step |
 
 `rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
@@ -2162,7 +2439,7 @@ default gives audio that operates but is incorrect.
 | `bind_address` | `0.0.0.0` | | IPv4 address on which `usrp-rc` receives |
 | `codec` | `pcm` | `pcm`, `opus` | Audio format that `usrp-rc` sends to the link. It receives both. |
 | `opus_bitrate` | `8000` | 4000-64000 | Applies when `codec = opus`. One frame must be 256 bytes or less: `opus_bitrate` × `opus_frame_ms` / 8000. |
-| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [Opus frame size](#102-codec). |
+| `opus_frame_ms` | `60` | 20, 40, 60 | Applies when `codec = opus`. Received audio can use any of these. See [10.2](#102-codec). |
 
 #### `[link_ct]`
 
@@ -2196,9 +2473,11 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `morse_wpm` | `20` | 5-60 | CW speed, in words per minute. Above 20 with a CW ID causes a warning. See [8.1](#81-identification). |
 | `morse_pitch` | `700` | 100-3400 | CW frequency, in Hz |
 | `morse_level` | `0.9` | 0-2 | CW level |
-| `impolite_morse_level` | `0.3` | 0-2 | CW level for an impolite ID |
-| `voice_level` | `0.9` | 0-2 | Voice clip level |
-| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value at startup. |
+| `impolite_morse_level` | `0.3` | 0-2 | Level of a CW ID under repeated audio. See [8.1](#81-identification). |
+| `voice_level` | `0.9` | 0-2 | Site voice clip level |
+| `synth_level` | `0.7` | 0-2 | Stock voice clip level |
+| `synth_clock` | `8000` | 8000-8500 | Clock of the speech chip, in Hz. See [7.2](#72-voice-segments). |
+| `tone_level` | `0.5` | 0-2 | Level of tones without `@LEVEL`. `dtmf.cover_message` uses the value in the configuration file. |
 | `voice_gap_ms` | `150` | 0-10000 | Length of a `_` pause |
 | `ste_delay_ms` | `0` | 0-2000 | Delay of local receive audio, for squelch tail elimination. See [6.3](#63-delays-and-gaps). |
 | `lead_trim_ms` | `0` | 0-2000 | Mute at the start of each transmission. See [6.3](#63-delays-and-gaps). |
@@ -2215,6 +2494,7 @@ A name has 1 to 16 letters, digits, `-`, `_` or `/`, as `link.name`. See
 | `pad_test_prefix` | `5` | 1-7 keys | DTMF pad test prefix. Empty is off. |
 | `time_code` | `39` | 2-7 keys | Time command. Empty is off. |
 | `stats_code` | `38` | 2-7 keys | Usage command. Empty is off. |
+| `smeter_code` | `37` | 2-7 keys | S meter command. Empty is off. See [5.4.1](#541-s-meter). |
 | `echo_code` | `30` | 2-7 keys | Echo test. Empty is off. See [2.7](#27-echo-test). |
 | `link_on_code` | `72` | 2-7 keys | Link-on command. Empty is off. |
 | `link_off_code` | `73` | 2-7 keys | Link-off command. Empty is off. |
@@ -2277,6 +2557,7 @@ event's message in its place.
 | `kerchunk_messages` | Empty | Yes | [8.7](#87-kerchunk-messages) |
 | `time_message` | `time_readback` | No | [8.4](#84-command-replies) |
 | `stats_message` | `stats_readback` | No | [8.4](#84-command-replies) |
+| `smeter_message` | `smeter_readback` | No | [8.4](#84-command-replies) |
 | `echo_message` | `echo_reply` | No | [8.4](#84-command-replies) |
 | `echo_cancel_message` | `echo_cancel_reply` | No | [8.4](#84-command-replies) |
 | `link_on_message` | `link_on_reply` | No | [8.4](#84-command-replies) |
@@ -2521,7 +2802,6 @@ Start with the log ([15.1](#151-log)).
 | `usrp-rc` does not start | Configuration error | Do `--check`. Correct the errors from the first error down. |
 | `events.impolite_id is required` | `impolite_id` is not set. | Set `impolite_id` in `[events]`. |
 | `needs commas between names` | Spaces separate list names. | Change `id1 id2` to `id1,id2`. |
-| `a variable needs the voice clip` | A stock clip is missing. | Do `sudo make install`. It replaces all stock clips. |
 | `names no producer in [external]` | A variable names a producer that `[external]` does not declare. | Add the producer to `[external]`, or correct the name. |
 | The repeater does not repeat anything | The repeater is down. | Look for `repeater DOWN` in the log. Enter the control operator prefix + `00`. To clear it without DTMF, stop the service, change `repeater = down` to `up` in `/var/local/usrp-rc/state`, and start the service. |
 
@@ -2565,7 +2845,7 @@ Start with the log ([15.1](#151-log)).
 
 | Symptom | Probable cause | Action |
 | --- | --- | --- |
-| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Look at the quieting in `rb-nano: RX started`. Examine the level control on the interface board. |
+| The squelch does not open with a signal | No discriminator audio, or the level is too low. | Compare `rx_noise_ref` in `usrp-rc --rx-level` with and without a signal: the difference is the quieting, and must be more than `rx_noise_open`. Examine the level control on the interface board. |
 | The noise squelch opens with no signal | `rx_noise_open` is too low, or `rx_noise_ref` is not current. | Increase `rx_noise_open`, or measure `rx_noise_ref` again ([5.8](#58-receive-level)). |
 | The transmitter stays on with no signal | The ~COS or ~CTCSS input is low: active. | Examine the receiver connection. An open input is inactive. |
 | `rb-nano.rx_noise_ref is required` | The noise squelch has no reference. | Measure the reference. See [Receive level](#58-receive-level). |
@@ -2665,7 +2945,7 @@ One cycle each. The repeater plays them one time after the other.
 
 ## Appendix B: Voice clips
 
-`usrp-rc` includes 928 clips in `/usr/local/share/usrp-rc/vocab_8k/`. Clip names are not
+`usrp-rc` includes these 1041 clips. Clip names are not
 case-sensitive: `repeater`, `Repeater` and `REPEATER` are the same clip. The lists below
 use lowercase, in columns read from top to bottom. A bold letter is the clip for that
 letter, for example `C` in `voice: W ONE C`. *(cont.)* marks a letter continued from the
@@ -2691,144 +2971,160 @@ column before.
 Add an ending after a word: `voice: KEY UP _S`.
 
 <table>
-<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_ty</td><td></td><td></td></tr>
-<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_th</td><td></td><td></td><td></td></tr>
+<tr><td>_ed</td><td>_ing</td><td>_s</td><td>_teen</td><td>_th</td><td></td><td></td></tr>
+<tr><td>_er</td><td>_ment</td><td>_ss</td><td>_teen1</td><td>_ty</td><td></td><td></td></tr>
 </table>
 
 ### Standard voice
 
 <table>
 <tr><td><b>A</b></td><td><b>C</b> <i>(cont.)</i></td><td><b>F</b> <i>(cont.)</i></td><td><b>K</b> <i>(cont.)</i></td><td><b>N</b> <i>(cont.)</i></td><td><b>R</b> <i>(cont.)</i></td><td><b>T</b> <i>(cont.)</i></td></tr>
-<tr><td>a_m</td><td>cold</td><td>final</td><td>kilo</td><td>number</td><td>rich</td><td>thisis</td></tr>
-<tr><td>abort</td><td>come</td><td>find</td><td>knots</td><td></td><td>rig</td><td>thousand</td></tr>
-<tr><td>about</td><td>command</td><td>fire</td><td>known</td><td><b>O</b></td><td>right</td><td>three</td></tr>
-<tr><td>above</td><td>communication</td><td>fires</td><td></td><td>obscured</td><td>road</td><td>thunderstorm</td></tr>
-<tr><td>accept</td><td>communications</td><td>first</td><td><b>L</b></td><td>oclock</td><td>roger</td><td>thursday</td></tr>
-<tr><td>accepted</td><td>complete</td><td>five</td><td>label</td><td>october</td><td>romeo</td><td>tic</td></tr>
-<tr><td>access</td><td>compute</td><td>flame</td><td>large</td><td>of</td><td>room</td><td>time</td></tr>
-<tr><td>accessing</td><td>computer</td><td>flap</td><td>laser</td><td>off</td><td>route</td><td>timer</td></tr>
-<tr><td>acknowledge</td><td>condition</td><td>floor</td><td>last</td><td>ohio</td><td>run</td><td>times</td></tr>
-<tr><td>action</td><td>conference</td><td>flow</td><td>late</td><td>ohm</td><td></td><td>to</td></tr>
-<tr><td>add</td><td>congratulations</td><td>flush</td><td>later</td><td>ohms</td><td><b>S</b></td><td>toc</td></tr>
-<tr><td>adjust</td><td>connect</td><td>fog</td><td>launch</td><td>oil</td><td>safe</td><td>today</td></tr>
-<tr><td>advanced</td><td>contact</td><td>foot</td><td>leader</td><td>ok</td><td>safety</td><td>tomorrow</td></tr>
-<tr><td>affirmative</td><td>continue</td><td>for</td><td>left</td><td>old</td><td>same</td><td>tone</td></tr>
-<tr><td>after</td><td>control</td><td>form</td><td>leg</td><td>on</td><td>sample</td><td>tone_beep</td></tr>
-<tr><td>afternoon</td><td>copy</td><td>forty</td><td>less</td><td>one</td><td>sand</td><td>tone_beep1</td></tr>
-<tr><td>again</td><td>correct</td><td>forward</td><td>less_than</td><td>only</td><td>saturday</td><td>tone_beep3</td></tr>
-<tr><td>air</td><td>count</td><td>four</td><td>level</td><td>open</td><td>save</td><td>tonight</td></tr>
-<tr><td>alarm</td><td>course</td><td>fourteen</td><td>license</td><td>operate</td><td>say</td><td>too</td></tr>
-<tr><td>alert</td><td>court</td><td>fourth</td><td>light</td><td>operation</td><td>scatter</td><td>too_low</td></tr>
-<tr><td>all</td><td>cross</td><td>foxtrot</td><td>lights</td><td>operator</td><td>scattered</td><td>tool</td></tr>
-<tr><td>aloft</td><td>crowd_noise</td><td>free</td><td>like</td><td>or</td><td>schedule</td><td>top</td></tr>
-<tr><td>alpha</td><td>crystals</td><td>freedom</td><td>lima</td><td>orange</td><td>second</td><td>tornado</td></tr>
-<tr><td>alternate</td><td>current</td><td>freezing</td><td>limit</td><td>order</td><td>seconds</td><td>total</td></tr>
-<tr><td>altimeter</td><td>custom</td><td>frequency</td><td>limited</td><td>organization</td><td>secret</td><td>tower</td></tr>
-<tr><td>altitude</td><td>cycle</td><td>friday</td><td>line</td><td>original</td><td>sector</td><td>toy_game_tone</td></tr>
-<tr><td>amateur</td><td></td><td>from</td><td>lines</td><td>oscar</td><td>secure</td><td>traffic</td></tr>
-<tr><td>american</td><td><b>D</b></td><td>front</td><td>link</td><td>other</td><td>security</td><td>train_horn</td></tr>
-<tr><td>amp</td><td>d_</td><td>fuel</td><td>list</td><td>out</td><td>select</td><td>transaction</td></tr>
-<tr><td>amps</td><td>danger</td><td>full</td><td>load</td><td>outer</td><td>send</td><td>transmit</td></tr>
-<tr><td>an</td><td>date</td><td>function</td><td>local</td><td>output</td><td>sense</td><td>trim</td></tr>
-<tr><td>and_a</td><td>day</td><td></td><td>location</td><td>over</td><td>sent</td><td>triple</td></tr>
-<tr><td>and_b</td><td>days</td><td><b>G</b></td><td>lock</td><td>overcast</td><td>september</td><td>trouble</td></tr>
-<tr><td>announce</td><td>dayton</td><td>game</td><td>locked</td><td></td><td>sequence</td><td>true</td></tr>
-<tr><td>answer</td><td>december</td><td>gate</td><td>long</td><td><b>P</b></td><td>service</td><td>try</td></tr>
-<tr><td>applications</td><td>decrease</td><td>gauge</td><td>look</td><td>p_m</td><td>set</td><td>tuesday</td></tr>
-<tr><td>approach</td><td>decreasing</td><td>gear</td><td>loop</td><td>papa</td><td>seven</td><td>turbulence</td></tr>
-<tr><td>approve</td><td>degree</td><td>get</td><td>lose</td><td>part</td><td>seventeen</td><td>turn</td></tr>
-<tr><td>approved</td><td>degrees</td><td>give</td><td>loss</td><td>partial</td><td>seventh</td><td>twelve</td></tr>
-<tr><td>april</td><td>delta</td><td>given</td><td>lost</td><td>partially</td><td>seventy</td><td>twenty</td></tr>
-<tr><td>area</td><td>demonstration</td><td>glide</td><td>low</td><td>party</td><td>severe</td><td>twice</td></tr>
-<tr><td>arrival</td><td>denied</td><td>go</td><td>lower</td><td>pass</td><td>short</td><td>two</td></tr>
-<tr><td>as</td><td>deny</td><td>gold</td><td>lunch</td><td>past</td><td>shot</td><td>type</td></tr>
-<tr><td>ask</td><td>departure</td><td>golf</td><td></td><td>patch</td><td>should</td><td></td></tr>
-<tr><td>associate</td><td>detail</td><td>good</td><td><b>M</b></td><td>path</td><td>show</td><td><b>U</b></td></tr>
-<tr><td>associated</td><td>details</td><td>good_bye</td><td>machine</td><td>pause_</td><td>showers</td><td>unchanged</td></tr>
-<tr><td>asterisk</td><td>device</td><td>gray</td><td>made</td><td>pellets</td><td>showing</td><td>under</td></tr>
-<tr><td>at</td><td>devices</td><td>great</td><td>main</td><td>penalty</td><td>shut</td><td>uniform</td></tr>
-<tr><td>attention</td><td>dial</td><td>green</td><td>maintain</td><td>per</td><td>side</td><td>unit</td></tr>
-<tr><td>august</td><td>digit</td><td>ground</td><td>make</td><td>percent</td><td>sierra</td><td>unix</td></tr>
-<tr><td>authorization</td><td>digital</td><td>group</td><td>male</td><td>period</td><td>sight</td><td>unknown</td></tr>
-<tr><td>auto</td><td>digits</td><td>gun_shot</td><td>manager</td><td>permit</td><td>signal</td><td>unlimited</td></tr>
-<tr><td>automatic</td><td>dinner</td><td>gust</td><td>manual</td><td>permitted</td><td>signaling</td><td>until</td></tr>
-<tr><td>auxilliary</td><td>direction</td><td>gusting</td><td>manually</td><td>phaser</td><td>silver</td><td>up</td></tr>
-<tr><td>available</td><td>directory</td><td>gusting_to</td><td>march</td><td>phone</td><td>single</td><td>up_to</td></tr>
-<tr><td></td><td>dish</td><td></td><td>mark</td><td>pick</td><td>six</td><td>use_s</td></tr>
-<tr><td><b>B</b></td><td>disk</td><td><b>H</b></td><td>marker</td><td>pico</td><td>sixteen</td><td>use_z</td></tr>
-<tr><td>back</td><td>display</td><td>hail</td><td>master</td><td>place</td><td>sixth</td><td>user</td></tr>
-<tr><td>bad</td><td>distance</td><td>half</td><td>match</td><td>plan</td><td>sixty</td><td></td></tr>
-<tr><td>ball_being_caught</td><td>distribution</td><td>ham</td><td>matched</td><td>play</td><td>sleet</td><td><b>V</b></td></tr>
-<tr><td>band</td><td>divide</td><td>hamfest</td><td>may</td><td>player</td><td>slope</td><td>vacuum</td></tr>
-<tr><td>bank</td><td>divided</td><td>hamvention</td><td>mayday</td><td>pleasant_tone</td><td>slot</td><td>valid</td></tr>
-<tr><td>base</td><td>do</td><td>hang</td><td>me</td><td>please</td><td>slow</td><td>value</td></tr>
-<tr><td>bat_hitting_ball</td><td>document</td><td>has</td><td>mean</td><td>plus</td><td>small</td><td>variable</td></tr>
-<tr><td>battery</td><td>does</td><td>have</td><td>measure</td><td>point</td><td>smoke</td><td>vary</td></tr>
-<tr><td>been</td><td>door</td><td>hazard</td><td>measured</td><td>police</td><td>snow</td><td>verify</td></tr>
-<tr><td>before</td><td>doors</td><td>hazardous</td><td>meet</td><td>position</td><td>some</td><td>victor</td></tr>
-<tr><td>begin</td><td>double</td><td>haze</td><td>meeting</td><td>possible</td><td>soon</td><td>violet</td></tr>
-<tr><td>behind</td><td>down</td><td>heading</td><td>mega</td><td>pound</td><td>sorry</td><td>visibility</td></tr>
-<tr><td>bell</td><td>downwind</td><td>heat</td><td>memory</td><td>power</td><td>sound</td><td>voice</td></tr>
-<tr><td>below</td><td>drain</td><td>heavy</td><td>message</td><td>practice</td><td>sound2</td><td>volt</td></tr>
-<tr><td>between</td><td>draw</td><td>hello</td><td>messages</td><td>press</td><td>sound4</td><td>voltage</td></tr>
-<tr><td>big</td><td>drawing</td><td>help</td><td>meter</td><td>pressure</td><td>sound5</td><td>volts</td></tr>
-<tr><td>birth</td><td>drizzle</td><td>henry</td><td>micro</td><td>private</td><td>south</td><td>volume</td></tr>
-<tr><td>black</td><td>drop</td><td>here</td><td>middle</td><td>probe</td><td>southeast</td><td></td></tr>
-<tr><td>block</td><td>duplicate</td><td>hertz</td><td>mike</td><td>proceed</td><td>southwest</td><td><b>W</b></td></tr>
-<tr><td>blocked</td><td>dust</td><td>high</td><td>miles</td><td>proceeding</td><td>speech</td><td>wait</td></tr>
-<tr><td>blow</td><td></td><td>hit</td><td>mill</td><td>process</td><td>speed</td><td>wake</td></tr>
-<tr><td>blowing</td><td><b>E</b></td><td>hold</td><td>milli</td><td>processed</td><td>spray</td><td>wake_up</td></tr>
-<tr><td>blue</td><td>each</td><td>home</td><td>million</td><td>professor</td><td>squawk</td><td>warn</td></tr>
-<tr><td>board</td><td>early</td><td>hook</td><td>minus</td><td>program</td><td>stabilize</td><td>warning</td></tr>
-<tr><td>bonus</td><td>east</td><td>hot</td><td>minute</td><td>programming</td><td>stable</td><td>warning1</td></tr>
-<tr><td>book</td><td>echo</td><td>hotel</td><td>minutes</td><td>progress</td><td>stall</td><td>warning_tone</td></tr>
-<tr><td>boost</td><td>edit</td><td>hour</td><td>mis</td><td>pull</td><td>star</td><td>watch</td></tr>
-<tr><td>both</td><td>editing</td><td>hours</td><td>mismatched</td><td>purple</td><td>start</td><td>water</td></tr>
-<tr><td>bottom</td><td>eight</td><td>how</td><td>mist</td><td>push</td><td>state</td><td>watt</td></tr>
-<tr><td>bravo</td><td>eighteen</td><td>hundred</td><td>mix</td><td>put</td><td>stop</td><td>watts</td></tr>
-<tr><td>break</td><td>eighth</td><td></td><td>mobile</td><td></td><td>stopped</td><td>way</td></tr>
-<tr><td>breaking</td><td>eighty</td><td><b>I</b></td><td>modem</td><td><b>Q</b></td><td>storm</td><td>weather</td></tr>
-<tr><td>broke</td><td>elevation</td><td>ice</td><td>moderate</td><td>quarter</td><td>straight</td><td>wednesday</td></tr>
-<tr><td>broken</td><td>eleven</td><td>icing</td><td>module</td><td>quebec</td><td>stray</td><td>weight</td></tr>
-<tr><td>brown</td><td>emergency</td><td>id</td><td>monday</td><td>question</td><td>success</td><td>welcome</td></tr>
-<tr><td>buffer</td><td>empty</td><td>identification</td><td>month</td><td>quiet</td><td>successful</td><td>west</td></tr>
-<tr><td>build</td><td>end</td><td>identify</td><td>more</td><td></td><td>sunday</td><td>when</td></tr>
-<tr><td>bus</td><td>enter</td><td>identity</td><td>more_than</td><td><b>R</b></td><td>supervisor</td><td>where</td></tr>
-<tr><td>busy</td><td>equal</td><td>idle</td><td>morning</td><td>radar</td><td>supply</td><td>which</td></tr>
-<tr><td>button</td><td>equals</td><td>if</td><td>motor</td><td>radial</td><td>suspect</td><td>while</td></tr>
-<tr><td>by</td><td>equipment</td><td>im</td><td>move</td><td>radio</td><td>switch</td><td>whiskey</td></tr>
-<tr><td></td><td>error</td><td>immediate</td><td>moving</td><td>radios</td><td>synthesis</td><td>whistle</td></tr>
-<tr><td><b>C</b></td><td>establish</td><td>immediately</td><td>much</td><td>rain</td><td>system</td><td>white</td></tr>
-<tr><td>calendar</td><td>established</td><td>implemented</td><td></td><td>range</td><td>systems</td><td>will</td></tr>
-<tr><td>calibrate</td><td>evacuate</td><td>in</td><td><b>N</b></td><td>rate</td><td></td><td>wind</td></tr>
-<tr><td>call</td><td>evacuation</td><td>inbound</td><td>name</td><td>re</td><td><b>T</b></td><td>window</td></tr>
-<tr><td>calling</td><td>evening</td><td>inch</td><td>nano</td><td>reach</td><td>take</td><td>windows</td></tr>
-<tr><td>calm</td><td>example</td><td>increase</td><td>national</td><td>reached</td><td>tango</td><td>wing</td></tr>
-<tr><td>can</td><td>exceed</td><td>increasing</td><td>near</td><td>read</td><td>target</td><td>with</td></tr>
-<tr><td>cancel</td><td>exceeds</td><td>india</td><td>negative</td><td>ready</td><td>telephone</td><td>word</td></tr>
-<tr><td>cancelled</td><td>excellent</td><td>indicate</td><td>net</td><td>rear</td><td>temperature</td><td>work</td></tr>
-<tr><td>cannot</td><td>exit</td><td>indicated</td><td>network</td><td>receive</td><td>ten</td><td>world</td></tr>
-<tr><td>caution</td><td>expect</td><td>information</td><td>new</td><td>recognize</td><td>terminal</td><td>wrong</td></tr>
-<tr><td>ceiling</td><td>explosion</td><td>inspect</td><td>news</td><td>record</td><td>test</td><td></td></tr>
-<tr><td>celsius</td><td></td><td>inspector</td><td>next</td><td>recorded</td><td>testing</td><td><b>X</b></td></tr>
-<tr><td>center</td><td><b>F</b></td><td>instruments</td><td>night</td><td>red</td><td>text</td><td>xray</td></tr>
-<tr><td>centi</td><td>face</td><td>insufficient</td><td>nine</td><td>redial</td><td>than</td><td></td></tr>
-<tr><td>change</td><td>fail</td><td>intruder</td><td>niner</td><td>reject</td><td>thank</td><td><b>Y</b></td></tr>
-<tr><td>changed</td><td>failed</td><td>invalid</td><td>nineteen</td><td>relay</td><td>thankyou</td><td>yankee</td></tr>
-<tr><td>charlie</td><td>failure</td><td>is</td><td>ninety</td><td>release</td><td>that</td><td>year</td></tr>
-<tr><td>check</td><td>false</td><td>it</td><td>ninth</td><td>remain</td><td>the_a</td><td>yellow</td></tr>
-<tr><td>chime</td><td>fan</td><td>item</td><td>no</td><td>remark</td><td>the_b</td><td>yes</td></tr>
-<tr><td>chime1</td><td>farenheit</td><td>its</td><td>noisy</td><td>remote</td><td>thee</td><td>yesterday</td></tr>
-<tr><td>choice</td><td>fast</td><td></td><td>noon</td><td>repair</td><td>thee1</td><td>you</td></tr>
-<tr><td>circuit</td><td>feature</td><td><b>J</b></td><td>normal</td><td>repeat</td><td>their</td><td>your</td></tr>
-<tr><td>clear</td><td>february</td><td>january</td><td>north</td><td>repeat_er</td><td>then</td><td>youve</td></tr>
-<tr><td>clearance</td><td>feet</td><td>juliet</td><td>northeast</td><td>repeater</td><td>thin</td><td></td></tr>
-<tr><td>climb</td><td>female</td><td>july</td><td>northwest</td><td>report</td><td>thir_</td><td><b>Z</b></td></tr>
-<tr><td>clock</td><td>field</td><td>june</td><td>not</td><td>reported</td><td>third</td><td>zed</td></tr>
-<tr><td>close</td><td>fif_</td><td></td><td>note</td><td>reporting</td><td>thirt</td><td>zero</td></tr>
-<tr><td>closed</td><td>fifteen</td><td><b>K</b></td><td>notify</td><td>request</td><td>thirteen</td><td>zone</td></tr>
-<tr><td>club</td><td>fifth</td><td>keep</td><td>november</td><td>response</td><td>thirty</td><td>zulu</td></tr>
-<tr><td>code</td><td>fifty</td><td>key</td><td>now</td><td>reverse</td><td>this</td><td></td></tr>
+<tr><td>a_m</td><td>complete</td><td>flap</td><td>knots</td><td>now</td><td>romeo</td><td>thunderstorms</td></tr>
+<tr><td>abort</td><td>compute</td><td>floor</td><td>knowledge</td><td>number</td><td>room</td><td>thursday</td></tr>
+<tr><td>about</td><td>computer</td><td>flow</td><td>known</td><td></td><td>route</td><td>tic</td></tr>
+<tr><td>above</td><td>condition</td><td>flush</td><td></td><td><b>O</b></td><td>run</td><td>tic1</td></tr>
+<tr><td>accept</td><td>conference</td><td>fog</td><td><b>L</b></td><td>obscured</td><td></td><td>tick</td></tr>
+<tr><td>accepted</td><td>congratulations</td><td>follow</td><td>label</td><td>oclock</td><td><b>S</b></td><td>time</td></tr>
+<tr><td>access</td><td>connect</td><td>following</td><td>land</td><td>october</td><td>safe</td><td>timer</td></tr>
+<tr><td>accessing</td><td>contact</td><td>foot</td><td>large</td><td>of</td><td>safety</td><td>times</td></tr>
+<tr><td>acknowledge</td><td>continue</td><td>for</td><td>laser</td><td>off</td><td>same</td><td>to</td></tr>
+<tr><td>action</td><td>control</td><td>form</td><td>last</td><td>ohio</td><td>sample</td><td>toc</td></tr>
+<tr><td>add</td><td>copy</td><td>forty</td><td>late</td><td>ohm</td><td>sand</td><td>toc1</td></tr>
+<tr><td>address</td><td>correct</td><td>forward</td><td>later</td><td>ohms</td><td>santaclara</td><td>today</td></tr>
+<tr><td>adjust</td><td>count</td><td>four</td><td>launch</td><td>oil</td><td>saturday</td><td>tomorrow</td></tr>
+<tr><td>advanced</td><td>course</td><td>fourteen</td><td>lay</td><td>ok</td><td>save</td><td>tone</td></tr>
+<tr><td>advise</td><td>court</td><td>fourth</td><td>leader</td><td>old</td><td>say</td><td>tone_beep</td></tr>
+<tr><td>aerial</td><td>cross</td><td>foxtrot</td><td>lean</td><td>on</td><td>scatter</td><td>tone_beep1</td></tr>
+<tr><td>affirmative</td><td>crowd_noise</td><td>free</td><td>left</td><td>on_line</td><td>scattered</td><td>tone_beep3</td></tr>
+<tr><td>after</td><td>crystals</td><td>freedom</td><td>leg</td><td>one</td><td>schedule</td><td>tonight</td></tr>
+<tr><td>afternoon</td><td>current</td><td>freeze</td><td>less</td><td>one_half</td><td>score</td><td>too</td></tr>
+<tr><td>again</td><td>custom</td><td>freezing</td><td>less_than</td><td>only</td><td>second</td><td>too_low</td></tr>
+<tr><td>ahead</td><td>cycle</td><td>frequency</td><td>level</td><td>open</td><td>seconds</td><td>tool</td></tr>
+<tr><td>air</td><td></td><td>friday</td><td>license</td><td>openly</td><td>secret</td><td>top</td></tr>
+<tr><td>alarm</td><td><b>D</b></td><td>from</td><td>light</td><td>operate</td><td>sector</td><td>tornado</td></tr>
+<tr><td>alert</td><td>d_</td><td>front</td><td>lights</td><td>operation</td><td>secure</td><td>total</td></tr>
+<tr><td>all</td><td>danger</td><td>fuel</td><td>like</td><td>operator</td><td>security</td><td>tower</td></tr>
+<tr><td>aloft</td><td>date</td><td>full</td><td>lima</td><td>or</td><td>select</td><td>toy_game_tone</td></tr>
+<tr><td>alpha</td><td>day</td><td>function</td><td>limit</td><td>orange</td><td>send</td><td>traffic</td></tr>
+<tr><td>alternate</td><td>days</td><td></td><td>limited</td><td>order</td><td>sense</td><td>train_horn</td></tr>
+<tr><td>altimeter</td><td>dayton</td><td><b>G</b></td><td>line</td><td>organization</td><td>sent</td><td>transaction</td></tr>
+<tr><td>altitude</td><td>dc</td><td>game</td><td>lines</td><td>original</td><td>september</td><td>transfer</td></tr>
+<tr><td>amateur</td><td>december</td><td>gate</td><td>link</td><td>oscar</td><td>sequence</td><td>transferred</td></tr>
+<tr><td>american</td><td>decrease</td><td>gauge</td><td>list</td><td>other</td><td>service</td><td>transmit</td></tr>
+<tr><td>amount</td><td>decreasing</td><td>gear</td><td>lit</td><td>out</td><td>set</td><td>trim</td></tr>
+<tr><td>amp</td><td>degree</td><td>get</td><td>load</td><td>outer</td><td>seven</td><td>triple</td></tr>
+<tr><td>amps</td><td>degrees</td><td>give</td><td>local</td><td>output</td><td>seventeen</td><td>trouble</td></tr>
+<tr><td>an</td><td>delta</td><td>given</td><td>locate</td><td>over</td><td>seventh</td><td>true</td></tr>
+<tr><td>and_a</td><td>demonstration</td><td>glide</td><td>located</td><td>over_limit</td><td>seventy</td><td>try</td></tr>
+<tr><td>and_b</td><td>denied</td><td>go</td><td>location</td><td>overcast</td><td>severe</td><td>tuesday</td></tr>
+<tr><td>announce</td><td>deny</td><td>gold</td><td>lock</td><td></td><td>shall</td><td>turbulence</td></tr>
+<tr><td>answer</td><td>departure</td><td>golf</td><td>locked</td><td><b>P</b></td><td>she</td><td>turn</td></tr>
+<tr><td>applications</td><td>detail</td><td>good</td><td>long</td><td>p_m</td><td>shields</td><td>twelve</td></tr>
+<tr><td>approach</td><td>details</td><td>good_bye</td><td>look</td><td>papa</td><td>short</td><td>twenty</td></tr>
+<tr><td>approve</td><td>device</td><td>good_luck</td><td>loop</td><td>part</td><td>shot</td><td>twice</td></tr>
+<tr><td>approved</td><td>devices</td><td>gray</td><td>lose</td><td>partial</td><td>should</td><td>two</td></tr>
+<tr><td>april</td><td>dial</td><td>great</td><td>loss</td><td>partially</td><td>show</td><td>type</td></tr>
+<tr><td>area</td><td>difficult</td><td>green</td><td>lost</td><td>party</td><td>shower</td><td></td></tr>
+<tr><td>arrival</td><td>difficulties</td><td>greenwich</td><td>low</td><td>pass</td><td>showers</td><td><b>U</b></td></tr>
+<tr><td>as</td><td>difficulty</td><td>ground</td><td>lower</td><td>past</td><td>showing</td><td>unchanged</td></tr>
+<tr><td>as1</td><td>digit</td><td>group</td><td>luck</td><td>patch</td><td>shut</td><td>under</td></tr>
+<tr><td>ask</td><td>digital</td><td>gun_shot</td><td>lunch</td><td>path</td><td>side</td><td>uniform</td></tr>
+<tr><td>associate</td><td>digits</td><td>gust</td><td></td><td>pause_</td><td>sierra</td><td>unit</td></tr>
+<tr><td>associated</td><td>dinner</td><td>gusting</td><td><b>M</b></td><td>pellets</td><td>sight</td><td>unix</td></tr>
+<tr><td>asterisk</td><td>direction</td><td>gusting_to</td><td>machine</td><td>penalty</td><td>signal</td><td>unknown</td></tr>
+<tr><td>at</td><td>directory</td><td></td><td>made</td><td>per</td><td>signaling</td><td>unlimited</td></tr>
+<tr><td>attention</td><td>dish</td><td><b>H</b></td><td>main</td><td>percent</td><td>silver</td><td>until</td></tr>
+<tr><td>august</td><td>disk</td><td>had</td><td>maintain</td><td>period</td><td>single</td><td>up</td></tr>
+<tr><td>authorization</td><td>display</td><td>hail</td><td>make</td><td>permit</td><td>six</td><td>up_to</td></tr>
+<tr><td>auto</td><td>distance</td><td>half</td><td>makes</td><td>permitted</td><td>sixteen</td><td>use_s</td></tr>
+<tr><td>automatic</td><td>distribution</td><td>ham</td><td>male</td><td>phaser</td><td>sixth</td><td>use_z</td></tr>
+<tr><td>automatically</td><td>divide</td><td>hamfest</td><td>manage</td><td>phone</td><td>sixty</td><td>user</td></tr>
+<tr><td>auxilliary</td><td>divided</td><td>hamvention</td><td>manager</td><td>pick</td><td>sleet</td><td></td></tr>
+<tr><td>available</td><td>do</td><td>hang</td><td>manual</td><td>pico</td><td>slope</td><td><b>V</b></td></tr>
+<tr><td></td><td>document</td><td>hang_up</td><td>manually</td><td>place</td><td>slot</td><td>vacuum</td></tr>
+<tr><td><b>B</b></td><td>does</td><td>has</td><td>march</td><td>plan</td><td>slow</td><td>valid</td></tr>
+<tr><td>back</td><td>door</td><td>has_been</td><td>mark</td><td>play</td><td>small</td><td>valley</td></tr>
+<tr><td>bad</td><td>doors</td><td>have</td><td>marker</td><td>player</td><td>smoke</td><td>value</td></tr>
+<tr><td>balance</td><td>double</td><td>hazard</td><td>master</td><td>pleasant_tone</td><td>snow</td><td>variable</td></tr>
+<tr><td>ball_being_caught</td><td>down</td><td>hazardous</td><td>match</td><td>please</td><td>some</td><td>vary</td></tr>
+<tr><td>band</td><td>downwind</td><td>haze</td><td>matched</td><td>plus</td><td>soon</td><td>verify</td></tr>
+<tr><td>bank</td><td>drain</td><td>he</td><td>may</td><td>point</td><td>sorry</td><td>victor</td></tr>
+<tr><td>base</td><td>draw</td><td>head</td><td>mayday</td><td>points</td><td>sound</td><td>victory</td></tr>
+<tr><td>bat_hitting_ball</td><td>drawing</td><td>heading</td><td>me</td><td>police</td><td>sound2</td><td>violet</td></tr>
+<tr><td>battery</td><td>drizzle</td><td>heat</td><td>mean</td><td>position</td><td>sound4</td><td>visibility</td></tr>
+<tr><td>been</td><td>drop</td><td>heavy</td><td>measure</td><td>possible</td><td>sound5</td><td>voice</td></tr>
+<tr><td>before</td><td>duplicate</td><td>hello</td><td>measured</td><td>pound</td><td>south</td><td>volt</td></tr>
+<tr><td>begin</td><td>dust</td><td>help</td><td>meet</td><td>power</td><td>southeast</td><td>voltage</td></tr>
+<tr><td>behind</td><td></td><td>henry</td><td>meeting</td><td>practice</td><td>southwest</td><td>volts</td></tr>
+<tr><td>being</td><td><b>E</b></td><td>her</td><td>mega</td><td>press</td><td>speech</td><td>volume</td></tr>
+<tr><td>bell</td><td>each</td><td>here</td><td>memory</td><td>pressure</td><td>speech_synthesis</td><td></td></tr>
+<tr><td>below</td><td>early</td><td>hertz</td><td>message</td><td>private</td><td>speed</td><td><b>W</b></td></tr>
+<tr><td>between</td><td>east</td><td>hewlett_packard</td><td>messages</td><td>probe</td><td>spray</td><td>wait</td></tr>
+<tr><td>big</td><td>echo</td><td>high</td><td>meter</td><td>proceed</td><td>squawk</td><td>wake</td></tr>
+<tr><td>birth</td><td>edit</td><td>higher</td><td>micro</td><td>proceeding</td><td>stabilize</td><td>wake_up</td></tr>
+<tr><td>black</td><td>editing</td><td>him</td><td>middle</td><td>process</td><td>stable</td><td>walk</td></tr>
+<tr><td>block</td><td>effective</td><td>his</td><td>midpoint</td><td>processed</td><td>stall</td><td>want</td></tr>
+<tr><td>blocked</td><td>eight</td><td>hit</td><td>mike</td><td>professor</td><td>star</td><td>wanted</td></tr>
+<tr><td>blow</td><td>eighteen</td><td>hold</td><td>mile</td><td>program</td><td>start</td><td>warn</td></tr>
+<tr><td>blowing</td><td>eighth</td><td>home</td><td>miles</td><td>programming</td><td>state</td><td>warning</td></tr>
+<tr><td>blue</td><td>eighty</td><td>hook</td><td>mill</td><td>progress</td><td>still</td><td>warning1</td></tr>
+<tr><td>board</td><td>electronic</td><td>hot</td><td>milli</td><td>provide</td><td>stop</td><td>warning_tone</td></tr>
+<tr><td>bonus</td><td>elevation</td><td>hotel</td><td>milli1</td><td>pull</td><td>stopped</td><td>watch</td></tr>
+<tr><td>book</td><td>eleven</td><td>hour</td><td>million</td><td>purple</td><td>storm</td><td>water</td></tr>
+<tr><td>boost</td><td>else</td><td>hours</td><td>minus</td><td>push</td><td>straight</td><td>watt</td></tr>
+<tr><td>both</td><td>emergency</td><td>how</td><td>minute</td><td>put</td><td>stray</td><td>watts</td></tr>
+<tr><td>bottom</td><td>empty</td><td>hundred</td><td>minutes</td><td></td><td>success</td><td>way</td></tr>
+<tr><td>bravo</td><td>end</td><td></td><td>mis</td><td><b>Q</b></td><td>successful</td><td>we</td></tr>
+<tr><td>break</td><td>enter</td><td><b>I</b></td><td>mismatched</td><td>quarter</td><td>sudden</td><td>we_re</td></tr>
+<tr><td>breaking</td><td>entire</td><td>ice</td><td>miss</td><td>quebec</td><td>sufficient</td><td>weather</td></tr>
+<tr><td>broke</td><td>equal</td><td>icing</td><td>mist</td><td>question</td><td>sunday</td><td>wednesday</td></tr>
+<tr><td>broken</td><td>equals</td><td>id</td><td>mister</td><td>quiet</td><td>super</td><td>weight</td></tr>
+<tr><td>brown</td><td>equipment</td><td>identification</td><td>mix</td><td></td><td>supervise</td><td>welcome</td></tr>
+<tr><td>buffer</td><td>error</td><td>identify</td><td>mobile</td><td><b>R</b></td><td>supervisor</td><td>welcome1</td></tr>
+<tr><td>build</td><td>establish</td><td>identity</td><td>modem</td><td>radar</td><td>supply</td><td>well</td></tr>
+<tr><td>bus</td><td>established</td><td>idle</td><td>moderate</td><td>radial</td><td>suspect</td><td>were</td></tr>
+<tr><td>busy</td><td>evacuate</td><td>if</td><td>module</td><td>radio</td><td>switch</td><td>west</td></tr>
+<tr><td>but</td><td>evacuation</td><td>im</td><td>monday</td><td>radios</td><td>symbol</td><td>what</td></tr>
+<tr><td>button</td><td>even</td><td>immediate</td><td>month</td><td>rain</td><td>synthesis</td><td>when</td></tr>
+<tr><td>by</td><td>evening</td><td>immediately</td><td>more</td><td>raise</td><td>system</td><td>where</td></tr>
+<tr><td></td><td>ever</td><td>implement</td><td>more_than</td><td>range</td><td>systems</td><td>which</td></tr>
+<tr><td><b>C</b></td><td>example</td><td>implemented</td><td>morning</td><td>rate</td><td></td><td>while</td></tr>
+<tr><td>calendar</td><td>exceed</td><td>in</td><td>motor</td><td>re</td><td><b>T</b></td><td>whiskey</td></tr>
+<tr><td>calibrate</td><td>exceeds</td><td>inbound</td><td>move</td><td>reach</td><td>take</td><td>whistle</td></tr>
+<tr><td>call</td><td>excellent</td><td>inch</td><td>moving</td><td>reached</td><td>tango</td><td>white</td></tr>
+<tr><td>calling</td><td>exchange</td><td>increase</td><td>much</td><td>read</td><td>target</td><td>who</td></tr>
+<tr><td>calm</td><td>exit</td><td>increasing</td><td>my</td><td>ready</td><td>telephone</td><td>will</td></tr>
+<tr><td>can</td><td>expect</td><td>increasingto</td><td></td><td>rear</td><td>temperature</td><td>win</td></tr>
+<tr><td>cancel</td><td>explosion</td><td>india</td><td><b>N</b></td><td>receive</td><td>ten</td><td>wind</td></tr>
+<tr><td>cancelled</td><td>extension</td><td>indicate</td><td>name</td><td>recognize</td><td>terminal</td><td>window</td></tr>
+<tr><td>cannot</td><td></td><td>indicated</td><td>nano</td><td>record</td><td>test</td><td>windows</td></tr>
+<tr><td>caution</td><td><b>F</b></td><td>information</td><td>national</td><td>recorded</td><td>testing</td><td>wing</td></tr>
+<tr><td>ceiling</td><td>face</td><td>inner</td><td>near</td><td>red</td><td>text</td><td>with</td></tr>
+<tr><td>celsius</td><td>fail</td><td>inspect</td><td>need</td><td>redial</td><td>than</td><td>word</td></tr>
+<tr><td>center</td><td>failed</td><td>inspector</td><td>negative</td><td>region</td><td>thank</td><td>work</td></tr>
+<tr><td>centi</td><td>failure</td><td>instruments</td><td>net</td><td>reject</td><td>thankyou</td><td>world</td></tr>
+<tr><td>change</td><td>fair</td><td>insufficient</td><td>network</td><td>relay</td><td>that</td><td>would</td></tr>
+<tr><td>changed</td><td>false</td><td>intruder</td><td>new</td><td>release</td><td>the_a</td><td>wrong</td></tr>
+<tr><td>charlie</td><td>fan</td><td>invalid</td><td>news</td><td>remain</td><td>the_b</td><td></td></tr>
+<tr><td>check</td><td>farenheit</td><td>is</td><td>next</td><td>remains</td><td>thee</td><td><b>X</b></td></tr>
+<tr><td>chime</td><td>fast</td><td>issue</td><td>night</td><td>remark</td><td>thee1</td><td>xray</td></tr>
+<tr><td>chime1</td><td>feature</td><td>it</td><td>nine</td><td>remote</td><td>their</td><td></td></tr>
+<tr><td>choice</td><td>february</td><td>item</td><td>niner</td><td>repair</td><td>then</td><td><b>Y</b></td></tr>
+<tr><td>circuit</td><td>feet</td><td>its</td><td>nineteen</td><td>repeat</td><td>these</td><td>yankee</td></tr>
+<tr><td>clean</td><td>female</td><td></td><td>ninety</td><td>repeat_er</td><td>they</td><td>year</td></tr>
+<tr><td>clear</td><td>field</td><td><b>J</b></td><td>ninth</td><td>repeater</td><td>thin</td><td>yellow</td></tr>
+<tr><td>clearance</td><td>fif_</td><td>january</td><td>no</td><td>report</td><td>thing</td><td>yes</td></tr>
+<tr><td>climb</td><td>fifteen</td><td>juliet</td><td>no1</td><td>reported</td><td>thinly</td><td>yesterday</td></tr>
+<tr><td>clock</td><td>fifth</td><td>july</td><td>noisy</td><td>reporting</td><td>thir_</td><td>you</td></tr>
+<tr><td>close</td><td>fifty</td><td>june</td><td>noon</td><td>request</td><td>third</td><td>your</td></tr>
+<tr><td>closed</td><td>fill</td><td></td><td>normal</td><td>response</td><td>thirt</td><td>youve</td></tr>
+<tr><td>club</td><td>final</td><td><b>K</b></td><td>north</td><td>reverse</td><td>thirteen</td><td></td></tr>
+<tr><td>code</td><td>find</td><td>kansas</td><td>northeast</td><td>rich</td><td>thirty</td><td><b>Z</b></td></tr>
+<tr><td>cold</td><td>fire</td><td>keep</td><td>northwest</td><td>rig</td><td>this</td><td>zed</td></tr>
+<tr><td>come</td><td>fires</td><td>key</td><td>not</td><td>right</td><td>thisis</td><td>zero</td></tr>
+<tr><td>command</td><td>first</td><td>kick</td><td>note</td><td>road</td><td>thousand</td><td>zone</td></tr>
+<tr><td>communication</td><td>five</td><td>kilo</td><td>notify</td><td>roger</td><td>three</td><td>zulu</td></tr>
+<tr><td>communications</td><td>flame</td><td>knew</td><td>november</td><td>roll</td><td>thunderstorm</td><td></td></tr>
 </table>
 
 ---
@@ -2864,7 +3160,7 @@ A file holds words separated by spaces or line breaks:
 
 | Word | Result |
 | --- | --- |
-| A clip name | That clip. Use only clips installed in `/usr/local/share/usrp-rc/user_8k/` and `vocab_8k/`. |
+| A clip name | That clip. Use only the stock clips, listed in `/usr/local/share/usrp-rc/words.txt`, and the clips in `user_8k/`. |
 | `_` or `_NNN` | A pause, as in a message |
 | A number | The number, spoken. `1230` is "one thousand two hundred thirty", `-5` is "minus five" and `29.92` is "twenty nine point nine two". The maximum is 99999. |
 
@@ -2924,3 +3220,60 @@ Each sample has a README that gives its fields and its installation.
 | --- | --- |
 | `producers/metar/` | The latest METAR weather report for one station, from the NOAA Aviation Weather Center |
 | `producers/nws/` | The active National Weather Service watches and warnings for a list of counties, to open a window |
+
+---
+
+## Appendix D: S meter reference
+
+The default `smeter_scale` ([5.4.1](#541-s-meter)) comes from this measurement of a
+Motorola MTR2000 receiver: a carrier with no modulation from a service monitor, and the
+`rx_noise_ref` value that `usrp-rc --rx-level` shows. The signal is in microvolts into
+50 Ω. Quieting is the difference from the value with no signal.
+
+| Signal, µV | `--rx-level`, dBFS | Quieting, dB |
+| --- | --- | --- |
+| None | −19.2 | 0 |
+| 0.1 | −20.5 | 1.3 |
+| 0.15 | −21.7 | 2.5 |
+| 0.2 | −23.2 | 4.0 |
+| 0.25 | −24.2 | 5.0 |
+| 0.3 | −25.5 | 6.3 |
+| 0.35 | −26.8 | 7.6 |
+| 0.4 | −27.8 | 8.6 |
+| 0.5 | −29.8 | 10.6 |
+| 0.75 | −32.8 | 13.6 |
+| 1 | −36.3 | 17.1 |
+| 1.5 | −39.4 | 20.2 |
+| 2 | −42.1 | 22.9 |
+| 2.5 | −45.2 | 26.0 |
+| 3 | −46.7 | 27.5 |
+| 4 | −48.7 | 29.5 |
+| 5 | −50.2 | 31.0 |
+| 7.5 | −54.0 | 34.8 |
+| 10 | −56.7 | 37.5 |
+| 15 | −59.5 | 40.3 |
+| 20 | −61.8 | 42.6 |
+| 40 | −64.0 | 44.8 |
+| 50 | −65.0 | 45.8 |
+| 75 | −65.0 | 45.8 |
+
+The scale agrees with the VHF standard at S9 (5 µV) and at S9 plus 20 (50 µV), where this
+receiver has no more quieting to give. From S9 down, one S unit is 3 dB, not the standard
+6 dB: with 6 dB, a signal that opens the squelch would already be more than S4.
+
+| Reading | From, µV | Quieting, dB |
+| --- | --- | --- |
+| S1 | The squelch opens | 5 |
+| S2 | 0.45 | 9.5 |
+| S3 | 0.63 | 12.5 |
+| S4 | 0.9 | 15.5 |
+| S5 | 1.25 | 19 |
+| S6 | 1.8 | 22 |
+| S7 | 2.5 | 26 |
+| S8 | 3.5 | 28.5 |
+| S9 | 5 | 31 |
+| S9 plus 20 | 30 | 44 |
+
+"S9 plus 20" starts 2 dB below the highest quieting, so that a full quieting signal always
+gets it. A receiver whose highest quieting is less than 44 dB never gets it with the default
+scale.

@@ -23,8 +23,8 @@ import wave
 
 API = "https://aviationweather.gov/api/data/metar?ids={station}&format=json"
 USER_AGENT = "usrp-rc-metar/0.1"
-# Where an installed usrp-rc keeps its clips, site clips first.
-VOCAB_DIRS = ["/usr/local/share/usrp-rc/user_8k", "/usr/local/share/usrp-rc/vocab_8k"]
+# Where an installed usrp-rc keeps its site clips, and the list of its own words.
+VOCAB = ["/usr/local/share/usrp-rc/user_8k", "/usr/local/share/usrp-rc/words.txt"]
 FIELDS = ("source", "time", "wind", "visibility", "sky", "weather",
           "temp", "dewpoint", "humidity", "pressure")
 
@@ -256,14 +256,18 @@ def write_fields(fields, outdir, obs_time):
             raise
 
 
-def vocab_index(dirs):
-    """Clip name -> path. Earlier directories win, as in usrp-rc (user_8k first)."""
+def vocab_index(sources):
+    """Clip name -> WAV path, or None for a word of usrp-rc's own voice, which has no file.
+    A source is a clip directory or a word list. Earlier ones win, as in usrp-rc."""
     index = {}
-    for d in reversed(dirs):
+    for d in reversed(sources):
         if os.path.isdir(d):
             for fn in os.listdir(d):
                 if fn.lower().endswith(".wav"):
                     index[fn[:-4].upper()] = os.path.join(d, fn)
+        elif os.path.isfile(d):
+            with open(d) as f:
+                index.update(dict.fromkeys(f.read().split()))
     return index
 
 
@@ -285,7 +289,7 @@ def write_wav(fields, index, path, gap_ms):
         out.setsampwidth(2)
         out.setframerate(8000)
         for words in fields.values():
-            if not words or any(w not in index for w in words):
+            if not words or any(not index.get(w) for w in words):
                 continue
             for w in words:
                 with wave.open(index[w], "rb") as clip:
@@ -312,11 +316,14 @@ def main():
     p.add_argument("--timeout", type=float, default=20, help="fetch timeout, seconds")
     p.add_argument("--json", help="read the report from this file, not the network (testing)")
     p.add_argument("--print", action="store_true", help="print the fields; write no files")
-    p.add_argument("--wav", help="also render the fields, in order, to this WAV file")
+    p.add_argument("--wav", help="also render the fields, in order, to this WAV file; "
+                                 "needs --vocab with WAV files, from usrp-rc --export-voice")
     p.add_argument("--vocab", action="append",
-                   help="clip directory, user clips first; repeatable "
-                        "(default: the installed usrp-rc clip directories)")
+                   help="clip directory or word list, user clips first; repeatable "
+                        "(default: the installed site clips and usrp-rc's word list)")
     args = p.parse_args()
+    if args.wav and not args.vocab:
+        p.error("--wav needs --vocab DIR with WAV files: make them with usrp-rc --export-voice DIR")
     args.station = args.station.upper()
 
     try:
@@ -327,7 +334,7 @@ def main():
         else:
             r = fetch(args.station, args.timeout)
         fields = decode(r, args)
-        dirs = args.vocab or VOCAB_DIRS
+        dirs = args.vocab or VOCAB
         index = vocab_index(dirs)
         if not index:
             raise ValueError("no voice clips found in " + " ".join(dirs))

@@ -4,7 +4,7 @@
  *
  * Receive: 480 codec samples (20 ms) in, one 160-sample 8 kHz frame out, with noise
  * squelch and CTCSS decode on the way. Transmit: one 8 kHz frame (or silence) in, 480
- * stereo codec frames out: main audio left, the tone right when it goes to AUX.
+ * stereo codec frames out, MAIN left and AUX right: the voice and the tone each on either.
  * No allocation and no I/O: radio_rbnano.c owns the codec, these own the arithmetic. */
 
 #include <stdbool.h>
@@ -109,7 +109,8 @@ typedef struct {
     double limit;         /* clip level, fraction of full scale; 0 = no limiter */
     double tone_hz;       /* generated CTCSS; 0 = none. Also turns on the 300 Hz high-pass. */
     double tone_level;    /* fraction of full scale */
-    bool   tone_aux;      /* the tone on the right channel alone, not mixed into main */
+    bool   voice_aux;     /* the voice on the right channel, not the left */
+    bool   tone_aux;      /* the tone on the right channel, not the left */
     double reverse_deg;   /* phase shift of a reverse burst */
 } fm_tx_config_t;
 

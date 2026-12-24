@@ -11,8 +11,6 @@
 #include "crx.h"
 #include "schedule.h"
 #include "stats.h"
-#include "tone.h"
-#include "sbuf.h"
 #include "util.h"
 #include "log.h"
 #include "version.h"
@@ -25,7 +23,11 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
+#include <sys/eventfd.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/epoll.h>
 #include <math.h>
@@ -38,11 +40,21 @@
  * loses at most this much of it. */
 #define STATS_SAVE_INTERVAL_MS (15u * 60u * 1000u)
 
-static volatile sig_atomic_t g_stop = 0;
+static volatile sig_atomic_t g_stop = 0;   /* only a signal sets it: it also ends a restart */
+
+static volatile sig_atomic_t g_reload;
+static int g_wake = -1;   /* an eventfd: a reload is asked for by a signal, or is loaded */
 
 static void sig_handler(int sig)
 {
-    (void)sig;
+    if (sig == SIGUSR1) {
+        g_reload = 1;
+        uint64_t one = 1;
+        int e = errno;
+        if (write(g_wake, &one, sizeof(one)) < 0) {}
+        errno = e;
+        return;
+    }
     g_stop = 1;
 }
 
@@ -70,13 +82,20 @@ typedef struct {
     bool     started;           /* the port has started: the schedule can announce */
     uint64_t schedule_deadline;
 
+    const char *config_path;
+    struct reload *reload;      /* being read; NULL = none */
+    uint64_t trial_deadline;    /* the configuration in use goes back to the file's; 0 = no trial */
+    char     trial_path[128];   /* where its text is */
+    bool     restart;           /* start again after the stop */
+    bool     restart_trial;     /* and with the text on trial */
+    struct { vocab_cache_t *v[8]; int n; } old_vocabs;   /* from before a reload, until nothing plays them */
+
     bool rx_keyed;   /* the radio port receiver */
     bool     local_to_link;   /* this local transmission goes to the link, as decided at its keyup */
     uint64_t link_off_deadline;   /* link.auto_off_min; 0 = not running */
 
-    int16_t *regen;           /* DTMF regen on its way to the link; NULL = none */
-    size_t   regen_len;
-    size_t   regen_pos;
+    playlist_t regen;         /* DTMF regen on its way to the link */
+    bool     regen_on;
     uint64_t regen_deadline;
 
     int16_t *echo;            /* echo test recording, ECHO_SAMPLES; allocated on first use */
@@ -158,11 +177,11 @@ static bool local_to_link_now(const app_t *a)
 static void update_link_tx(app_t *a)
 {
     bool want = a->link && link_mode(a) == LINK_MODE_TX && !port_repeater_down(a->port)
-             && (a->regen || local_to_link_now(a));
+             && (a->regen_on || local_to_link_now(a));
     if (!link_key(a->link, want))
         return;
     if (want)
-        LOGI("link: KEY -> peer%s\n", a->regen ? " (DTMF)" : "");
+        LOGI("link: KEY -> peer%s\n", a->regen_on ? " (DTMF)" : "");
     else
         LOGI("link: UNKEY -> peer\n");
 }
@@ -170,7 +189,7 @@ static void update_link_tx(app_t *a)
 static void local_key_edge(app_t *a, uint64_t now)
 {
     a->local_to_link = true;
-    if (a->regen) {
+    if (a->regen_on) {
         LOGI("link: still sending DTMF, this transmission stays local\n");
         a->local_to_link = false;
     }
@@ -191,23 +210,22 @@ static void local_key_edge(app_t *a, uint64_t now)
  * repeater may not be transmitting yet. */
 static void regen_stop(app_t *a, const char *why)
 {
-    if (!a->regen)
+    if (!a->regen_on)
         return;
     LOGI("link: DTMF %s\n", why);
-    free(a->regen);
-    a->regen = NULL;
+    a->regen_on = false;
+    playlist_clear(&a->regen);
     a->regen_deadline = 0;
     update_link_tx(a);
 }
 
-static void regen_start(app_t *a, int16_t *samples, size_t n, uint64_t now)
+static void regen_start(app_t *a, playlist_t tones, uint64_t now)
 {
     regen_stop(a, "cut short");
-    if (!samples)
+    if (!tones.n)
         return;
-    a->regen = samples;
-    a->regen_len = n;
-    a->regen_pos = 0;
+    a->regen = tones;
+    a->regen_on = true;
     a->regen_deadline = now;
     update_link_tx(a);
 }
@@ -216,13 +234,10 @@ static void regen_tick(app_t *a, uint64_t now)
 {
     (void)now;
     int16_t frame[AUDIO_FRAME] = {0};
-    size_t left = a->regen_len - a->regen_pos;
-    size_t take = left < AUDIO_FRAME ? left : AUDIO_FRAME;
-    memcpy(frame, a->regen + a->regen_pos, take * sizeof(int16_t));
-    a->regen_pos += take;
+    playlist_take(&a->regen, frame, AUDIO_FRAME);
     link_send(a->link, frame);
     a->regen_deadline += AUDIO_FRAME_MS;
-    if (a->regen_pos >= a->regen_len)
+    if (!playlist_left(&a->regen))
         regen_stop(a, "sent");
 }
 
@@ -317,8 +332,8 @@ static void reply_with_message(app_t *a, const char *name)
 {
     if (!name[0])
         return;
-    rendered_audio_t r = message_render(&a->cfg, a->vocab, name, -1.0);
-    port_queue_reply(a->port, r.samples, r.n, monotonic_ms());
+    playlist_t r = message_render(&a->cfg, a->vocab, name, false);
+    port_queue_reply(a->port, r, monotonic_ms());
 }
 
 /* Repeater down survives a restart, so a power cut doesn't quietly put a repeater back
@@ -390,6 +405,11 @@ static void macro_revert(app_t *a, const config_macro_t *m, const char *why)
     }
 }
 
+static int smeter(const app_t *a)
+{
+    return a->radio_ops->smeter ? a->radio_ops->smeter(a->radio) : 0;
+}
+
 static void run_command(app_t *a, const command_t *c)
 {
     switch (c->type) {
@@ -398,8 +418,8 @@ static void run_command(app_t *a, const command_t *c)
         int n = 0;
         for (const char *d = c->digits; *d; d++)
             clips[n++] = command_digit_clip(*d);
-        rendered_audio_t r = message_render_clips(&a->cfg, a->vocab, clips, n);
-        port_queue_reply(a->port, r.samples, r.n, monotonic_ms());
+        playlist_t r = message_render_clips(&a->cfg, a->vocab, clips, n);
+        port_queue_reply(a->port, r, monotonic_ms());
         break;
     }
     case COMMAND_TIME:
@@ -411,6 +431,12 @@ static void run_command(app_t *a, const command_t *c)
         break;
     case COMMAND_STATS:
         reply_with_message(a, a->cfg.events.stats_message);
+        break;
+    case COMMAND_SMETER:
+        if (smeter(a))
+            reply_with_message(a, a->cfg.events.smeter_message);
+        else
+            LOGW("dtmf: S meter: NO READING, it needs rb-nano.rx_carrier = noise and a received signal\n");
         break;
     case COMMAND_LINK_ON:
     case COMMAND_LINK_RX:
@@ -431,20 +457,18 @@ static void run_command(app_t *a, const command_t *c)
         break;
     case COMMAND_REGEN: {
         const config_dtmf_t *d = &a->cfg.dtmf;
-        size_t n;
         if (link_mode(a) == LINK_MODE_TX && a->link && !port_repeater_down(a->port)) {
             /* Silence before the unkey, or ASL never sees the last digit end and
              * stays keyed. */
-            int16_t *t = tone_render_dtmf(c->digits, d->regen_lead_ms, d->regen_tone_ms,
-                                          d->regen_gap_ms, 2 * d->regen_gap_ms,
-                                          d->regen_level, &n);
-            regen_start(a, t, n, monotonic_ms());
+            playlist_t up = {0};
+            playlist_dtmf(&up, c->digits, d->regen_lead_ms, d->regen_tone_ms, d->regen_gap_ms,
+                          2 * d->regen_gap_ms, d->regen_level);
+            regen_start(a, up, monotonic_ms());
         }
-        int16_t *t = tone_render_dtmf(c->digits, 0, d->regen_tone_ms, d->regen_gap_ms,
-                                      0, d->regen_level, &n);
-        if (t)
-            pcm_scale(t, n, a->cfg.audio.controller_gain);
-        port_queue_reply(a->port, t, n, monotonic_ms());
+        playlist_t l = {0};
+        playlist_dtmf(&l, c->digits, 0, d->regen_tone_ms, d->regen_gap_ms, 0, d->regen_level);
+        playlist_gain(&l, a->cfg.audio.controller_gain);
+        port_queue_reply(a->port, l, monotonic_ms());
         break;
     }
     case COMMAND_FORCE_ID:
@@ -489,10 +513,10 @@ static void run_command(app_t *a, const command_t *c)
     case COMMAND_REPEATER_DOWN: {
         bool down = c->type == COMMAND_REPEATER_DOWN;
         const char *name = down ? a->cfg.events.repeater_down_message : a->cfg.events.repeater_up_message;
-        rendered_audio_t r = {0};
+        playlist_t r = {0};
         if (name[0])
-            r = message_render(&a->cfg, a->vocab, name, -1.0);
-        port_set_repeater_down(a->port, down, r.samples, r.n, monotonic_ms());
+            r = message_render(&a->cfg, a->vocab, name, false);
+        port_set_repeater_down(a->port, down, r, monotonic_ms());
         if (down)
             link_cut(a);
         update_link_tx(a);
@@ -599,7 +623,9 @@ static void local_unkey_edge(app_t *a, uint64_t now)
         run_command(a, &c);
     if (echo) {
         LOGI("echo: playing back %.1f s\n", (double)echo_len / AUDIO_RATE);
-        port_queue_reply(a->port, echo, echo_len, now);
+        playlist_t l = {0};
+        playlist_own(&l, echo, echo_len);
+        port_queue_reply(a->port, l, now);
     }
 }
 
@@ -701,7 +727,10 @@ static void stats_for_messages(void *arg, message_stats_t *out)
     out->minutes_local = (long)(local / 60.0 + 0.5);
     out->minutes_link  = (long)(link / 60.0 + 0.5);
     out->minutes       = (long)((local + link) / 60.0 + 0.5);
+    out->smeter        = smeter(a);
 }
+
+static void drop_old_vocabs(app_t *a);
 
 /* ── schedule ──────────────────────────────────────────────────────────── */
 
@@ -725,6 +754,8 @@ static void schedule_tick(app_t *a, uint64_t now)
     struct tm when;
     localtime_r(&t, &when);
     a->schedule_deadline = now + (uint64_t)(60 - when.tm_sec) * 1000;
+    if (a->old_vocabs.n)
+        drop_old_vocabs(a);
 
     bool opened[CFG_MAX_SCHEDULE] = {0}, closed[CFG_MAX_SCHEDULE] = {0};
     for (int i = 0; i < a->base.nschedule; i++) {
@@ -756,6 +787,319 @@ static void schedule_tick(app_t *a, uint64_t now)
             continue;
         LOGI("schedule: '%s' %s\n", e->name, due ? "due" : "opened");
         schedule_execute(a, e);
+    }
+}
+
+/* ── reload ────────────────────────────────────────────────────────────── */
+/*
+ * A thread reads and checks the configuration, as the audio can't wait for it. The main
+ * loop then takes it over between two frames: cfg stays where it is, so every module sees
+ * the new settings at once, as with a macro. A configuration on trial is the same, from
+ * text that a terminal sent. The file is not changed until it is confirmed, so whatever
+ * happens, a start uses the last one that was.
+ */
+
+typedef enum { LOAD_FILE, LOAD_RESTART, LOAD_TRY, LOAD_REVERT } load_kind_t;
+
+typedef struct reload {
+    load_kind_t kind;
+    int       seconds;       /* LOAD_TRY */
+    char     *text;
+    const char *path;
+    char      who[64];
+    pthread_t thread;
+    bool      done;          /* written before the wake, read after it */
+    config_t  cfg;
+    vocab_cache_t *vocab;
+    bool      ok;
+    struct { log_level_t level; char *text; } log[64];
+    int       nlog;
+} reload_t;
+
+static const char *const VOCAB_DIRS[] = {"user_8k", DATADIR "/user_8k"};
+
+static void reload_log(void *arg, log_level_t level, const char *text)
+{
+    reload_t *r = arg;
+    if (r->nlog < (int)(sizeof(r->log) / sizeof(r->log[0]))) {
+        r->log[r->nlog].level = level;
+        r->log[r->nlog++].text = strdup(text);
+    }
+}
+
+static void *reload_thread(void *arg)
+{
+    reload_t *r = arg;
+    log_capture(reload_log, r);
+    int rc = r->text ? config_parse(&r->cfg, r->text) : config_load(&r->cfg, r->path);
+    if (vocab_cache_create(&r->vocab, VOCAB_DIRS, 2) != 0)
+        rc = -1;
+    if (r->vocab) {
+        int bad = message_validate(&r->cfg, r->vocab);
+        if (bad == 0)
+            bad = message_check_macros(&r->cfg, r->vocab);
+        if (bad)
+            rc = -1;
+    }
+    config_prune_messages(&r->cfg);
+    r->ok = rc == 0;
+    log_capture(NULL, NULL);
+    __atomic_store_n(&r->done, true, __ATOMIC_RELEASE);
+    uint64_t one = 1;
+    if (write(g_wake, &one, sizeof(one)) < 0) {}
+    return NULL;
+}
+
+static void reload_free(reload_t *r)
+{
+    config_free(&r->cfg);
+    vocab_cache_destroy(r->vocab);
+    for (int i = 0; i < r->nlog; i++)
+        free(r->log[i].text);
+    free(r->text);
+    free(r);
+}
+
+static void reload_start(app_t *a, load_kind_t kind, int seconds, char *text, const char *who)
+{
+    reload_t *r = a->reload ? NULL : calloc(1, sizeof(*r));
+    if (r) {
+        r->kind = kind;
+        r->seconds = seconds;
+        r->text = text;
+        r->path = a->config_path;
+        snprintf(r->who, sizeof(r->who), "%s", who);
+        if (pthread_create(&r->thread, NULL, reload_thread, r) == 0) {
+            a->reload = r;
+            return;
+        }
+        r->text = NULL;
+        reload_free(r);
+    }
+    free(text);
+    LOGW("reload: not started for %s: %s\n", who, a->reload ? "another one is not finished" : "out of memory");
+    crx_say(a->crx, "@error usrp-rc is busy, try again");
+    crx_say(a->crx, "@reload fail");
+}
+
+static void on_crx_config(void *arg, crx_config_op_t op, int seconds, char *text, const char *who)
+{
+    app_t *a = arg;
+    if (op == CRX_REVERT && !a->trial_deadline) {
+        crx_say(a->crx, "@error no configuration is on trial");
+        crx_say(a->crx, "@reload fail");
+        return;
+    }
+    static const load_kind_t KIND[] = {
+        [CRX_RELOAD] = LOAD_FILE, [CRX_RESTART] = LOAD_RESTART, [CRX_TRY] = LOAD_TRY, [CRX_REVERT] = LOAD_REVERT,
+    };
+    reload_start(a, KIND[op], seconds, text, who);
+}
+
+static void trial_expired(app_t *a, uint64_t now)
+{
+    LOGW("reload: the configuration on trial was NOT CONFIRMED\n");
+    a->trial_deadline = now + 5000;   /* again, if the file can't be used just now */
+    reload_start(a, LOAD_REVERT, 0, NULL, "the trial timer");
+}
+
+/* The text on trial, for a start with it, and for a terminal that connects later. */
+static bool trial_write(app_t *a, const char *text)
+{
+    unlink(a->trial_path);
+    int fd = open(a->trial_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return false;
+    struct stat st;   /* as the socket: its group may read it */
+    if (stat(a->cfg.crx.socket, &st) == 0 && fchown(fd, (uid_t)-1, st.st_gid) == 0)
+        fchmod(fd, 0640);
+    size_t n = strlen(text);
+    bool ok = write(fd, text, n) == (ssize_t)n;
+    return close(fd) == 0 && ok;
+}
+
+static void trial_set(app_t *a, uint64_t until)
+{
+    a->trial_deadline = until;
+    if (!until)
+        unlink(a->trial_path);
+    crx_trial(a->crx, until, a->trial_path);
+}
+
+static void load_cover(app_t *a)
+{
+    if (!a->cmd)
+        return;
+    size_t n = 0;
+    int16_t *cover = NULL;
+    if (a->cfg.dtmf.cover_message[0]) {
+        playlist_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, false);
+        cover = playlist_flatten(&r, &n);
+    }
+    command_session_set_cover(a->cmd, cover, n);
+}
+
+static void drop_old_vocabs(app_t *a)
+{
+    if (port_holds_audio(a->port))
+        return;
+    while (a->old_vocabs.n)
+        vocab_cache_destroy(a->old_vocabs.v[--a->old_vocabs.n]);
+}
+
+static int schedule_by_name(const config_t *cfg, const char *name)
+{
+    for (int i = 0; i < cfg->nschedule; i++)
+        if (strcmp(cfg->schedule[i].name, name) == 0)
+            return i;
+    return -1;
+}
+
+/* Takes over the new configuration. Settings come from it, and each window that stays open
+ * sets its macro's again. The schedule then opens and closes the others as usual. */
+static void reload_apply(app_t *a, reload_t *r, uint64_t now)
+{
+    /* What the open windows account for, on top of the file. Anything else is undone. */
+    config_t *want = malloc(sizeof(*want));
+    if (want) {
+        *want = a->base;
+        for (int i = 0; i < a->base.nschedule; i++)
+            if (a->window_open[i] && a->base.schedule[i].macro >= 0)
+                config_execute_macro(want, &a->base.macros[a->base.schedule[i].macro]);
+    }
+    bool undone = want && config_settings_differ(&a->cfg, want);
+    free(want);
+    int  old_auto_off = a->cfg.link.auto_off_min;
+
+    /* A window that is gone, or its macro's link=, can't set the link back: that is done here. */
+    bool open[CFG_MAX_SCHEDULE] = {0}, link_back = false;
+    int  link_was[CFG_MAX_SCHEDULE];
+    for (int i = 0; i < a->base.nschedule; i++) {
+        const config_schedule_t *e = &a->base.schedule[i];
+        if (!a->window_open[i])
+            continue;
+        int link = e->macro >= 0 ? a->base.macros[e->macro].link : -1;
+        int j = schedule_by_name(&r->cfg, e->name);
+        if (j >= 0) {
+            open[j] = true;
+            link_was[j] = link;
+            int m = r->cfg.schedule[j].macro;
+            link_back |= link >= 0 && (m < 0 || r->cfg.macros[m].link < 0);
+        } else {
+            LOGI("schedule: '%s' closed: it is not in the new configuration\n", e->name);
+            link_back |= link >= 0;
+        }
+    }
+
+    config_free(&a->cfg);
+    a->cfg = r->cfg;
+    a->base = a->cfg;
+    memset(&r->cfg, 0, sizeof(r->cfg));
+
+    drop_old_vocabs(a);
+    if (a->old_vocabs.n < (int)(sizeof(a->old_vocabs.v) / sizeof(a->old_vocabs.v[0]))) {
+        a->old_vocabs.v[a->old_vocabs.n++] = a->vocab;
+        a->vocab = r->vocab;
+        r->vocab = NULL;
+        port_set_vocab(a->port, a->vocab);
+    } else {
+        LOGW("reload: site clips NOT READ AGAIN: a message still plays\n");
+    }
+
+    log_set_level(a->cfg.log.level);
+    lpc_set_clock(a->cfg.audio.synth_clock);
+    load_cover(a);
+    if (a->cfg.link.auto_off_min != old_auto_off)
+        link_auto_off_restart(a, now);
+    if (link_back && a->cfg.link.enabled)
+        set_link(a, a->base.link.start_mode, "by a reload: no longer set by its window");
+
+    memcpy(a->window_open, open, sizeof(open));
+    for (int i = 0; i < a->base.nschedule; i++) {
+        const config_schedule_t *e = &a->base.schedule[i];
+        if (!open[i] || e->macro < 0)
+            continue;
+        const config_macro_t *m = &a->base.macros[e->macro];
+        LOGI("macro: '%s' set again, '%s' is open\n", m->name, e->name);
+        config_execute_macro(&a->cfg, m);
+        if (m->link >= 0 && (link_back || m->link != link_was[i]) && a->cfg.link.enabled)
+            set_link(a, m->link, "by a reload");
+    }
+    if (undone)
+        LOGI("reload: settings changed by commands are UNDONE\n");
+    if (a->base.nschedule > 0)
+        schedule_tick(a, now);
+    else
+        a->schedule_deadline = 0;
+    update_link_tx(a);
+}
+
+static void reload_done(app_t *a, uint64_t now)
+{
+    reload_t *r = a->reload;
+    a->reload = NULL;
+    pthread_join(r->thread, NULL);
+    for (int i = 0; i < r->nlog; i++) {
+        if (r->log[i].level == LOG_LEVEL_ERROR && !r->ok)
+            crx_say(a->crx, "@error %.*s", (int)strcspn(r->log[i].text, "\n"), r->log[i].text);
+        if (r->log[i].level <= LOG_LEVEL_WARN)
+            log_print(r->log[i].level, "%s", r->log[i].text);
+    }
+    if (!r->ok) {
+        LOGE("reload: FAILED for %s, nothing changed\n", r->who);
+        crx_say(a->crx, "@reload fail");
+        reload_free(r);
+        return;
+    }
+
+    char waits[512];
+    int  nwaits = config_keep_startup(&r->cfg, &a->base, waits, sizeof(waits));
+    bool trial = r->kind == LOAD_TRY;
+    if (trial && !trial_write(a, r->text)) {
+        LOGE("reload: can't write %s: %s\n", a->trial_path, strerror(errno));
+        crx_say(a->crx, "@error can't write %s", a->trial_path);
+        crx_say(a->crx, "@reload fail");
+        reload_free(r);
+        return;
+    }
+
+    /* A trial shows nothing if the settings on trial wait, and its end has to end them. */
+    if (r->kind == LOAD_RESTART || (nwaits && r->kind != LOAD_FILE)) {
+        LOGI("reload: RESTART for %s%s%s\n", r->who, nwaits ? ", to use " : "", waits);
+        crx_say(a->crx, "@reload ok");
+        if (trial)
+            trial_set(a, now + (uint64_t)r->seconds * 1000);
+        else if (a->trial_deadline)
+            trial_set(a, 0);
+        a->restart = true;
+        a->restart_trial = trial;
+        reload_free(r);
+        return;
+    }
+
+    reload_apply(a, r, now);
+    if (trial)
+        LOGI("reload: ON TRIAL for %s, %d s to confirm%s%s\n", r->who, r->seconds,
+             a->cfg.comment[0] ? ": " : "", a->cfg.comment);
+    else
+        LOGI("reload: DONE for %s%s%s\n", r->who, a->cfg.comment[0] ? ": " : "", a->cfg.comment);
+    if (nwaits)
+        LOGW("reload: after a RESTART only: %s\n", waits);
+    if (trial || a->trial_deadline)
+        trial_set(a, trial ? now + (uint64_t)r->seconds * 1000 : 0);
+    crx_say(a->crx, "@reload ok%s%s", nwaits ? " " : "", waits);
+    reload_free(r);
+}
+
+static void on_wake(app_t *a)
+{
+    uint64_t n;
+    if (read(g_wake, &n, sizeof(n)) < 0) {}
+    if (a->reload && __atomic_load_n(&a->reload->done, __ATOMIC_ACQUIRE))
+        reload_done(a, monotonic_ms());
+    if (g_reload) {
+        g_reload = 0;
+        reload_start(a, LOAD_FILE, 0, NULL, "a signal");
     }
 }
 
@@ -808,6 +1152,7 @@ static const struct {
     {offsetof(app_t, regen_deadline),          regen_tick},
     {offsetof(app_t, link_deadline),           link_tick_timer},
     {offsetof(app_t, link_off_deadline),       link_auto_off},
+    {offsetof(app_t, trial_deadline),          trial_expired},
 };
 #define NTIMERS (sizeof(TIMERS) / sizeof(TIMERS[0]))
 
@@ -854,6 +1199,7 @@ static void check_all_timers(app_t *a, uint64_t now)
 int main(int argc, char *argv[])
 {
     const char *config_path = DEFAULT_CONFIG;
+    const char *export_dir = NULL;
     bool check_only = false, ptt_off = false, rx_level = false, tx_level = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check") == 0) {
@@ -864,11 +1210,13 @@ int main(int argc, char *argv[])
             rx_level = true;
         } else if (strcmp(argv[i], "--tx-level") == 0) {
             tx_level = true;
+        } else if (strcmp(argv[i], "--export-voice") == 0 && i + 1 < argc) {
+            export_dir = argv[++i];
         } else if (strcmp(argv[i], "--version") == 0) {
             printf("usrp-rc %s\n", USRP_RC_VERSION);
             return 0;
         } else if (argv[i][0] == '-') {
-            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level] [--version] [config-file]\n");
+            LOGE("usage: usrp-rc [--check | --ptt-off | --rx-level | --tx-level | --export-voice DIR] [--version] [config-file]\n");
             return 2;
         } else {
             config_path = argv[i];
@@ -891,7 +1239,20 @@ int main(int argc, char *argv[])
      * better off the air than on it with a setting quietly ignored. */
     if (ptt_off)
         log_fix_level(LOG_LEVEL_ERROR);
-    int config_rc = config_load(&a->cfg, config_path);
+    a->config_path = config_path;
+
+    /* A start with a configuration on trial: "until path", set only by our own restart. Any
+     * other start, after a crash too, uses the file. */
+    char trial_file[sizeof(a->trial_path)] = "";
+    const char *env = getenv("USRP_RC_TRIAL");
+    if (env && !check_only && !ptt_off && !export_dir && !tx_level) {
+        unsigned long long until;
+        if (sscanf(env, "%llu %127s", &until, trial_file) == 2)
+            a->trial_deadline = until;
+    }
+    unsetenv("USRP_RC_TRIAL");
+    int config_rc = config_load(&a->cfg, trial_file[0] ? trial_file : config_path);
+    log_set_level(a->cfg.log.level);
 
     /* systemd's ExecStopPost, after any exit, a crash too: a radio interface that drives
      * a PTT line sets it off. The kernel does not when a process dies holding it. */
@@ -902,11 +1263,14 @@ int main(int argc, char *argv[])
         return rc < 0 ? 1 : 0;
     }
 
-    const char *vocab_dirs[] = {
-        "user_8k", "vocab_8k",
-        DATADIR "/user_8k", DATADIR "/vocab_8k",
-    };
-    if (vocab_cache_create(&a->vocab, vocab_dirs, 4) != 0) {
+    if (export_dir) {
+        int rc = config_rc != 0 ? -1 : vocab_export(export_dir, a->cfg.audio.synth_clock);
+        config_free(&a->cfg);
+        free(a);
+        return rc < 0 ? 1 : 0;
+    }
+
+    if (vocab_cache_create(&a->vocab, VOCAB_DIRS, 2) != 0) {
         LOGE("usrp-rc: failed to init vocab cache\n");
         return 1;
     }
@@ -967,22 +1331,30 @@ int main(int argc, char *argv[])
         LOGE("usrp-rc: failed to init DTMF control\n");
         return 1;
     }
-    if (a->cmd && a->cfg.dtmf.cover_message[0]) {
-        rendered_audio_t r = message_render(&a->cfg, a->vocab, a->cfg.dtmf.cover_message, -1.0);
-        command_session_set_cover(a->cmd, r.samples, r.n);
+    load_cover(a);
+
+    g_wake = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (g_wake < 0) {
+        perror("eventfd");
+        return 1;
     }
 
     struct sigaction sa = { .sa_handler = sig_handler };
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT,  &sa, NULL);
+    sigaction(SIGUSR1, &sa, NULL);   /* reload: systemctl reload */
     sigaction(SIGHUP,  &sa, NULL);   /* a stop like the others: PTT off on the way out */
     signal(SIGPIPE, SIG_IGN);
+
+    lpc_set_clock(a->cfg.audio.synth_clock);   /* now, not in the first word */
 
     a->epfd = epoll_create1(0);
     if (a->epfd < 0) {
         perror("epoll_create1");
         return 1;
     }
+    struct epoll_event wake = {.events = EPOLLIN, .data.fd = g_wake};
+    epoll_ctl(a->epfd, EPOLL_CTL_ADD, g_wake, &wake);
 
     const radio_events_t rev = {
         .rx_key = radio_rx_key, .rx_frame = radio_rx_frame, .tx_tick = radio_tx_tick, .arg = a,
@@ -998,7 +1370,7 @@ int main(int argc, char *argv[])
     if (link_create(&a->link, &a->cfg, a->epfd, &lev) != 0)
         return 1;
 
-    char radio_desc[160];
+    char radio_desc[256];
     a->radio_ops->describe(a->radio, radio_desc, sizeof(radio_desc));
     if (a->cfg.link.enabled)
         LOGI("usrp-rc: %s   link %s:%u <-> %s:%u (%s)%s%s\n", radio_desc,
@@ -1009,9 +1381,23 @@ int main(int argc, char *argv[])
     else
         LOGI("usrp-rc: %s   link disabled (standalone repeater)\n", radio_desc);
 
-    if (crx_create(&a->crx, &a->cfg, a->epfd, crx_run, a) != 0) {
+    char *full_path = realpath(config_path, NULL);
+    int crx_rc = crx_create(&a->crx, &a->cfg, full_path ? full_path : config_path, a->epfd,
+                            crx_run, on_crx_config, a);
+    free(full_path);
+    if (crx_rc != 0) {
         LOGE("usrp-rc: failed to init the control terminal\n");
         return 1;
+    }
+    /* Only a terminal starts a trial, so its text goes next to the socket. */
+    snprintf(a->trial_path, sizeof(a->trial_path), "%.*s.trial", (int)sizeof(a->trial_path) - 8, a->cfg.crx.socket);
+    if (a->trial_deadline) {
+        LOGW("usrp-rc: this configuration is ON TRIAL, %d s to confirm\n",
+             (int)((a->trial_deadline - monotonic_ms()) / 1000));
+        snprintf(a->trial_path, sizeof(a->trial_path), "%s", trial_file);
+        crx_trial(a->crx, a->trial_deadline, a->trial_path);
+    } else if (a->crx) {
+        unlink(a->trial_path);
     }
 
     /* Ahead of the startup message, so it already sees any open window. */
@@ -1027,7 +1413,7 @@ int main(int argc, char *argv[])
     LOGI("usrp-rc %s: ready\n", USRP_RC_VERSION);
 
     struct epoll_event events[MAX_EVENTS];
-    while (!g_stop) {
+    while (!g_stop && !a->restart) {
         uint64_t now = monotonic_ms();
         int timeout_ms = next_timeout_ms(a, now);
 
@@ -1043,6 +1429,10 @@ int main(int argc, char *argv[])
          * watchdog before the watchdog is checked. */
         for (int i = 0; i < n; i++) {
             int fd = events[i].data.fd;
+            if (fd == g_wake) {
+                on_wake(a);
+                continue;
+            }
             if (a->radio_ops->handle(a->radio, fd))
                 continue;
             if (link_handle(a->link, fd))
@@ -1055,7 +1445,11 @@ int main(int argc, char *argv[])
             crx_update_status(a);
     }
 
-    LOGI("usrp-rc: stopping\n");
+    LOGI("usrp-rc: %s\n", a->restart ? "restarting" : "stopping");
+    if (a->reload) {
+        pthread_join(a->reload->thread, NULL);
+        reload_free(a->reload);
+    }
     crx_destroy(a->crx);
     regen_stop(a, "cut short");
     port_set_link_mode(a->port, LINK_MODE_OFF);   /* don't leave the peer keyed */
@@ -1070,7 +1464,26 @@ int main(int argc, char *argv[])
     port_destroy(a->port);
     free(a->echo);
     vocab_cache_destroy(a->vocab);
+    while (a->old_vocabs.n)
+        vocab_cache_destroy(a->old_vocabs.v[--a->old_vocabs.n]);
     config_free(&a->cfg);
+
+    if (a->restart) {
+        if (a->restart_trial) {
+            char env_trial[sizeof(a->trial_path) + 32];
+            snprintf(env_trial, sizeof(env_trial), "%llu %s", (unsigned long long)a->trial_deadline, a->trial_path);
+            setenv("USRP_RC_TRIAL", env_trial, 1);
+        }
+        for (int fd = 3; fd < 256; fd++)
+            close(fd);
+        if (g_stop) {   /* a stop came during the shutdown */
+            LOGI("usrp-rc: stopping\n");
+            return 0;
+        }
+        execvp(argv[0], argv);
+        LOGE("usrp-rc: can't start again: %s\n", strerror(errno));
+        return 1;   /* systemd starts it, with the file */
+    }
     free(a);
     return 0;
 }

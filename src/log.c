@@ -14,10 +14,26 @@ void log_set_sink(void (*sink)(void *arg, const char *text), void *arg)
     s_sink_arg = arg;
 }
 
+static _Thread_local void (*t_capture)(void *arg, log_level_t level, const char *text);
+static _Thread_local void *t_capture_arg;
+
+void log_capture(void (*fn)(void *arg, log_level_t level, const char *text), void *arg)
+{
+    t_capture = fn;
+    t_capture_arg = arg;
+}
+
 void log_print(log_level_t level, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
+    if (t_capture) {
+        char text[1024];
+        vsnprintf(text, sizeof(text), fmt, ap);
+        va_end(ap);
+        t_capture(t_capture_arg, level, text);
+        return;
+    }
     if (s_sink && level <= LOG_LEVEL_INFO) {
         char text[512];
         va_list copy;

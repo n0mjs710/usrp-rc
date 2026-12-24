@@ -15,7 +15,7 @@
  * name references (ct_link_on_message, initial_ids, etc.). None of these are free
  * text -- they're names you make up and refer back to -- so 32 bytes (31
  * usable characters) is deliberately tight to keep config_t's size down;
- * the longest real clip name in vocab_8k/ is 18 characters. Longer values
+ * the longest real stock clip name is 18 characters. Longer values
  * are a config error. Use CFG_STR instead for fields that hold actual
  * content (e.g. CW text) rather than a name. */
 #define CFG_NAME_STR         32
@@ -41,6 +41,7 @@ typedef enum {
     VOICE_VAR_MINUTES,       /* {minutes}: minutes of traffic, likewise */
     VOICE_VAR_MINUTES_LOCAL, /* {minutes_local} */
     VOICE_VAR_MINUTES_LINK,  /* {minutes_link} */
+    VOICE_VAR_SMETER,        /* {smeter}: the last S meter reading, "S seven" */
     VOICE_VAR_EXTERNAL,   /* {producer.field}: a file an external producer writes;
                            * the word's clip holds "producer.field" */
     VOICE_VAR_MESSAGE,    /* {msg:name}: another message, played in its place;
@@ -119,9 +120,13 @@ typedef enum { AUDIO_FLAT, AUDIO_PROCESSED } audio_path_t;
 typedef enum { RX_ACCESS_COS, RX_ACCESS_CTCSS, RX_ACCESS_OR, RX_ACCESS_AND } rx_access_t;
 typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
 typedef enum { RX_TONE_INPUT, RX_TONE_DECODE } rx_tone_t;
+typedef enum { TX_OUTPUT_MAIN, TX_OUTPUT_AUX } tx_output_t;
 typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
 /* reverse: Motorola, -120 degrees for 180 ms. reverse_180: 180 degrees for 150 ms. */
 typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE, TX_STE_REVERSE_180 } tx_ste_t;
+
+/* S meter readings: 1 to 9, then S9 plus 20. 0 is no reading. */
+#define SMETER_MAX 10
 
 typedef struct {
     int    rx_audio;           /* audio_path_t */
@@ -135,8 +140,11 @@ typedef struct {
     double rx_noise_strong;    /* dB relative to rx_noise_open, 0 or above */
     int    rx_noise_tail_ms;
     int    rx_tone_tail_ms;    /* decode: tail after the tone is lost */
+    char   smeter_scale_text[80];   /* as in the file */
+    double smeter_scale[SMETER_MAX];   /* from it: quieting for S1 to S9 and S9 plus 20 */
     double rx_boost_db;        /* codec ADC gain, 0 to 6 dB, 1.5 dB a step */
     double rx_gain;
+    int    tx_output;          /* tx_output_t: where the voice goes */
     int    tx_tone;            /* tx_tone_t */
     double tx_tone_hz;
     double tx_tone_level;
@@ -149,8 +157,15 @@ typedef struct {
     double tx_level_db;        /* the codec's analog line output */
 } config_rbnano_t;
 
+/* The S meter reading for a level in dB on a scale of rising levels: 1 to 9, and
+ * SMETER_MAX for S9 plus 20. Below the scale is 1: the squelch heard it. */
+int config_smeter(const double scale[SMETER_MAX], double db);
+
+/* Is the generated tone on the output that has the voice? */
+bool config_tx_mixed(const config_rbnano_t *c);
+
 /* The highest tx_limit, dBFS: the clipper and its filter need 2 dB of headroom, and a
- * tone on MAIN needs its share of full scale. */
+ * tone mixed with the voice needs its share of full scale. */
 double config_tx_limit_max_db(const config_rbnano_t *c);
 
 /* off: nothing to or from the link. rx: link audio is repeated, nothing is sent to it.
@@ -192,7 +207,9 @@ typedef struct {
     int      morse_pitch;
     double   morse_level;
     double   impolite_morse_level;
-    double   voice_level;
+    double   voice_level;       /* site clips */
+    double   synth_level;       /* stock words */
+    int      synth_clock;       /* Hz, of the stock voice's speech chip */
     double   tone_level;     /* tones without their own @LEVEL */
     int      voice_gap_ms;   /* default pause length for a bare "_" word */
     int      ste_delay_ms;
@@ -235,6 +252,7 @@ typedef struct {
     char pad_test_prefix[CFG_DTMF_PREFIX_STR];   /* empty = pad test off */
     char time_code[CFG_DTMF_PREFIX_STR];         /* empty = command off, likewise below */
     char stats_code[CFG_DTMF_PREFIX_STR];
+    char smeter_code[CFG_DTMF_PREFIX_STR];
     char echo_code[CFG_DTMF_PREFIX_STR];
     char link_on_code[CFG_DTMF_PREFIX_STR];
     char link_off_code[CFG_DTMF_PREFIX_STR];
@@ -255,6 +273,7 @@ typedef enum {
     COMMAND_PAD_TEST,   /* read `digits` back to the user */
     COMMAND_TIME,
     COMMAND_STATS,
+    COMMAND_SMETER,
     COMMAND_LINK_ON,
     COMMAND_LINK_OFF,
     COMMAND_LINK_RX,
@@ -322,6 +341,7 @@ typedef struct {
     int  n_kerchunk_messages;
     char time_message[CFG_NAME_STR];
     char stats_message[CFG_NAME_STR];
+    char smeter_message[CFG_NAME_STR];
     char echo_message[CFG_NAME_STR];          /* echo test prompt */
     char echo_cancel_message[CFG_NAME_STR];   /* no keyup to record before the tail ended */
     char link_on_message[CFG_NAME_STR];
@@ -466,6 +486,7 @@ typedef struct {
 
 typedef struct {
     char             callsign[CFG_CALLSIGN_STR];  /* letters and digits; {call} in messages */
+    char             comment[CFG_STR];   /* what this version is for; usrp-crx shows it */
     config_radio_t   radio;
     config_mmdvm_t   mmdvm;
     config_rbnano_t  rbnano;
@@ -516,6 +537,30 @@ const char *config_setting(size_t i, const char **section, const char **def);
  * parsing got, so a caller can carry on checking and report further problems,
  * but must not run with it. */
 int  config_load(config_t *cfg, const char *path);
+/* The same, from the text of a file. */
+int  config_parse(config_t *cfg, const char *text);
+
+/* For a reload: gives next the running value of each setting that is read only at startup.
+ * Returns how many are different, with their names in names, spaces between. */
+int  config_keep_startup(config_t *next, const config_t *running, char *names, size_t n);
+
+/* Is any setting different? Messages, macros and schedule entries are not compared. */
+bool config_settings_differ(const config_t *a, const config_t *b);
+
+/* What an editor needs to know of a setting. False past the last. */
+typedef struct {
+    const char *section, *key;
+    const char *def;               /* NULL: empty, 0 or not set */
+    const char *const *choices;    /* NULL-terminated, or NULL */
+    bool   number;                 /* from min to max */
+    double min, max;
+    bool   message, list;          /* a message name; a list of them */
+    bool   restart;                /* takes effect only at a restart */
+    bool   in_macro;               /* a macro can change it */
+} config_setting_info_t;
+bool config_setting_info(size_t i, config_setting_info_t *out);
+const char *const *config_sections(void);          /* NULL-terminated */
+const char *config_voice_variable(size_t i);       /* "{time}"; NULL past the last */
 
 /* Drop every message that no [events] setting, macro or schedule entry names. Run after
  * message_validate(), so unused messages are still checked. */

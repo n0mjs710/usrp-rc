@@ -5,7 +5,7 @@
 #include "test.h"
 #include "../src/dtmf.h"
 #include "../src/command.h"
-#include "../src/tone.h"
+#include "../src/playlist.h"
 #include "../src/config.h"
 #include "../src/vocab.h"
 #include "../src/log.h"
@@ -270,7 +270,9 @@ static void test_generator(void)
 
     const char *keys = "123A456B789C*0#D";
     size_t n;
-    int16_t *t = tone_render_dtmf(keys, 200, 100, 100, 200, 0.5, &n);
+    playlist_t l = {0};
+    playlist_dtmf(&l, keys, 200, 100, 100, 200, 0.5);
+    int16_t *t = playlist_flatten(&l, &n);
     check(n == 8 * (200 + 16 * 100 + 15 * 100 + 200),
           "length is lead + tones + gaps between + trail");
 
@@ -317,6 +319,8 @@ static void test_commands(void)
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_TIME, "time code");
         press_all(&r, "38");
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_STATS, "usage code");
+        press_all(&r, "37");
+        check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_SMETER, "S meter code");
         press_all(&r, "72");
         check(command_session_end_of_tx(r.s, &c) && c.type == COMMAND_LINK_ON, "link on code");
         press_all(&r, "73");
@@ -601,11 +605,11 @@ static void test_commands(void)
     r = new_session();
     {
         size_t n;
-        int16_t *beep = tone_render(440.0, 0.0, 100, 0.5, &n);
-        int16_t *cycle = calloc(8000, sizeof(int16_t));
-        memcpy(cycle, beep, n * sizeof(int16_t));
-        free(beep);
-        command_session_set_cover(r.s, cycle, 8000);
+        playlist_t l = {0};
+        playlist_tone(&l, 440.0, 0.0, 800, 0.5);
+        playlist_silence(&l, 7200);
+        int16_t *cycle = playlist_flatten(&l, &n);
+        command_session_set_cover(r.s, cycle, n);
     }
     int16_t out[160];
     int on = 0, starts = 0, prev = 0;
@@ -695,44 +699,26 @@ static void test_commands(void)
     command_session_destroy(r.s);
 }
 
-/* Real speech: every clip in the stock vocabulary, one long "transmission". */
+/* Real speech: every word of the stock voice, one long "transmission". */
 static void test_speech_false_detects(void)
 {
     printf("\nfalse detection on speech\n");
-    vocab_cache_t *vocab;
-    const char *dirs[] = {"vocab_8k"};
-    DIR *dir = opendir("vocab_8k");
-    if (!dir || vocab_cache_create(&vocab, dirs, 1) != 0) {
-        check(0, "vocab_8k/ is readable (run from the repo root)");
-        return;
-    }
-
     decode_run_t r = new_run();
     long samples = 0;
-    int clips = 0;
-    struct dirent *e;
-    while ((e = readdir(dir))) {
-        char name[256];
-        snprintf(name, sizeof(name), "%s", e->d_name);
-        char *dot = strstr(name, ".wav");
-        if (!dot)
-            continue;
-        *dot = 0;
+    for (int w = 0; w < WORDS_N; w++) {
+        playlist_t l = {0};
         size_t n;
-        const int16_t *pcm = vocab_get(vocab, name, &n);
-        if (!pcm)
-            continue;
-        clips++;
+        playlist_word(&l, &WORDS[w], 8000, 1.0);
+        int16_t *pcm = playlist_flatten(&l, &n);
         samples += (long)n;
         for (size_t i = 0; i + 160 <= n; i += 160)
             decode_frame(pcm + i, &r);
+        free(pcm);
     }
-    closedir(dir);
 
-    printf("  %d clips, %ld s of speech, %d false digit(s)\n", clips, samples / 8000, r.non);
-    check(clips > 100 && r.non == 0, "speech doesn't produce digits");
+    printf("  %d words, %ld s of speech, %d false digit(s)\n", WORDS_N, samples / 8000, r.non);
+    check(r.non == 0, "speech doesn't produce digits");
     dtmf_decoder_destroy(r.d);
-    vocab_cache_destroy(vocab);
 }
 
 static void test_clips(void)

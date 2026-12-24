@@ -417,7 +417,8 @@ void fm_tx_process(fm_tx_t *t, const int16_t *frame, fm_tone_mode_t mode,
             t->osc_im = t->osc_re * t->rot_im + t->osc_im * t->rot_re;
             t->osc_re = re;
         }
-        double lv = t->c.tone_aux ? v : v + ct, rv = t->c.tone_aux ? ct : 0.0;
+        double lv = (t->c.voice_aux ? 0.0 : v) + (t->c.tone_aux ? 0.0 : ct);
+        double rv = (t->c.voice_aux ? v : 0.0) + (t->c.tone_aux ? ct : 0.0);
         if (fabs(lv) > 32767.0 || fabs(rv) > 32767.0)
             t->clipped++;
         int16_t l = sat16(lv);

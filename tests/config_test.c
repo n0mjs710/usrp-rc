@@ -2,11 +2,12 @@
  * name and line, and fail the load. Each case runs a real file through
  * config_load with stderr captured so the message itself can be asserted on.
  *
- * Run from the repo root (usrp-rc.conf.sample, tests/harness.conf, tones.conf
- * and vocab_8k/ are relative paths). */
+ * Run from the repo root (usrp-rc.conf.sample, tests/harness.conf and tones.conf
+ * are relative paths). */
 #include "test.h"
 #include "../src/config.h"
 #include "../src/message.h"
+#include "../src/lpc.h"
 #include "../src/vocab.h"
 #include "../src/log.h"
 #include "../src/schedule.h"
@@ -42,6 +43,15 @@ static const test_case_t CASES[] = {
     {"rb-nano: tone on aux, unprocessed main", BASE RBNANO
         "rx_audio = processed\nrx_access = and\nrx_tone = input\n"
         "tx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\ntx_ste = chicken\n", NULL},
+    {"rb-nano: voice and tone on aux", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = flat\n", NULL},
+    {"rb-nano: voice on aux, tone alone on main, processed", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = main\ntx_tone_hz = 100\ntx_audio = processed\ntx_limit = -2\n", NULL},
+    {"rb-nano: voice and tone on aux, processed", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\n",
+        "rb-nano.tx_tone = aux needs tx_audio = flat"},
+    {"rb-nano: tx_limit above the most with voice and tone on aux", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = flat\ntx_limit = -2.5\n", "above -2.92 dBFS"},
     {"rb-nano: no rx_audio", BASE RBNANO "rx_carrier = cos\ntx_audio = flat\n", "rb-nano.rx_audio is required"},
     {"rb-nano: no tx_audio", BASE RBNANO "rx_audio = flat\nrx_carrier = cos\n", "rb-nano.tx_audio is required"},
     {"rb-nano: 180 degree reverse burst, chicken time set", BASE RBNANO
@@ -52,6 +62,14 @@ static const test_case_t CASES[] = {
         "tx_ste = chicken\ntx_chicken_ms = 250\n", "not a multiple of 20 ms"},
     {"rb-nano: rx_boost_db above 6 dB", BASE RBNANO
         "rx_audio = flat\ntx_audio = flat\nrx_boost_db = 7.5\n", "out of range"},
+    {"rb-nano: S meter scale", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11 12.5\n", NULL},
+    {"rb-nano: S meter scale of nine", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11\n", "10 rising numbers"},
+    {"rb-nano: S meter scale of eleven", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 7 8 9 10 11 12 13\n", "10 rising numbers"},
+    {"rb-nano: S meter scale not rising", BASE RBNANO
+        "rx_audio = flat\ntx_audio = flat\nsmeter_scale = 3 4 5 6 6 8 9 10 11 12\n", "10 rising numbers"},
     {"rb-nano: noise squelch with no reference", BASE RBNANO
         "rx_audio = flat\nrx_carrier = noise\ntx_audio = flat\n",
         "rb-nano.rx_noise_ref is required with rx_carrier = noise"},
@@ -183,7 +201,7 @@ static const test_case_t CASES[] = {
     {"voice variables",     BASE "[messages]\na = voice: F_THE F_TIME F_IS {time} {ampm} _ {greeting}\n", NULL},
     {"replacing a built-in reply", BASE "[messages]\nlink_on_reply = cw: LINK\n", NULL},
     {"silencing a reply",   BASE "[events]\nlink_off_message =\n", NULL},
-    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups} {keyups_local} {keyups_link} {minutes} {minutes_local} {minutes_link}\n", NULL},
+    {"date and usage variables", BASE "[messages]\na = voice: {day} {date} {year} {keyups} {keyups_local} {keyups_link} {minutes} {minutes_local} {minutes_link} {smeter}\n", NULL},
     {"stats file setting",  BASE "[stats]\nfile = /tmp/x\n", NULL},
     {"stats file off",      BASE "[stats]\nfile =\n", NULL},
     {"variable in cw",      "callsign = W1XYZ\n" BASE "[messages]\na = cw: {time}\n", "only {call} works in cw"},
@@ -461,15 +479,23 @@ static int load_text(const char *text)
 }
 
 
+/* A clip's length in samples, at the default clock; 0 = no such clip. */
+static size_t clip_n(vocab_cache_t *vc, const char *name)
+{
+    vocab_clip_t c;
+    if (!vocab_find(vc, name, &c))
+        return 0;
+    return c.word ? lpc_length(lpc_chip_length(c.word->data, c.word->len), 8000) : c.n;
+}
+
 /* The samples in a run of clips, back to back. */
 static size_t clips_n(vocab_cache_t *vc, const char *words)
 {
     char copy[256], *save = NULL;
-    size_t total = 0, n;
+    size_t total = 0;
     snprintf(copy, sizeof(copy), "%s", words);
     for (char *w = strtok_r(copy, " ", &save); w; w = strtok_r(NULL, " ", &save))
-        if (vocab_get(vc, w, &n))
-            total += n;
+        total += clip_n(vc, w);
     return total;
 }
 
@@ -574,7 +600,7 @@ int main(void)
     const config_elem_t *catalog = element("yellow_jacket", 2);
     check(rc == 0 && catalog && catalog->freq1 == 660 && catalog->ms == 50,
           "available without being in the config");
-    check(s_cfg.nmessages == 42, "all 30 tones and 12 built-in replies loaded");
+    check(s_cfg.nmessages == 43, "all 30 tones and 13 built-in replies loaded");
     check(element("timeout_warn", 0) && element("timeout_warn", 0)->amp == 0.9,
           "loud warning keeps its own level");
 
@@ -582,7 +608,7 @@ int main(void)
     const config_message_t *over = config_find_message(&s_cfg, "yellow_jacket");
     check(rc == 0 && over && over->nelements == 1 && over->elements[0].freq1 == 100,
           "same name replaces the catalog tone");
-    check(s_cfg.nmessages == 43, "replacing doesn't add a message, a new tone does");
+    check(s_cfg.nmessages == 44, "replacing doesn't add a message, a new tone does");
 
     printf("[6] schedule settings and warnings\n");
     rc = load_text(BASE "[macros]\nnet = timeout=0\n[schedule]\nnet = wed 19:00-20:00 net\n");
@@ -633,8 +659,7 @@ int main(void)
 
     printf("[8] message content is checked against the vocabulary\n");
     vocab_cache_t *vocab;
-    const char *dirs[] = { "vocab_8k" };
-    if (vocab_cache_create(&vocab, dirs, 1) != 0)
+    if (vocab_cache_create(&vocab, NULL, 0) != 0)
         return 1;
 
     load_text(BASE "[messages]\na = voice: REPEATER _ _400 NOT_A_CLIP | cw: W1XYZ/R\n");
@@ -724,6 +749,32 @@ int main(void)
         }
         check(good, "numbers speak the right words");
 
+        static const struct { double db; int s; const char *want; } LEVELS[] = {
+            {-3, 1, "S ONE"}, {5, 1, "S ONE"}, {7.4, 1, "S ONE"}, {7.5, 2, "S TWO"}, {21, 7, "S SEVEN"},
+            {25, 9, "S NINE"}, {29.9, 9, "S NINE"}, {30, 10, "S NINE PLUS TWENTY"},
+            {58, 10, "S NINE PLUS TWENTY"},
+        };
+        static const double SCALE[SMETER_MAX] = {5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30};
+        good = 1;
+        for (size_t i = 0; i < sizeof(LEVELS) / sizeof(LEVELS[0]); i++) {
+            struct tm when = {0};
+            message_stats_t st = {.smeter = config_smeter(SCALE, LEVELS[i].db)};
+            const char *clips[MESSAGE_VAR_MAX_CLIPS];
+            int n = message_var_clips(VOICE_VAR_SMETER, &when, &st, clips);
+            char got[96] = "";
+            for (int c = 0; c < n; c++) {
+                strcat(got, c ? " " : "");
+                strcat(got, clips[c]);
+            }
+            good &= st.smeter == LEVELS[i].s && strcmp(got, LEVELS[i].want) == 0;
+        }
+        check(good, "{smeter} speaks the reading for each level");
+        {
+            struct tm none = {0};
+            const char *c[MESSAGE_VAR_MAX_CLIPS];
+            check(message_var_clips(VOICE_VAR_SMETER, &none, &stats, c) == 0, "... and nothing with no reading");
+        }
+
         struct tm when = {.tm_wday = 3, .tm_mon = 10, .tm_mday = 24};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
         check(message_var_clips(VOICE_VAR_DAY, &when, &stats, clips) == 1
@@ -739,6 +790,44 @@ int main(void)
 
     load_text(BASE "[messages]\na = voice: REPEATER | cw: W1XYZ/R\n");
     check(message_validate(&s_cfg, vocab) == 0, "valid content passes");
+
+    vocab_cache_t *site;
+    const char *site_dirs[] = {"user_8k"};
+    if (vocab_cache_create(&site, site_dirs, 1) != 0)
+        return 1;
+    load_text(BASE "[messages]\na = voice: CHIME_HIGH A CHIME_LOW | cw: A | voice: CHIME_HIGH\n");
+    int site_bad = 0, borrowed = 0, freed = 0;
+    for (int i = 0; i < 3; i++) {
+        site_bad += message_validate(&s_cfg, site);
+        playlist_t l = message_render(&s_cfg, site, "a", false);
+        for (int k = 0; k < l.nitems; k++)
+            if (l.items[k].type == ITEM_CLIP) {
+                borrowed++;
+                freed += l.items[k].clip.own != NULL;
+            }
+        if (!freed)
+            playlist_clear(&l);
+    }
+    check(site_bad == 0 && borrowed == 9 && freed == 0,
+          "site clips play in a message, and stay the vocabulary's (%d, %d would be freed)", borrowed, freed);
+
+    int peaks[2][2];
+    for (int i = 0; i < 2; i++) {
+        load_text(i ? BASE "[messages]\na = voice: CHIME_HIGH\nb = voice: A\n[audio]\nvoice_level = 0.4\nsynth_level = 0.8\n"
+                    : BASE "[messages]\na = voice: CHIME_HIGH\nb = voice: A\n[audio]\nvoice_level = 0.8\nsynth_level = 0.4\n");
+        for (int m = 0; m < 2; m++) {
+            size_t n;
+            playlist_t l = message_render(&s_cfg, site, m ? "b" : "a", false);
+            int16_t *s = playlist_flatten(&l, &n);
+            peaks[i][m] = 0;
+            for (size_t k = 0; k < n; k++)
+                peaks[i][m] = abs(s[k]) > peaks[i][m] ? abs(s[k]) : peaks[i][m];
+            free(s);
+        }
+    }
+    check(abs(peaks[0][0] - 2 * peaks[1][0]) < 4 && abs(2 * peaks[0][1] - peaks[1][1]) < 4 && peaks[1][0] > 1000,
+          "voice_level is for site clips, synth_level for stock words");
+    vocab_cache_destroy(site);
 
     vocab_cache_destroy(vocab);
 
@@ -1015,7 +1104,7 @@ int main(void)
         static const char *const KEYS[] = {
             "startup_message", "initial_ids", "mandatory_ids", "anxious_ids", "kerchunk_ids", "impolite_id",
             "ct_link_on_message", "ct_link_message", "ct_link_off_message", "tail_messages", "kerchunk_messages",
-            "time_message", "stats_message", "link_on_message", "link_off_message", "link_rx_message",
+            "time_message", "stats_message", "smeter_message", "link_on_message", "link_off_message", "link_rx_message",
             "link_none_message", "ct_link_rx_message", "user_commands_on_message", "user_commands_off_message",
             "repeater_up_message", "repeater_down_message",
             "timeout_message", "timeout_cancel_message",
@@ -1063,13 +1152,13 @@ int main(void)
               && !config_find_message(&s_cfg, "bumble_bee"), "a catalog tone is kept only if assigned");
         check(config_find_message(&s_cfg, "time_readback") != NULL,
               "a default event's built-in reply is kept");
-        check(message_render(&s_cfg, vocab, "yellow_jacket", -1.0).n == 1200,
+        check(message_render(&s_cfg, vocab, "yellow_jacket", false).n == 1200,
               "and the rendered message still works");
 
         char many[4096] = BASE "[messages]\n";
         for (int i = 0; i < 70; i++)
             snprintf(many + strlen(many), sizeof(many) - strlen(many), "m%d = cw: A\n", i);
-        check(load_text(many) == 0 && s_cfg.nmessages == 112, "no limit on how many are defined");
+        check(load_text(many) == 0 && s_cfg.nmessages == 113, "no limit on how many are defined");
     }
 
     printf("[11] clips and messages over 3 minutes\n");
@@ -1093,11 +1182,10 @@ int main(void)
             fclose(fp);
         }
         vocab_cache_t *vc;
-        const char *clip_dirs[] = { dir, "vocab_8k" };
-        vocab_cache_create(&vc, clip_dirs, 2);
-        size_t n = 0;
-        check(vocab_get(vc, "just_fits", &n) && n == 1440000, "a clip at the limit loads");
-        check(vocab_get(vc, "too_long", &n) == NULL, "a clip over it doesn't");
+        const char *clip_dirs[] = { dir };
+        vocab_cache_create(&vc, clip_dirs, 1);
+        check(clip_n(vc, "just_fits") == 1440000, "a clip at the limit loads");
+        check(clip_n(vc, "too_long") == 0, "a clip over it doesn't");
 
         load_text(BASE "[messages]\nlong = voice: too_long\n");
         check(message_validate(&s_cfg, vc) == 1, "a message using that clip fails the clip check");
@@ -1135,11 +1223,8 @@ int main(void)
         snprintf(fb, sizeof(fb), "%s/b", sub);
 
         vocab_cache_t *vc;
-        const char *clip_dirs[] = { "vocab_8k" };
-        vocab_cache_create(&vc, clip_dirs, 1);
-        size_t temp_n = 0, neg_n = 0;
-        vocab_get(vc, "TEMPERATURE", &temp_n);
-        vocab_get(vc, "NEGATIVE", &neg_n);
+        vocab_cache_create(&vc, NULL, 0);
+        size_t temp_n = clip_n(vc, "TEMPERATURE"), neg_n = clip_n(vc, "NEGATIVE");
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60 wxna\nquiet = 60\n"
                  "[dtmf]\nread_17 = both\nread_18 = framed\nread_19 = id\nread_20 = none\n"
@@ -1154,7 +1239,7 @@ int main(void)
               && config_find_message(&s_cfg, "wxna") && config_find_message(&s_cfg, "temp")
               && !config_find_message(&s_cfg, "unused"), "a read slot, a fallback and a referenced message are kept");
 
-        #define LEN(name) message_render(&s_cfg, vc, name, -1.0).n
+        #define LEN(name) message_render(&s_cfg, vc, name, false).n
         struct timeval old[2] = {{.tv_sec = time(NULL) - 120}, {.tv_sec = time(NULL) - 120}};
 
         write_file(fa, "TEMPERATURE\n");
@@ -1197,7 +1282,7 @@ int main(void)
         unlink(fb);
         check(LEN("both") == 2 * neg_n, "a missing file plays the fallback");
         check(LEN("none") == 0, "no fallback: silent");
-        check(message_render(&s_cfg, vc, "id", -1.0).n == temp_n + neg_n,
+        check(message_render(&s_cfg, vc, "id", false).n == temp_n + neg_n,
               "a referenced message with nothing to say leaves the rest");
 
         snprintf(conf, sizeof(conf), BASE "[external]\ndir = %s\nwx = 60\n"
@@ -1246,7 +1331,7 @@ int main(void)
                   "a = dtmf: 12\nb = dtmf: 12:50/25\nc = dtmf: 1 _500 2\nd = dtmf: 1:50/0 2:50/0\n");
         const config_elem_t *e = element("a", 0);
         check(e && e->type == ELEM_DTMF && strcmp(e->keys, "12") == 0, "keys are one part");
-        #define DLEN(name) message_render(&s_cfg, NULL, name, -1.0).n
+        #define DLEN(name) message_render(&s_cfg, NULL, name, false).n
         check(DLEN("a") == 2 * (100 + 60) * 8,
               "the regen timing by default, each key with its off time");
         check(DLEN("b") == 2 * (50 + 25) * 8, ":ON/OFF sets the timing");

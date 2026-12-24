@@ -17,7 +17,7 @@ sudo systemctl restart usrp-rc
 `make install` keeps the configuration. `--check` shows each out-of-date setting by line
 number: correct them, then do `--check` again before the restart.
 
-## Next version (not released)
+## 2.1 (December 2026)
 
 These changes apply when you update from 2.0.
 
@@ -38,8 +38,13 @@ These changes apply when you update from 2.0.
    disable the rusrp `usrp-reflector` service before you install the new one.
 3. `link.opus_frame_ms` must be 20, 40 or 60 also with `codec = pcm`. Before, `--check`
    accepted any value from 20 to 60 with PCM.
-4. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
+4. `make install` removes `/usr/local/share/usrp-rc/vocab_8k/`. If you put clips of your own
+   there, move them to `user_8k/` before the installation. Install the new version of each
+   producer that you use: the old one looks for its clips in `vocab_8k/`.
+5. In the reflector configuration, a `log_level` that is not `error`, `warn`, `info` or
    `debug` is an error. Before, the reflector used `info` and started.
+6. The new S meter command is `37` by default. If another `[dtmf]` code is `37`, change that
+   code, or set `smeter_code` to a different code or to empty. `--check` shows the conflict.
 
 ### New functions
 
@@ -49,7 +54,11 @@ These changes apply when you update from 2.0.
 | Kerchunk message: a message after each other local kerchunk | `events.kerchunk_messages` | 6.2 |
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
+| S meter: `37` speaks the strength of your signal, on rb-nano with `rx_carrier = noise` | `dtmf.smeter_code`, `rb-nano.smeter_scale` | 5.4.1 |
+| The voice on the AUX output of the rb-nano, alone or with the CTCSS tone | `rb-nano.tx_output` | 5.6 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.7 |
+| Reload: a changed configuration operates without a restart | `systemctl reload usrp-rc` | 3.6 |
+| Configuration editor in `usrp-crx`: menus, checks, earlier versions, and changes on trial | `config` in `usrp-crx` | 3.7 |
 | `usrp-reflector`, the USRP conference bridge, with passphrase groups | `reflector/` | `reflector/README.md` |
 
 ### Other changes
@@ -60,6 +69,17 @@ These changes apply when you update from 2.0.
 - The startup lines (messages defined, the radio and link, `ready`) and `stopping` go
   to the log at `info`, as all other lines. Before, they went to standard output, which
   the journal shows only at a clean stop.
+- `make install` lets the group `usrp-rc` write in `/etc/usrp-rc`, for the configuration
+  editor. The owner of the directory stays.
+- A CW ID changes level while it plays: `audio.impolite_morse_level` under repeated audio,
+  `audio.morse_level` without it. Before, it kept the level it started with (MANUAL.md 8.1).
+- `usrp-rc` now makes the stock voice from its LPC data as it plays (MANUAL.md 7.2). The
+  clip names are the same, with 113 new ones. The voice is approximately 3% slower and
+  lower than before. For the speed of 2.0, set `synth_clock = 8240` in `[audio]`.
+- `audio.synth_level` sets the level of the stock voice. `audio.voice_level` now sets site
+  clips only (MANUAL.md 7.6).
+- The producers check their words against `words.txt`. Their `--wav` option now needs
+  `--vocab` (`producers/metar/README.md`).
 
 ## 2.0 (December 2026)
 
@@ -152,27 +172,6 @@ These changes apply when you update from 1.2.
 
 8. No `[dtmf]` code or prefix can start with `*`, which is now the unmute key. `--check`
    shows each code that does.
-
-### New functions
-
-| Function | Setting | MANUAL.md |
-| --- | --- | --- |
-| Macros: named sets of changes, for the schedule and for commands | `[macros]` | 9.2 |
-| One-shot schedule entries | `once` in a `[schedule]` line | 9.6 |
-| Many schedule entries for one macro | `[schedule]` | 9.6 |
-| Reset the usage count by the schedule or by command | `stats=reset` in a `[macros]` line | 12.2 |
-| Separate usage for local and link traffic | `{keyups_local}`, `{minutes_local}`, `{keyups_link}`, `{minutes_link}` | 7.7 |
-| Radio direct through the Repeater-Builder NanoPi NEO interface board (rb-nano), with no MMDVM. Existing configurations are not changed: the default is `mmdvm`. | `[radio] interface = rb-nano`, `[rb-nano]` | 5 |
-| Time-out warning: a message again and again before a time-out, 20 s by default | `timers.timeout_warning`, `events.timeout_warning_message` | 8.3.1 |
-| Any message as the DTMF cover | `dtmf.cover_message` | 11.4 |
-| Three link modes: off, receive only and transmit. Codes `70` status, `71` receive only, `72` transmit, `73` off | `link.start_mode`, `dtmf.link_rx_code`, `events.ct_link_rx_message`, `events.link_rx_message`, `link=rx` in `[macros]` | 10.1 |
-| Link audio levels, each way | `link.send_gain`, `link.receive_gain` | 10.4 |
-| Link jitter buffer prefill (advanced) | `link.jitter_prefill_ms` | 10.5 |
-| User commands on and off: prefix + `11` and `12` | `dtmf.user_commands` | 11.7 |
-| A leading `*` passes the DTMF after it, unmuted, to the end of the transmission | `dtmf.star_unmute` | 11.4 |
-| Test tone: prefix + `80` + Hz + dB + seconds | None | 11.7 |
-| rb-nano: chicken burst length, and the 180° reverse burst | `rb-nano.tx_chicken_ms`, `tx_ste = reverse_180` | 5.7 |
-| rb-nano: RX active LED on `PG7` | None | 5.2 |
 
 ### Changes in operation
 

@@ -1,8 +1,6 @@
 #include "message.h"
 #include "clips.h"
-#include "tone.h"
 #include "morse.h"
-#include "sbuf.h"
 #include "log.h"
 
 #include <errno.h>
@@ -137,6 +135,16 @@ int message_var_clips(voice_var_t var, const struct tm *when, const message_stat
     case VOICE_VAR_MINUTES_LINK:
         n = number_clips(stats->minutes_link, out);
         break;
+    case VOICE_VAR_SMETER:   /* as the ACC controllers say it: "S9 plus twenty" */
+        if (stats->smeter < 1)
+            break;
+        out[n++] = "S";
+        out[n++] = NUMBER_CLIPS[stats->smeter < SMETER_MAX ? stats->smeter : 9];
+        if (stats->smeter >= SMETER_MAX) {
+            out[n++] = "PLUS";
+            out[n++] = "TWENTY";
+        }
+        break;
     case VOICE_VAR_EXTERNAL:   /* read from its file when it plays: see ext_read() */
     case VOICE_VAR_MESSAGE:    /* the message it names: see render_into() */
     case VOICE_VAR_NONE:
@@ -153,12 +161,12 @@ static int validate_var(const config_message_t *m, voice_var_t var, vocab_cache_
     for (int i = 0; i < 1100; i++) {
         struct tm when = {.tm_hour = i % 24, .tm_min = i % 60, .tm_wday = i % 7,
                           .tm_mon = i % 12, .tm_mday = i % 31 + 1, .tm_year = i - 1900};
-        message_stats_t stats = {i, i, i, i, i, i};
+        message_stats_t stats = {i, i, i, i, i, i, i % (SMETER_MAX + 1)};
         const char *clips[MESSAGE_VAR_MAX_CLIPS];
         int n = message_var_clips(var, &when, &stats, clips);
         for (int c = 0; c < n; c++) {
-            size_t len;
-            if (!vocab_get(vocab, clips[c], &len)) {
+            vocab_clip_t clip;
+            if (!vocab_find(vocab, clips[c], &clip)) {
                 LOGE("config: messages.%s: a variable needs the voice clip '%s'\n", m->name, clips[c]);
                 return 1;
             }
@@ -182,19 +190,19 @@ int message_has_voice(const config_t *cfg, const char *name)
  * producer variables out: their files are data, not configuration. */
 typedef enum { RENDER_PLAY, RENDER_CHECK } render_mode_t;
 
-static rendered_audio_t render(const config_t *cfg, vocab_cache_t *vocab, const char *name,
-                               double morse_level_override, render_mode_t mode);
+static playlist_t render(const config_t *cfg, vocab_cache_t *vocab, const char *name,
+                         bool cw_low, render_mode_t mode);
 
 static int check_length(const config_t *cfg, vocab_cache_t *vocab, const config_message_t *m,
                         const char *where)
 {
-    rendered_audio_t r = render(cfg, vocab, m->name, -1.0, RENDER_CHECK);
+    playlist_t r = render(cfg, vocab, m->name, false, RENDER_CHECK);
     int bad = r.n > (size_t)MESSAGE_MAX_SECONDS * AUDIO_RATE;
     if (bad)
         LOGE("config: line %d: messages.%s: %zu s long%s%s, the limit is %d s\n",
              m->line, m->name, (r.n + AUDIO_RATE - 1) / AUDIO_RATE, where ? " during " : "", where ? where : "",
              MESSAGE_MAX_SECONDS);
-    free(r.samples);
+    playlist_clear(&r);
     return bad;
 }
 
@@ -215,13 +223,13 @@ int message_validate(const config_t *cfg, vocab_cache_t *vocab)
                 }
             } else if (e->type == ELEM_VOICE) {
                 for (int w = 0; w < e->n_voice_words; w++) {
-                    size_t n;
+                    vocab_clip_t clip;
                     if (e->voice_words[w].var == VOICE_VAR_EXTERNAL
                         || e->voice_words[w].var == VOICE_VAR_MESSAGE) {
                         continue;   /* a producer checks its own words; config checks references */
                     } else if (e->voice_words[w].var != VOICE_VAR_NONE) {
                         errors += validate_var(m, e->voice_words[w].var, vocab);
-                    } else if (!e->voice_words[w].is_gap && !vocab_get(vocab, e->voice_words[w].clip, &n)) {
+                    } else if (!e->voice_words[w].is_gap && !vocab_find(vocab, e->voice_words[w].clip, &clip)) {
                         LOGE("config: line %d: messages.%s: no voice clip named '%s'\n",
                              m->line, m->name, e->voice_words[w].clip);
                         errors++;
@@ -260,27 +268,25 @@ int message_check_macros(const config_t *cfg, vocab_cache_t *vocab)
     return errors;
 }
 
-static void append_clip(const config_t *cfg, vocab_cache_t *vocab, const char *clip, sbuf_t *buf)
+static void append_clip(const config_t *cfg, vocab_cache_t *vocab, const char *clip, playlist_t *l)
 {
-    size_t n;
-    const int16_t *cached = vocab_get(vocab, clip, &n);
-    if (!cached) {
+    vocab_clip_t c;
+    if (!vocab_find(vocab, clip, &c))
         LOGE("message: voice clip '%s' not found\n", clip);
-        return;
-    }
-    sbuf_append_scaled(buf, cached, n, cfg->audio.voice_level);
+    else if (c.word)
+        playlist_word(l, c.word, cfg->audio.synth_clock, cfg->audio.synth_level);
+    else
+        playlist_clip(l, c.samples, c.n, cfg->audio.voice_level);
 }
 
-rendered_audio_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
-                                      const char *const *clips, int nclips)
+playlist_t message_render_clips(const config_t *cfg, vocab_cache_t *vocab,
+                                const char *const *clips, int nclips)
 {
-    sbuf_t buf = {0};
+    playlist_t l = {0};
     for (int i = 0; i < nclips; i++)
-        append_clip(cfg, vocab, clips[i], &buf);
-    pcm_scale(buf.data, buf.len, cfg->audio.controller_gain);
-
-    rendered_audio_t result = {.samples = buf.data, .n = buf.len};
-    return result;
+        append_clip(cfg, vocab, clips[i], &l);
+    playlist_gain(&l, cfg->audio.controller_gain);
+    return l;
 }
 
 /* ── external producers ────────────────────────────────────────────────
@@ -406,7 +412,7 @@ static ext_state_t ext_read(const config_t *cfg, vocab_cache_t *vocab, const cha
             char *save = NULL;
             for (char *tok = strtok_r(text, " \t\r\n", &save); tok && x->state == EXT_FRESH;
                  tok = strtok_r(NULL, " \t\r\n", &save)) {
-                size_t len;
+                vocab_clip_t clip;
                 const char *num[CFG_MAX_VOICE_WORDS];
                 int k;
                 if (x->n == CFG_MAX_VOICE_WORDS) {
@@ -424,7 +430,7 @@ static ext_state_t ext_read(const config_t *cfg, vocab_cache_t *vocab, const cha
                         x->w[x->n].gap_ms = -2;
                         strcpy(x->w[x->n++].clip, num[i]);
                     }
-                } else if (strlen(tok) >= CFG_NAME_STR || !vocab_get(vocab, tok, &len)) {
+                } else if (strlen(tok) >= CFG_NAME_STR || !vocab_find(vocab, tok, &clip)) {
                     x->state = EXT_DROPPED;
                     snprintf(x->why, sizeof(x->why), "no clip '%.40s'", tok);
                 } else {
@@ -448,10 +454,10 @@ bool message_field_current(const config_t *cfg, vocab_cache_t *vocab, const char
 }
 
 static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_message_t *m,
-                        double morse_level, render_mode_t mode, sbuf_t *buf);
+                        bool cw_low, render_mode_t mode, playlist_t *l);
 
 static void render_external(const config_t *cfg, vocab_cache_t *vocab, const char *var,
-                            double morse_level, sbuf_t *buf)
+                            bool cw_low, playlist_t *l)
 {
     const config_producer_t *p = config_find_producer(cfg, var);
     if (!p)
@@ -461,9 +467,9 @@ static void render_external(const config_t *cfg, vocab_cache_t *vocab, const cha
         for (int i = 0; i < x.n; i++) {
             if (x.w[i].gap_ms >= -1) {
                 int ms = x.w[i].gap_ms >= 0 ? x.w[i].gap_ms : cfg->audio.voice_gap_ms;
-                sbuf_append_silence(buf, (size_t)AUDIO_MS(ms));
+                playlist_silence(l, (size_t)AUDIO_MS(ms));
             } else {
-                append_clip(cfg, vocab, x.w[i].clip, buf);
+                append_clip(cfg, vocab, x.w[i].clip, l);
             }
         }
         return;
@@ -471,11 +477,11 @@ static void render_external(const config_t *cfg, vocab_cache_t *vocab, const cha
     /* config.c makes sure a fallback holds no variables of its own. */
     const config_message_t *fm = p->fallback[0] ? config_find_message(cfg, p->fallback) : NULL;
     if (fm)
-        render_into(cfg, vocab, fm, morse_level, RENDER_PLAY, buf);
+        render_into(cfg, vocab, fm, cw_low, RENDER_PLAY, l);
 }
 
 static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_message_t *m,
-                        double morse_level, render_mode_t mode, sbuf_t *buf)
+                        bool cw_low, render_mode_t mode, playlist_t *l)
 {
     const char *name = m->name;
 
@@ -488,14 +494,9 @@ static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_
                 LOGE("message: '%s' CW element has no text\n", name);
                 break;
             }
-            size_t n;
-            int16_t *samples = morse_render(e->cw_text, cfg->audio.morse_wpm,
-                                            (double)cfg->audio.morse_pitch,
-                                            morse_level, &n);
-            if (samples) {
-                sbuf_append(buf, samples, n);
-                free(samples);
-            }
+            morse_render(l, e->cw_text, cfg->audio.morse_wpm, (double)cfg->audio.morse_pitch,
+                         cw_low ? cfg->audio.impolite_morse_level : cfg->audio.morse_level,
+                         cfg->audio.impolite_morse_level);
             break;
         }
         case ELEM_VOICE: {
@@ -507,19 +508,19 @@ static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_
                 const config_voice_word_t *word = &e->voice_words[w];
                 if (word->is_gap) {
                     int ms = word->gap_ms >= 0 ? word->gap_ms : cfg->audio.voice_gap_ms;
-                    sbuf_append_silence(buf, (size_t)AUDIO_MS(ms));
+                    playlist_silence(l, (size_t)AUDIO_MS(ms));
                     continue;
                 }
                 if (word->var == VOICE_VAR_EXTERNAL) {
                     if (mode != RENDER_CHECK)
-                        render_external(cfg, vocab, word->clip, morse_level, buf);
+                        render_external(cfg, vocab, word->clip, cw_low, l);
                     continue;
                 }
                 if (word->var == VOICE_VAR_MESSAGE) {
                     /* config.c allows one level, so this goes no deeper */
                     const config_message_t *ref = config_find_message(cfg, word->clip);
                     if (ref)
-                        render_into(cfg, vocab, ref, morse_level, mode, buf);
+                        render_into(cfg, vocab, ref, cw_low, mode, l);
                     continue;
                 }
                 if (word->var != VOICE_VAR_NONE) {
@@ -532,68 +533,52 @@ static void render_into(const config_t *cfg, vocab_cache_t *vocab, const config_
                     const char *clips[MESSAGE_VAR_MAX_CLIPS];
                     int n = message_var_clips(word->var, &when, &stats, clips);
                     for (int c = 0; c < n; c++)
-                        append_clip(cfg, vocab, clips[c], buf);
+                        append_clip(cfg, vocab, clips[c], l);
                     continue;
                 }
-                append_clip(cfg, vocab, word->clip, buf);
+                append_clip(cfg, vocab, word->clip, l);
             }
             break;
         }
         case ELEM_TONE: {
-            size_t n;
             double amp = e->amp >= 0.0 ? e->amp : cfg->audio.tone_level;
-            int16_t *samples = tone_render(e->freq1, e->freq2, e->ms, amp, &n);
-            if (samples) {
-                sbuf_append(buf, samples, n);
-                free(samples);
-            }
+            playlist_tone(l, e->freq1, e->freq2, e->ms > 0 ? (size_t)AUDIO_MS(e->ms) : 0, amp);
             break;
         }
         case ELEM_DTMF: {
             /* The regen generator. Each key is followed by its off time, the last one too,
              * so groups in a row keep their spacing. */
-            size_t n;
             int on  = e->ms >= 0 ? e->ms : cfg->dtmf.regen_tone_ms;
             int off = e->off_ms >= 0 ? e->off_ms : cfg->dtmf.regen_gap_ms;
             double amp = e->amp >= 0.0 ? e->amp : cfg->audio.tone_level;
-            int16_t *samples = tone_render_dtmf(e->keys, 0, on, off, off, amp, &n);
-            if (samples) {
-                sbuf_append(buf, samples, n);
-                free(samples);
-            }
+            playlist_dtmf(l, e->keys, 0, on, off, off, amp);
             break;
         }
         }
     }
 }
 
-static rendered_audio_t render(const config_t *cfg, vocab_cache_t *vocab, const char *name,
-                               double morse_level_override, render_mode_t mode)
+static playlist_t render(const config_t *cfg, vocab_cache_t *vocab, const char *name,
+                         bool cw_low, render_mode_t mode)
 {
-    rendered_audio_t result = {0};
+    playlist_t l = {0};
     const config_message_t *m = config_find_message(cfg, name);
     if (!m) {
         LOGE("message: '%s' not found\n", name ? name : "(null)");
-        return result;
+        return l;
     }
     if (m->nelements == 0) {
         LOGE("message: '%s' has no elements\n", name);
-        return result;
+        return l;
     }
 
-    double morse_level = (morse_level_override >= 0.0)
-                        ? morse_level_override : cfg->audio.morse_level;
-    sbuf_t buf = {0};
-    render_into(cfg, vocab, m, morse_level, mode, &buf);
-    pcm_scale(buf.data, buf.len, cfg->audio.controller_gain);
-
-    result.samples = buf.data;
-    result.n       = buf.len;
-    return result;
+    render_into(cfg, vocab, m, cw_low, mode, &l);
+    playlist_gain(&l, cfg->audio.controller_gain);
+    return l;
 }
 
-rendered_audio_t message_render(const config_t *cfg, vocab_cache_t *vocab,
-                                const char *name, double morse_level_override)
+playlist_t message_render(const config_t *cfg, vocab_cache_t *vocab,
+                          const char *name, bool cw_low)
 {
-    return render(cfg, vocab, name, morse_level_override, RENDER_PLAY);
+    return render(cfg, vocab, name, cw_low, RENDER_PLAY);
 }

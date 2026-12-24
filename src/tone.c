@@ -1,56 +1,54 @@
 #include "tone.h"
 #include "dtmf.h"
 
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
 #include <math.h>
 
-#define ATTACK_S 0.005   /* 5 ms raised-cosine attack/decay, click-free keying */
+#define RAMP AUDIO_MS(5)   /* raised-cosine (Hann) attack and decay, click-free keying;
+                            * and a change of level */
 
-int16_t *tone_render(double freq1, double freq2, int ms, double amp, size_t *out_n)
+void tone_start(tone_gen_t *g, const tone_t *t, size_t n)
 {
-    *out_n = 0;
-    size_t n = ms > 0 ? (size_t)AUDIO_MS(ms) : 0;
-    int16_t *out = n ? malloc(n * sizeof(int16_t)) : NULL;
-    if (!out)
-        return NULL;
-
-    int active = (freq1 > 0) + (freq2 > 0);
-    /* Each tone a rotating phasor, its sine the imaginary part: no sin() per sample.
-     * The error grows by about 1e-16 a sample, nothing over any tone's length. */
-    double w1 = 2.0 * M_PI * freq1 / AUDIO_RATE, w2 = 2.0 * M_PI * freq2 / AUDIO_RATE;
-    double r1c = cos(w1), r1s = sin(w1), r2c = cos(w2), r2s = sin(w2);
-    double p1c = 1.0, p1s = 0.0, p2c = 1.0, p2s = 0.0;
-    /* Raised-cosine (Hann) attack and decay. */
-    size_t ramp_n = (size_t)(ATTACK_S * AUDIO_RATE);
-    if (ramp_n > n / 2)
-        ramp_n = n / 2;
-    for (size_t i = 0; i < n; i++) {
-        if (!active) {
-            out[i] = 0;
-            continue;
-        }
-        double s = 0.0, t;
-        if (freq1 > 0) {
-            s += p1s;
-            t = p1c * r1c - p1s * r1s; p1s = p1c * r1s + p1s * r1c; p1c = t;
-        }
-        if (freq2 > 0) {
-            s += p2s;
-            t = p2c * r2c - p2s * r2s; p2s = p2c * r2s + p2s * r2c; p2c = t;
-        }
-        double v = s / (double)active;
-        size_t edge = i < ramp_n ? i : n - 1 - i < ramp_n ? n - 1 - i : ramp_n;
-        if (edge < ramp_n)
-            v *= 0.5 * (1.0 - cos(M_PI * (double)edge / (double)ramp_n));
-        out[i] = sat16(v * amp * 32767.0);
-    }
-    *out_n = n;
-    return out;
+    double w1 = 2.0 * M_PI * t->freq1 / AUDIO_RATE, w2 = 2.0 * M_PI * t->freq2 / AUDIO_RATE;
+    *g = (tone_gen_t){
+        .t = *t, .n = n, .ramp = n / 2 < RAMP ? n / 2 : RAMP,
+        .r1c = cos(w1), .r1s = sin(w1), .r2c = cos(w2), .r2s = sin(w2), .p1c = 1.0, .p2c = 1.0,
+    };
 }
 
-static bool dtmf_freqs(char key, double *row, double *col)
+/* Each frequency is a rotating phasor, its sine the imaginary part: no sin() per sample.
+ * The error grows by about 1e-16 a sample, nothing over any tone's length. */
+void tone_next(tone_gen_t *g, tone_duck_t *d, int16_t *out, size_t count)
+{
+    bool on1 = g->t.freq1 > 0, on2 = g->t.freq2 > 0;
+    int active = on1 + on2;
+    for (size_t k = 0; k < count; k++, g->i++) {
+        double s = 0.0, t;
+        if (on1) {
+            s += g->p1s;
+            t = g->p1c * g->r1c - g->p1s * g->r1s;
+            g->p1s = g->p1c * g->r1s + g->p1s * g->r1c;
+            g->p1c = t;
+        }
+        if (on2) {
+            s += g->p2s;
+            t = g->p2c * g->r2c - g->p2s * g->r2s;
+            g->p2s = g->p2c * g->r2s + g->p2s * g->r2c;
+            g->p2c = t;
+        }
+        double v = active ? s / (double)active : 0.0;
+        size_t left = g->n - 1 - g->i;
+        size_t edge = g->i < left ? g->i : left;
+        if (edge < g->ramp)
+            v *= 0.5 * (1.0 - cos(M_PI * (double)edge / (double)g->ramp));
+        double amp = g->t.amp;
+        if (d->at > 0.0 || d->on)
+            amp += (g->t.ducked - amp) * d->at;
+        d->at = d->on ? fmin(1.0, d->at + 1.0 / RAMP) : fmax(0.0, d->at - 1.0 / RAMP);
+        out[k] = sat16(v * amp * 32767.0);
+    }
+}
+
+bool tone_dtmf_freqs(char key, double *row, double *col)
 {
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++)
@@ -60,34 +58,4 @@ static bool dtmf_freqs(char key, double *row, double *col)
                 return true;
             }
     return false;
-}
-
-int16_t *tone_render_dtmf(const char *keys, int lead_ms, int tone_ms, int gap_ms,
-                          int trail_ms, double amp, size_t *out_n)
-{
-    size_t per_ms = AUDIO_RATE / 1000;
-    size_t nkeys = strlen(keys);
-    size_t cap = per_ms * ((size_t)lead_ms + nkeys * (size_t)(tone_ms + gap_ms) + (size_t)trail_ms);
-    int16_t *out = cap ? calloc(cap, sizeof(int16_t)) : NULL;
-    *out_n = 0;
-    if (!out)
-        return NULL;
-
-    size_t n = per_ms * (size_t)lead_ms;
-    for (size_t i = 0; i < nkeys; i++) {
-        double row, col;
-        if (!dtmf_freqs(keys[i], &row, &col))
-            continue;
-        size_t len;
-        int16_t *t = tone_render(row, col, tone_ms, amp, &len);
-        if (t) {
-            memcpy(out + n, t, len * sizeof(int16_t));
-            free(t);
-            n += len;
-        }
-        if (i + 1 < nkeys)
-            n += per_ms * (size_t)gap_ms;
-    }
-    *out_n = n + per_ms * (size_t)trail_ms;
-    return out;
 }

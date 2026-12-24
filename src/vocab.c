@@ -2,18 +2,14 @@
 #include "log.h"
 #include "util.h"
 #include "audio.h"
+#include "playlist.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <dirent.h>
-
-typedef struct {
-    char     name[64];
-    int16_t *samples;
-    size_t   n;
-} vocab_clip_t;
+#include <errno.h>
 
 struct vocab_cache {
     vocab_clip_t *clips;
@@ -119,7 +115,7 @@ static vocab_clip_t *find(const struct vocab_cache *vc, int n, const char *name)
 {
     vocab_clip_t key;
     snprintf(key.name, sizeof(key.name), "%s", name);
-    return bsearch(&key, vc->clips, (size_t)n, sizeof(vocab_clip_t), by_name);
+    return n == 0 ? NULL : bsearch(&key, vc->clips, (size_t)n, sizeof(vocab_clip_t), by_name);
 }
 
 static void load_dir(struct vocab_cache *vc, const char *dir)
@@ -168,6 +164,7 @@ static void load_dir(struct vocab_cache *vc, const char *dir)
         memcpy(c->name, name, sizeof(c->name));   /* name[] is already NUL-padded */
         c->samples = samples;
         c->n       = n;
+        c->word    = NULL;
     }
     closedir(d);
 
@@ -194,26 +191,86 @@ int vocab_cache_create(vocab_cache_t **out, const char *const *dirs, int ndirs)
     for (int i = 0; i < ndirs; i++)
         load_dir(vc, dirs[i]);
 
-    LOGI("vocab: %d clips loaded\n", vc->n);
+    LOGI("vocab: %d stock words, %d site clips\n", WORDS_N, vc->n);
     *out = vc;
     return 0;
 }
 
-const int16_t *vocab_get(vocab_cache_t *vc, const char *name, size_t *out_n)
+static int word_by_name(const void *key, const void *w)
 {
-    if (!vc || !name)
-        return NULL;
-    char key[64] = {0};
-    size_t i;
-    for (i = 0; name[i] && i < sizeof(key) - 1; i++)
-        key[i] = (char)toupper((unsigned char)name[i]);
-    key[i] = '\0';
+    return strcmp(key, ((const word_t *)w)->name);
+}
 
-    const vocab_clip_t *c = find(vc, vc->n, key);
-    if (!c)
-        return NULL;
-    *out_n = c->n;
-    return c->samples;
+bool vocab_find(const vocab_cache_t *vc, const char *name, vocab_clip_t *out)
+{
+    if (!name)
+        return false;
+    vocab_clip_t c = {0};
+    for (size_t i = 0; name[i] && i < sizeof(c.name) - 1; i++)
+        c.name[i] = (char)toupper((unsigned char)name[i]);
+
+    const vocab_clip_t *site = vc && vc->n ? find(vc, vc->n, c.name) : NULL;
+    if (site)
+        c = *site;
+    else
+        c.word = bsearch(c.name, WORDS, (size_t)WORDS_N, sizeof(word_t), word_by_name);
+    if (!site && !c.word)
+        return false;
+    *out = c;
+    return true;
+}
+
+const char *vocab_site_name(const vocab_cache_t *vc, int i)
+{
+    return vc && i < vc->n ? vc->clips[i].name : NULL;
+}
+
+static void wr_le(uint8_t *p, uint32_t v, int bytes)
+{
+    for (int i = 0; i < bytes; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+int vocab_export(const char *dir, int clock)
+{
+    for (int i = 0; i < WORDS_N; i++) {
+        playlist_t l = {0};
+        size_t n;
+        playlist_word(&l, &WORDS[i], clock, 1.0);
+        int16_t *samples = playlist_flatten(&l, &n);
+
+        uint8_t h[44] = "RIFF....WAVEfmt ";
+        uint32_t bytes = (uint32_t)(n * 2);
+        wr_le(h + 4, bytes + 36, 4);
+        wr_le(h + 16, 16, 4);
+        wr_le(h + 20, 1, 2);                /* PCM */
+        wr_le(h + 22, 1, 2);                /* mono */
+        wr_le(h + 24, AUDIO_RATE, 4);
+        wr_le(h + 28, AUDIO_RATE * 2, 4);
+        wr_le(h + 32, 2, 2);
+        wr_le(h + 34, 16, 2);
+        memcpy(h + 36, "data", 4);
+        wr_le(h + 40, bytes, 4);
+
+        char path[768];
+        int w = snprintf(path, sizeof(path), "%s/%s.wav", dir, WORDS[i].name);
+        FILE *fp = w > 0 && (size_t)w < sizeof(path) ? fopen(path, "wb") : NULL;
+        bool ok = fp && fwrite(h, 1, sizeof(h), fp) == sizeof(h);
+        for (size_t k = 0; ok && k < n; k++) {
+            uint8_t s[2];
+            wr_le(s, (uint16_t)samples[k], 2);
+            ok = fwrite(s, 1, 2, fp) == 2;
+        }
+        free(samples);
+        if (fp && fclose(fp) != 0)
+            ok = false;
+        if (!ok) {
+            LOGE("vocab: cannot write %s: %s\n", path, strerror(errno));
+            return -1;
+        }
+    }
+    LOGI("vocab: %d stock words written to %s\n", WORDS_N, dir);
+    return 0;
 }
 
 void vocab_cache_destroy(vocab_cache_t *vc)

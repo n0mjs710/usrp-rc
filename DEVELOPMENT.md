@@ -17,11 +17,13 @@ through `gpio.c`, the audio processing in `fm_dsp.c`). The board's pins, and the
 the interface shares with the level tools in `rbnano_level.c`, are in `rbnano.h`.
 `main.c` does not know which interface it has.
 
-Controller audio (tones, CW, voice clips) is rendered into a buffer when the state
-machine decides to play it, then drained as 20 ms / 160-sample frames. Rendering
-happens in the main loop and takes a few milliseconds at most. The only other thread
-is the usage statistics writer (`src/stats.c`), so an SD card `fsync` can't stall the
-audio.
+Controller audio (tones, CW, voice clips) is a playlist (`src/playlist.{c,h}`): a list of
+silences, clips, stock words and tones. `message_render()` builds the list when the state machine
+decides to play a message, so its variables are read then. The samples are made as they
+are taken, 20 ms / 160 samples at a time, in the main loop. Two jobs have
+a thread of their own, so that they can't stall the audio: the usage statistics writer
+(`src/stats.c`), for the SD card's `fsync`, and the check of a configuration at a
+[reload](#reload-and-trial).
 
 Nothing in `port.c` keys or drops PTT directly. `update_ptt()` works it out after
 each event: the transmitter is up while a source is repeated, controller audio plays
@@ -114,7 +116,7 @@ and multi-port routing are deliberately not the model here.
 `src/dtmf.c` finds tones and `src/command.c` turns them into commands and
 mutes. Neither has a clock of its own: both count the 20 ms audio frames they
 are fed, so `tests/dtmf_test.c` runs them on synthesized audio with no sockets.
-That test also feeds the whole of `vocab_8k/` through the decoder as a
+That test also feeds each stock word through the decoder as a
 false-detection check on real speech.
 
 The detector taps received audio ahead of the STE delay in `radio_rx_frame()`.
@@ -211,8 +213,35 @@ and nothing else.
 `tests/docs_check.py` holds the documents to their headings: each link finds its
 heading, and a section number in a link agrees with it. Two parts of MANUAL.md are
 generated: the Contents, from the numbered headings, and the Appendix B tables, from
-`vocab_8k/`. After a heading or a clip changes, `python3 -I tests/docs_check.py --fix`
+`src/words.inc`. After a heading or a word changes, `python3 -I tests/docs_check.py --fix`
 writes them.
+
+## Reload and trial
+
+Every module points at `app.cfg`, so a reload changes the contents at the same address. A
+thread reads and checks the new file, because a check takes longer than an audio frame. The
+main loop then applies it between frames (`reload_apply()` in `main.c`).
+`config_keep_startup()` keeps the running values of the settings that need a restart.
+`needs_restart()` in `config.c` is the one list of these.
+
+A trial does not touch the file. The daemon writes the text to `<crx.socket>.trial`, and
+reads the file again when the time ends. If the trial needs a restart, `usrp-rc` stops
+cleanly and executes itself with `USRP_RC_TRIAL` in the environment. Only that restart has
+the variable, so after a crash or a power failure the file operates.
+
+## Configuration editor
+
+| File | Contents |
+| --- | --- |
+| `confedit.c` | The menus, the edits, the checks and Tab. No files, no screen and no clock: all of it goes through `ce_io_t`. It can thus operate on a serial port with the text in flash. |
+| `confstore.c` | The configuration file and `versions/` |
+| `crx_client.c` | The terminal |
+
+- The working copy is the text as read and a list of edits, each to one item. `changes`,
+  `undo` and a file that something else changed all come from that.
+- The checks are the daemon's own `config_parse()` and `message_validate()`. An error on the
+  line of the edited item refuses the value. All other errors are notes until `commit`.
+- The menus come from the settings table in `config.c`. A new setting needs no work here.
 
 ## Macros and schedule
 
@@ -295,13 +324,16 @@ The stock voice is the Texas Instruments LPC speech vocabulary. For decades, thi
 has been familiar on amateur repeaters through ACC controllers and others that used TI
 speech chips.
 
-The clips in `vocab_8k/` are not recordings of a controller. Each word was rendered
-directly from its LPC data by an emulation of the TMS5220 speech synthesizer, from the
+The voice is not a recording of a controller. `src/lpc.c` makes each word from its LPC
+data, as it plays, by an emulation of the TMS5220 speech synthesizer, from the
 [TI LPC Speech Tools](https://github.com/n0mjs710/lpc) project:
 
 - The synthesis core is a port of the MAME `tms5220` core. Its ROM tables were verified
   against decapped TMS5220 and TMS5220C dies. It reproduces the behavior of the chip at
   the sample level, to the 8-bit DAC output.
+- One filter takes the DAC steps to 8 kHz audio: a 250 Hz high-pass, which keeps the voice
+  out of the PL range, and a 4 kHz, 4-pole low-pass. Its coefficients are worked out at
+  startup. At a `synth_clock` other than 8000 it interpolates between them.
 - The vocabulary was assembled from the LPCSpeech AVR, FF-800 and Talkie vocabularies.
   Where more than one recording of a word existed, the best one was selected by
   listening. Misnamed words were corrected.
@@ -310,17 +342,16 @@ directly from its LPC data by an emulation of the TMS5220 speech synthesizer, fr
 
 In a side-by-side comparison with an ACC controller, the two voices cannot be told apart.
 
-## Regenerating `vocab_8k/` from source audio
+## Adding stock words
 
-`vocab_8k/` is committed to the repo pre-built, converted from renders made with
-[TI LPC Speech Tools](https://github.com/n0mjs710/lpc) to the 8 kHz mono S16LE both
-audio paths use — a normal clone and build never needs `sox` or the 48 kHz source.
-MANUAL Appendix B lists every clip: after a change to the set, run
-`python3 -I tests/docs_check.py --fix`.
-Only regenerate the clips if the reference vocabulary itself changes:
+`src/words.inc` holds the LPC data of each word, from a Talkie-format vocabulary of
+[TI LPC Speech Tools](https://github.com/n0mjs710/lpc). To add or replace words:
 
 ```bash
-sudo apt-get install -y sox
-make vocab VOCAB_SRC=/path/to/rc/vocab_pcm   # default: /home/cort/rc/vocab_pcm
-git add vocab_8k && git commit
+tools/words.py Vocab_Master.cpp WORD [WORD ...]
+python3 -I tests/docs_check.py --fix     # MANUAL Appendix B
 ```
+
+The tool also works out the peak of each word, so that all words play at the same peak
+level. The peak is that of the wave between the samples, so it holds at each
+`synth_clock`. `tests/words_test.c` checks the table and the engine.

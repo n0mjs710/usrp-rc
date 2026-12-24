@@ -32,7 +32,7 @@ Buffington, N0MJS.
 
 For operation and the settings reference, see [MANUAL.md](MANUAL.md).
 
-Version: 2.0. To update from an earlier version, see [UPGRADE.md](UPGRADE.md).
+Version: 2.1. To update from an earlier version, see [UPGRADE.md](UPGRADE.md).
 
 ## Contents
 
@@ -109,8 +109,8 @@ built and installed separately: see [reflector/README.md](reflector/README.md).
    sudo systemctl daemon-reload
    ```
 
-4. `make install` creates the group `usrp-rc`, whose members can use the control
-   terminal, `usrp-crx`. If the user `mmdvm` exists, `make install` adds it to the group.
+4. `make install` creates the group `usrp-rc`. Its members can use the control terminal,
+   `usrp-crx`, and change the configuration in `/etc/usrp-rc`. If the user `mmdvm` exists, `make install` adds it to the group.
    For each other control operator:
 
    ```bash
@@ -124,12 +124,13 @@ built and installed separately: see [reflector/README.md](reflector/README.md).
 | Path | Contents |
 | --- | --- |
 | `/usr/local/bin/usrp-rc` | Program |
-| `/usr/local/bin/usrp-crx` | Control terminal. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9. |
+| `/usr/local/bin/usrp-crx` | Control terminal and configuration editor. See [MANUAL.md](MANUAL.md#119-control-terminal) 11.9 and 3.7. |
 | `/etc/usrp-rc/usrp-rc.conf` | Configuration |
 | `/etc/usrp-rc/usrp-rc.conf.sample` | Basic configuration for a typical repeater |
 | `/etc/usrp-rc/usrp-rc.conf.full` | Every setting, at its default |
+| `/etc/usrp-rc/versions/` | Earlier versions of the configuration |
 | `/usr/local/share/usrp-rc/tones.conf` | Tone catalog |
-| `/usr/local/share/usrp-rc/vocab_8k/` | Stock voice clips |
+| `/usr/local/share/usrp-rc/words.txt` | List of the stock voice clips |
 | `/usr/local/share/usrp-rc/user_8k/` | Site voice clips |
 | `/usr/local/lib/systemd/system/usrp-rc.service` | systemd service |
 | `/var/local/usrp-rc/` | Usage statistics and the repeater down state |
@@ -138,9 +139,8 @@ built and installed separately: see [reflector/README.md](reflector/README.md).
 > **Note:** `make install` does not replace a configuration file that exists. If no
 > configuration exists, it copies the basic sample to `usrp-rc.conf`.
 
-> **Note:** `make install` replaces all stock voice clips in `vocab_8k/`. It removes
-> stock clips that are no longer in the repository. Put site clips in `user_8k/` only.
-> `make install` does not change site clips in `user_8k/`. It installs the example clips
+> **Note:** Put site clips in `user_8k/` only. `make install` does not change them, but it
+> removes the `vocab_8k/` directory of versions 1.0 to 2.0. It installs the example clips
 > `chime_high` and `chime_low` only if they are not there.
 
 ### Remove the program
@@ -296,6 +296,8 @@ section 3. At a new site, set at least `callsign`, the IDs in `[events]`, the li
 | Start the service, and start it at each boot | `sudo systemctl enable --now usrp-rc` |
 | Stop the service | `sudo systemctl stop usrp-rc` |
 | Restart the service | `sudo systemctl restart usrp-rc` |
+| Use a changed configuration, with no break on the air | `sudo systemctl reload usrp-rc` |
+| Change the configuration with menus | `usrp-crx`, then `config` (group `usrp-rc`) |
 | Monitor the log | `journalctl -u usrp-rc -f` |
 | Control terminal: DTMF entries, the log and the repeater state | `usrp-crx` (group `usrp-rc`) |
 | One DTMF entry, for example repeater down | `usrp-crx 123 01` |
@@ -308,7 +310,7 @@ At startup, the log shows the number of messages defined and the number in use.
 ./build/usrp-rc usrp-rc.conf.sample
 ```
 
-The program operates in the foreground. It uses `tones.conf` and `vocab_8k/` from the
+The program operates in the foreground. It uses `tones.conf` and `user_8k/` from the
 source directory. To stop it, push Ctrl+C.
 
 > **CAUTION:** Stop the service before this test. The service and the test use the same
@@ -316,15 +318,13 @@ source directory. To stop it, push Ctrl+C.
 
 ## Voice clips
 
-| Directory | Contents |
-| --- | --- |
-| `vocab_8k/` | Stock voice clips. They are in the repository. No other tools are necessary. |
-| `user_8k/` | Site voice clips. A clip in this directory replaces a stock clip with the same name. |
+The stock voice clips are in the program. A WAV file in `user_8k/` is a site voice clip. It
+replaces a stock clip with the same name.
 
 To add a site clip, see [MANUAL.md](MANUAL.md#710-site-voice-clips) 7.10.
 
-The stock voice is the Texas Instruments LPC vocabulary of the ACC controllers, rendered
-from the LPC data by a TMS5220 emulation ([TI LPC Speech Tools](https://github.com/n0mjs710/lpc)).
+The stock voice is the Texas Instruments LPC vocabulary of the ACC controllers, made from
+the LPC data as it plays, by a TMS5220 emulation ([TI LPC Speech Tools](https://github.com/n0mjs710/lpc)).
 For its origin, see [DEVELOPMENT.md](DEVELOPMENT.md#the-stock-vocabulary).
 
 ## Limits and exclusions

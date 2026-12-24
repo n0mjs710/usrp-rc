@@ -3,9 +3,8 @@ PREFIX     ?= /usr/local
 SYSCONFDIR ?= /etc
 BINDIR      = $(PREFIX)/bin
 UNITDIR    ?= $(PREFIX)/lib/systemd/system
-# vocab_8k/ and user_8k/ are read-only-to-the-program data assets (usrp-rc
-# never writes to either at runtime), not configuration -- they belong under
-# share/, not /etc.
+# user_8k/ is a read-only-to-the-program data asset (usrp-rc never writes to
+# it at runtime), not configuration -- it belongs under share/, not /etc.
 DATADIR    ?= $(PREFIX)/share/usrp-rc
 STATEDIR   ?= /var/local/usrp-rc
 
@@ -39,6 +38,9 @@ SRCS = src/main.c \
        src/link.c \
        src/jitter_buffer.c \
        src/tone.c \
+       src/lpc.c \
+       src/words.c \
+       src/playlist.c \
        src/morse.c \
        src/vocab.c \
        src/message.c \
@@ -65,6 +67,9 @@ HARNESS_SRCS = src/port.c \
                src/usrp_protocol.c \
                src/vocab.c \
                src/tone.c \
+               src/lpc.c \
+               src/words.c \
+               src/playlist.c \
                src/morse.c \
                src/message.c \
                src/schedule.c \
@@ -73,21 +78,19 @@ HARNESS_SRCS = src/port.c \
 HARNESS_OBJS = $(patsubst %.c,$(BUILDDIR)/%.o,$(HARNESS_SRCS))
 HARNESS      = $(BUILDDIR)/tests/port_harness
 
-# vocab_8k/ is pre-built and committed to the repo; VOCAB_SRC/`make vocab`
-# are only for regenerating it from the 48 kHz reference source (maintainers
-# only — not part of the normal build).
-VOCAB_SRC ?= /home/cort/rc/vocab_pcm
-
-.PHONY: all clean install uninstall vocab check rbnano-loop bench manual-pdf
+.PHONY: all clean install uninstall check rbnano-loop bench manual-pdf
 
 all: $(TARGET) $(CRX)
 
 $(TARGET): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-# The control terminal client: libc only, nothing of the daemon's.
-$(CRX): $(BUILDDIR)/src/crx_client.o
-	$(CC) $(LDFLAGS) -o $@ $^
+# The control terminal, with the configuration editor. It checks the configuration with the
+# daemon's own code.
+CRX_OBJS = $(patsubst %,$(BUILDDIR)/src/%.o,confedit config ini message vocab words lpc \
+             tone playlist morse schedule usrp_protocol fm_dsp log)
+$(CRX): $(BUILDDIR)/src/crx_client.o $(BUILDDIR)/src/confstore.o $(CRX_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 $(BUILDDIR)/src/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -113,10 +116,20 @@ $(JITTER_TEST): $(BUILDDIR)/tests/jitter_buffer_test.o $(JITTER_TEST_OBJS)
 
 DTMF_TEST = $(BUILDDIR)/tests/dtmf_test
 DTMF_TEST_OBJS = $(BUILDDIR)/src/dtmf.o $(BUILDDIR)/src/command.o \
-                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/ini.o $(BUILDDIR)/src/usrp_protocol.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
+                 $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/lpc.o $(BUILDDIR)/src/words.o $(BUILDDIR)/src/playlist.o $(BUILDDIR)/src/config.o $(BUILDDIR)/src/ini.o $(BUILDDIR)/src/usrp_protocol.o $(BUILDDIR)/src/fm_dsp.o $(BUILDDIR)/src/vocab.o \
                  $(BUILDDIR)/src/log.o
 
 $(DTMF_TEST): $(BUILDDIR)/tests/dtmf_test.o $(DTMF_TEST_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
+PLAYLIST_TEST = $(BUILDDIR)/tests/playlist_test
+
+$(PLAYLIST_TEST): $(BUILDDIR)/tests/playlist_test.o $(BUILDDIR)/src/playlist.o $(BUILDDIR)/src/tone.o $(BUILDDIR)/src/lpc.o $(BUILDDIR)/src/words.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
+
+WORDS_TEST = $(BUILDDIR)/tests/words_test
+
+$(WORDS_TEST): $(BUILDDIR)/tests/words_test.o $(BUILDDIR)/src/words.o $(BUILDDIR)/src/lpc.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 STATS_TEST = $(BUILDDIR)/tests/stats_test
@@ -137,6 +150,11 @@ LINK_TEST_OBJS = $(BUILDDIR)/src/link.o $(BUILDDIR)/src/jitter_buffer.o $(BUILDD
 
 $(LINK_TEST): $(BUILDDIR)/tests/link_test.o $(LINK_TEST_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+CONFEDIT_TEST = $(BUILDDIR)/tests/confedit_test
+
+$(CONFEDIT_TEST): $(BUILDDIR)/tests/confedit_test.o $(BUILDDIR)/src/confstore.o $(CRX_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 SETTINGS_LIST = $(BUILDDIR)/tests/settings_list
 
@@ -168,18 +186,22 @@ $(BUILDDIR)/bench/%: tests/bench/%.c $(BUILDDIR)/src/fm_dsp.o
 	$(CC) $(CFLAGS) -Isrc $(LDFLAGS) -o $@ $^ -lm
 bench: $(BENCH) $(RBNANO_LOOP)
 
-# Run from the repo root -- tests/harness.conf, tones.conf and vocab_8k/ are relative.
+# Run from the repo root -- tests/harness.conf and tones.conf are relative.
 # The reflector shares five of usrp-rc's source files, so its tests run here too, and
 # so do the sample producers'.
-check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
-       $(SETTINGS_LIST) bench
+check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(WORDS_TEST) $(STATS_TEST) $(CONFIG_TEST) $(FRAME_TEST) $(FM_DSP_TEST) $(USRP_TEST) $(LINK_TEST) \
+       $(CONFEDIT_TEST) $(CRX) $(SETTINGS_LIST) bench
 	./$(HARNESS)
 	./$(JITTER_TEST)
 	./$(USRP_TEST)
 	./$(LINK_TEST)
 	./$(DTMF_TEST)
+	./$(PLAYLIST_TEST)
+	./$(WORDS_TEST)
 	./$(STATS_TEST)
 	./$(CONFIG_TEST)
+	./$(CONFEDIT_TEST)
+	python3 -I tests/reload_test.py $(TARGET) $(CRX)
 	./$(FRAME_TEST)
 	./$(FM_DSP_TEST)
 	./$(TARGET) --check usrp-rc.conf.sample
@@ -193,20 +215,13 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(STATS_TEST) $(CONFIG_T
 # MANUAL.md for print. Needs WeasyPrint and Python-Markdown (Debian: weasyprint,
 # python3-markdown). About 1.5 minutes on a Pi.
 manual-pdf: $(BUILDDIR)/MANUAL.pdf
-$(BUILDDIR)/MANUAL.pdf: MANUAL.md tools/manual_pdf.py tests/docs_check.py
+$(BUILDDIR)/MANUAL.pdf: MANUAL.md $(wildcard logo/*.png) tools/manual_pdf.py tests/docs_check.py
 	@mkdir -p $(@D)
 	python3 -I tools/manual_pdf.py MANUAL.md $@
 
 -include $(DEPFILES)
+-include $(wildcard $(BUILDDIR)/src/*.d)
 -include $(wildcard $(BUILDDIR)/tests/*.d)
-
-vocab:
-	@mkdir -p vocab_8k
-	@for f in $(VOCAB_SRC)/*.wav; do \
-	    sox "$$f" -r 8000 -c 1 -e signed-integer -b 16 \
-	        "vocab_8k/$$(basename $$f)"; \
-	done
-	@echo "vocab_8k/: $$(ls vocab_8k/*.wav | wc -l) files"
 
 clean:
 	rm -rf $(BUILDDIR)
@@ -220,16 +235,16 @@ install: $(TARGET) $(CRX)
 	@mkdir -p $(DESTDIR)$(UNITDIR)
 	$(SUBST) systemd/usrp-rc.service.in > $(DESTDIR)$(UNITDIR)/usrp-rc.service
 	install -dm755 $(DESTDIR)$(STATEDIR)
-	@# The stock set is replaced as a whole; site clips belong in user_8k/.
-	@mkdir -p $(DESTDIR)$(DATADIR)/vocab_8k
-	@rm -f $(DESTDIR)$(DATADIR)/vocab_8k/*.wav
-	install -m644 vocab_8k/*.wav $(DESTDIR)$(DATADIR)/vocab_8k/
+	@# The stock voice is in the program. Its word list is for producers, which check their
+	@# words. Versions to 2.0 had the voice as WAV files in vocab_8k/.
+	sed -n 's/^WORD(\([A-Z0-9_]*\),.*/\1/p' src/words.inc > $(DESTDIR)$(DATADIR)/words.txt
+	@rm -rf $(DESTDIR)$(DATADIR)/vocab_8k
 	install -Dm644 user_8k/README.md          $(DESTDIR)$(DATADIR)/user_8k/README.md
 	@# The example site clips go in only if absent: a site clip of that name is the site's.
 	@for f in user_8k/chime_high.wav user_8k/chime_low.wav; do \
 		[ -e $(DESTDIR)$(DATADIR)/$$f ] || install -m644 $$f $(DESTDIR)$(DATADIR)/$$f; \
 	done
-	@# Members of this group may use the control terminal, usrp-crx. The MMDVM suite
+	@# Members of this group may use the control terminal and configuration editor. The MMDVM suite
 	@# runs as user mmdvm, the usual operator account on such a host, so it joins.
 	@if [ -z "$(DESTDIR)" ] && ! getent group usrp-rc >/dev/null; then \
 		groupadd --system usrp-rc && echo "usrp-rc: created group usrp-rc for usrp-crx"; \
@@ -237,6 +252,7 @@ install: $(TARGET) $(CRX)
 	@if [ -z "$(DESTDIR)" ] && id -u mmdvm >/dev/null 2>&1 && ! id -nG mmdvm | grep -qw usrp-rc; then \
 		usermod -aG usrp-rc mmdvm && echo "usrp-rc: added user mmdvm to group usrp-rc"; \
 	fi
+	@# The group may also edit the configuration. The owner stays.
 	@if [ -z "$(DESTDIR)" ]; then \
 		if [ ! -f $(SYSCONFDIR)/usrp-rc/usrp-rc.conf ]; then \
 			cp $(SYSCONFDIR)/usrp-rc/usrp-rc.conf.sample $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
@@ -244,6 +260,9 @@ install: $(TARGET) $(CRX)
 		else \
 			echo "usrp-rc: existing config preserved at $(SYSCONFDIR)/usrp-rc/usrp-rc.conf"; \
 		fi; \
+		chgrp usrp-rc $(SYSCONFDIR)/usrp-rc $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
+		chmod g+rwxs $(SYSCONFDIR)/usrp-rc; \
+		chmod g+rw $(SYSCONFDIR)/usrp-rc/usrp-rc.conf; \
 	fi
 
 uninstall:
@@ -251,6 +270,7 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/usrp-crx
 	rm -f $(DESTDIR)$(UNITDIR)/usrp-rc.service
 	rm -rf $(DESTDIR)$(DATADIR)/vocab_8k
+	rm -f $(DESTDIR)$(DATADIR)/words.txt
 	rm -f $(DESTDIR)$(DATADIR)/tones.conf
 	rm -f $(DESTDIR)$(DATADIR)/user_8k/README.md
 	@echo "usrp-rc: config at $(SYSCONFDIR)/usrp-rc/ preserved — remove manually if desired"

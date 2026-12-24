@@ -1,16 +1,11 @@
 #pragma once
 
-#include <stdint.h>
-#include <stddef.h>
+#include "playlist.h"
 
-#include "audio.h"
-
-/* Render Morse code for `text` to newly malloc'd int16 samples at
- * AUDIO_RATE (PARIS timing). *out_n receives the sample count.
- * Returns NULL (and *out_n = 0) if text has no renderable characters.
- * Caller must free() the result. */
-int16_t *morse_render(const char *text, int wpm, double pitch_hz, double level,
-                      size_t *out_n);
+/* Adds the Morse code for `text` to a list (PARIS timing), at `level`, or `ducked` while
+ * the list is ducked. A character with no code is logged and skipped. */
+void morse_render(playlist_t *l, const char *text, int wpm, double pitch_hz, double level,
+                  double ducked);
 
 /* True if morse_render can send ch (spaces count: they're word gaps). */
 int morse_has_code(char ch);

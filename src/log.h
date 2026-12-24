@@ -29,6 +29,9 @@ void log_print(log_level_t level, const char *fmt, ...) __attribute__((format(pr
 /* The sink gets the text of each call, which may be part of a line or several. */
 void log_set_sink(void (*sink)(void *arg, const char *text), void *arg);
 
+/* While set, everything this thread logs goes to fn and nowhere else. NULL ends it. */
+void log_capture(void (*fn)(void *arg, log_level_t level, const char *text), void *arg);
+
 #define LOGE(...) log_print(LOG_LEVEL_ERROR, __VA_ARGS__)
 #define LOGW(...) do { if (g_log_level >= LOG_LEVEL_WARN)  log_print(LOG_LEVEL_WARN,  __VA_ARGS__); } while (0)
 #define LOGI(...) do { if (g_log_level >= LOG_LEVEL_INFO)  log_print(LOG_LEVEL_INFO,  __VA_ARGS__); } while (0)

@@ -3,6 +3,7 @@
 # Check before a restart: usrp-rc --check /etc/usrp-rc/usrp-rc.conf
 
 callsign = W1XYZ                     # required
+#comment =                            # what this version is for
 
 #[log]
 #level = info                        # error, warn, info, debug
@@ -30,9 +31,11 @@ callsign = W1XYZ                     # required
 #rx_noise_strong  = 3                # advanced: dB relative to rx_noise_open
 #rx_noise_tail_ms = 250              # advanced
 #rx_tone_tail_ms  = 200              # advanced
+#smeter_scale     = 5 9.5 12.5 15.5 19 22 26 28.5 31 44   # advanced: dB for S1 to S9 and +20
 #rx_boost_db      = 0                # 0 to 6 in 1.5 dB steps
 #rx_gain          = 1.0
 #tx_audio         =                  # required: flat or processed
+#tx_output        = main             # the voice: main or aux
 #tx_tone          = none             # none, main, aux
 #tx_tone_hz       =                  # with main or aux: a CTCSS tone
 #tx_tone_level    = 0.1              # 0.03 to 0.3, from usrp-rc --tx-level
@@ -84,6 +87,7 @@ impolite_id                = id_cw   # required
 #timeout_warning_message   = timeout_beeps
 #time_message              = time_readback
 #stats_message             = stats_readback
+#smeter_message            = smeter_readback
 #echo_message              = echo_reply
 #echo_cancel_message       = echo_cancel_reply
 #link_on_message           = link_on_reply
@@ -111,6 +115,8 @@ id_cw = cw: {call}/R
 #morse_level          = 0.9
 #impolite_morse_level = 0.3
 #voice_level          = 0.9
+#synth_level          = 0.7
+#synth_clock          = 8000
 #tone_level           = 0.5
 #voice_gap_ms         = 150
 #ste_delay_ms         = 0
@@ -145,6 +151,7 @@ id_cw = cw: {call}/R
 #pad_test_prefix   = 5
 #time_code         = 39
 #stats_code        = 38
+#smeter_code       = 37              # rb-nano with rx_carrier = noise
 #echo_code         = 30
 #link_status_code  = 70
 #link_rx_code      = 71

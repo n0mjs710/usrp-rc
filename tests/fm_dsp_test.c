@@ -213,6 +213,26 @@ static void test_tx_tone(void)
     tone_measure(out, 0, 100.0, 9 * FM_BLOCK, &a, &p1);
     printf("    tone on aux: right %.3f, left %.4f\n", r, a);
     check(fabs(r - 0.1) < 0.01 && a < 0.001, "tone on aux: right channel only");
+
+    /* Each place for the voice and the tone, against what is on each channel. */
+    for (int k = 0; k < 4; k++) {
+        c = (fm_tx_config_t){.tone_hz = 100.0, .tone_level = 0.1, .voice_aux = k & 1, .tone_aux = k & 2};
+        fm_tx_init(&t, &c);
+        int16_t frame[AUDIO_FRAME];
+        for (int i = 0; i < AUDIO_FRAME; i++)
+            frame[i] = (int16_t)lrint(0.3 * 32767.0 * sin(2 * M_PI * 1000.0 * i / AUDIO_RATE));
+        for (int b = 0; b < 10; b++)
+            fm_tx_process(&t, frame, FM_TONE_ON, out);
+        double v[2], ct[2];
+        for (int ch = 0; ch < 2; ch++) {
+            tone_measure(out, ch, 1000.0, 0, &v[ch], &p1);
+            tone_measure(out, ch, 100.0, 9 * FM_BLOCK, &ct[ch], &p1);
+        }
+        int vc = c.voice_aux, tc = c.tone_aux;
+        char what[80];
+        snprintf(what, sizeof(what), "voice on %s, tone on %s, and nothing else", vc ? "aux" : "main", tc ? "aux" : "main");
+        check(fabs(v[vc] - 0.3) < 0.03 && v[!vc] < 0.001 && fabs(ct[tc] - 0.1) < 0.01 && ct[!tc] < 0.001, what);
+    }
 }
 
 /* ── noise squelch ───────────────────────────────────────────────────────── */

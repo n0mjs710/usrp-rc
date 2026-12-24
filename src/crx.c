@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <grp.h>
 #include <pwd.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,9 @@ typedef struct {
     char     in[CRX_ENTRY + 1];
     size_t   inlen;
     bool     overlong;
+    char    *text;        /* @try: the configuration as it comes in, */
+    size_t   want, have;  /* its length, and how much is here */
+    int      seconds;
     command_session_t *cmd;
 } client_t;
 
@@ -40,7 +44,10 @@ struct crx {
     int         epfd;
     int         lfd;
     crx_run_fn  run;
+    crx_config_fn config;
     void       *arg;
+    char        config_path[256];
+    char        trial[300];   /* the @trial line */
     client_t    client[CRX_CLIENTS];
     unsigned    order;
 
@@ -105,6 +112,8 @@ static void close_client(crx_t *x, client_t *c, const char *how)
     c->fd = -1;   /* before the log line, which would go to it */
     command_session_destroy(c->cmd);
     c->cmd = NULL;
+    free(c->text);
+    c->text = NULL;
     LOGI("crx: %s %s\n", c->who, how);
 }
 
@@ -172,6 +181,10 @@ static void on_accept(crx_t *x)
 
         for (int i = 0; i < x->nrecent; i++)
             send_text(c, x->recent[(x->head - x->nrecent + i + CRX_RECENT) % CRX_RECENT]);
+        char line[sizeof(x->config_path) + 16];
+        snprintf(line, sizeof(line), "@config %s\n", x->config_path);
+        send_text(c, line);
+        send_text(c, x->trial);
         send_text(c, "@live\n");
         x->status[0] = '\0';   /* the next status goes out, to everyone */
         LOGI("crx: %s CONNECTED\n", who);
@@ -208,6 +221,28 @@ static void entry(crx_t *x, client_t *c, const char *line)
     send_text(c, ran ? "@done ok\n" : "@done fail\n");
 }
 
+static void request(crx_t *x, client_t *c)
+{
+    int seconds, bytes;
+    if (strcmp(c->in, "@reload") == 0) {
+        x->config(x->arg, CRX_RELOAD, 0, NULL, c->label);
+    } else if (strcmp(c->in, "@restart") == 0) {
+        x->config(x->arg, CRX_RESTART, 0, NULL, c->label);
+    } else if (strcmp(c->in, "@revert") == 0) {
+        x->config(x->arg, CRX_REVERT, 0, NULL, c->label);
+    } else if (sscanf(c->in, "@try %d %d", &seconds, &bytes) == 2 && seconds >= CRX_TRY_MIN
+               && seconds <= CRX_TRY_MAX && bytes > 0 && bytes <= CRX_TRY_TEXT) {
+        c->text = malloc((size_t)bytes + 1);
+        c->want = (size_t)bytes;
+        c->have = 0;
+        c->seconds = seconds;
+        if (!c->text)
+            c->dead = true;
+    } else {
+        send_text(c, "@error request not understood\n@reload fail\n");
+    }
+}
+
 static void on_client(crx_t *x, client_t *c)
 {
     char buf[256];
@@ -226,6 +261,16 @@ static void on_client(crx_t *x, client_t *c)
         }
         for (ssize_t i = 0; i < n && !c->dead; i++) {
             char ch = buf[i];
+            if (c->text) {
+                c->text[c->have++] = ch;
+                if (c->have == c->want) {
+                    char *text = c->text;
+                    text[c->have] = '\0';
+                    c->text = NULL;
+                    x->config(x->arg, CRX_TRY, c->seconds, text, c->label);
+                }
+                continue;
+            }
             if (ch == '\r')
                 continue;
             if (ch != '\n') {
@@ -239,6 +284,8 @@ static void on_client(crx_t *x, client_t *c)
             if (c->overlong) {
                 LOGI("%s: entry over %d keys, DISCARDED\n", c->label, CRX_ENTRY);
                 send_text(c, "@done fail\n");
+            } else if (c->in[0] == '@') {
+                request(x, c);
             } else {
                 entry(x, c, c->in);
             }
@@ -273,6 +320,29 @@ bool crx_connected(const crx_t *x)
     return false;
 }
 
+void crx_say(crx_t *x, const char *fmt, ...)
+{
+    if (!x)
+        return;
+    char line[1100];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line) - 1, fmt, ap);
+    va_end(ap);
+    strcat(line, "\n");
+    broadcast(x, line);
+    sweep(x);
+}
+
+void crx_trial(crx_t *x, unsigned long long until_ms, const char *path)
+{
+    if (!x)
+        return;
+    snprintf(x->trial, sizeof(x->trial), "@trial %llu %s\n", until_ms, until_ms ? path : "");
+    broadcast(x, x->trial);
+    sweep(x);
+}
+
 void crx_status(crx_t *x, const char *status)
 {
     sweep(x);
@@ -285,7 +355,8 @@ void crx_status(crx_t *x, const char *status)
     sweep(x);
 }
 
-int crx_create(crx_t **out, const config_t *cfg, int epfd, crx_run_fn run, void *arg)
+int crx_create(crx_t **out, const config_t *cfg, const char *config_path, int epfd,
+               crx_run_fn run, crx_config_fn config, void *arg)
 {
     *out = NULL;
     const char *path = cfg->crx.socket;
@@ -298,6 +369,9 @@ int crx_create(crx_t **out, const config_t *cfg, int epfd, crx_run_fn run, void 
     x->cfg = cfg;
     x->epfd = epfd;
     x->run = run;
+    x->config = config;
+    snprintf(x->config_path, sizeof(x->config_path), "%s", config_path);
+    strcpy(x->trial, "@trial 0\n");
     x->arg = arg;
     for (int i = 0; i < CRX_CLIENTS; i++)
         x->client[i].fd = -1;

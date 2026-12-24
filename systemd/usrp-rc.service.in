@@ -10,6 +10,8 @@ StartLimitBurst=5
 [Service]
 Type=simple
 ExecStart=@BINDIR@/usrp-rc @SYSCONFDIR@/usrp-rc/usrp-rc.conf
+# Read the configuration again, with no break on the air (MANUAL.md 3.6).
+ExecReload=/bin/kill -USR1 $MAINPID
 # After any exit, a crash too: a PTT line the process held is set off (rb-nano). The
 # kernel leaves a line as it was when a process dies holding it.
 ExecStopPost=-@BINDIR@/usrp-rc --ptt-off @SYSCONFDIR@/usrp-rc/usrp-rc.conf
