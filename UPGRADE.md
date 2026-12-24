@@ -55,6 +55,7 @@ These changes apply when you update from 2.0.
 | A list of anxious IDs | `events.anxious_ids` | 8.1 |
 | Send the kerchunk ID: prefix + `33` + `4`. Play the next tail or kerchunk message: prefix + `34` + `0` or `1` | None | 11.7 |
 | S meter: `37` speaks the strength of your signal, on rb-nano with `rx_carrier = noise` | `dtmf.smeter_code`, `rb-nano.smeter_scale` | 5.4.1 |
+| The voice on the AUX output of the rb-nano, alone or with the CTCSS tone | `rb-nano.tx_output` | 5.6 |
 | Reflector registration: the reflector needs no repeater address or port, and NAT needs no port forwarding | `link.name`, `link.passphrase` | 10.7 |
 | Reload: a changed configuration operates without a restart | `systemctl reload usrp-rc` | 3.6 |
 | Configuration editor in `usrp-crx`: menus, checks, earlier versions, and changes on trial | `config` in `usrp-crx` | 3.7 |

@@ -151,6 +151,7 @@ fm_tx_config_t rbnano_tx_config(const config_rbnano_t *c)
     return (fm_tx_config_t){
         .preemphasis = c->tx_audio == AUDIO_FLAT,
         .limit = rbnano_tx_limit(c),
+        .voice_aux = c->tx_output == TX_OUTPUT_AUX,
         .tone_hz = c->tx_tone != TX_TONE_NONE ? c->tx_tone_hz : 0,
         .tone_level = c->tx_tone_level, .tone_aux = c->tx_tone == TX_TONE_AUX,
         .reverse_deg = c->tx_ste == TX_STE_REVERSE_180 ? REVERSE_180_DEG : REVERSE_DEG,
@@ -427,11 +428,11 @@ static void rbnano_describe(const radio_t *r, char *buf, size_t len)
         snprintf(limit, sizeof(limit), "off");
     else
         snprintf(limit, sizeof(limit), "%.2f dBFS", c->tx_limit_db);
-    snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s, CTCSS %s, ste %s, "
+    snprintf(buf, len, "rb-nano  rx %s, access %s (COS %s, CTCSS %s)  tx %s on %s, CTCSS %s, ste %s, "
              "limit %s, level %.1f dB, rx boost %.1f dB", NAME("rx_audio", c->rx_audio),
              NAME("rx_access", c->rx_access), NAME("rx_carrier", c->rx_carrier),
-             NAME("rx_tone", c->rx_tone), NAME("tx_audio", c->tx_audio), NAME("tx_tone", c->tx_tone),
-             NAME("tx_ste", c->tx_ste), limit, c->tx_level_db, c->rx_boost_db);
+             NAME("rx_tone", c->rx_tone), NAME("tx_audio", c->tx_audio), NAME("tx_output", c->tx_output),
+             NAME("tx_tone", c->tx_tone), NAME("tx_ste", c->tx_ste), limit, c->tx_level_db, c->rx_boost_db);
 #undef NAME
 }
 

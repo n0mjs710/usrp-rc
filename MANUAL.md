@@ -176,6 +176,7 @@ This manual applies to `usrp-rc` version 2.0. To see the installed version, ente
   - [C.3 Results](#c3-results)
   - [C.4 Messages for a producer](#c4-messages-for-a-producer)
   - [C.5 Sample producers](#c5-sample-producers)
+- [Appendix D: S meter reference](#appendix-d-s-meter-reference)
 
 ---
 
@@ -712,7 +713,7 @@ Connections on the NanoPi NEO:
 | --- | --- | --- | --- |
 | Receive audio | MIC1, single-ended, through the level control on the interface board | Input | |
 | MAIN TX audio | Line Out, left | Output | |
-| AUX TX audio | Line Out, right, through the CTCSS low-pass filter on the interface board | Output | |
+| AUX TX audio | Line Out, right, through a 14 kHz low-pass filter on the interface board | Output | |
 | PTT | `PA6` | Output | High |
 | ~COS | `PG11` | Input | Low |
 | ~CTCSS (tone detect) | `PG6` | Input | Low |
@@ -794,17 +795,18 @@ The reading is the highest quieting in the first 200 ms after the receiver becom
 of the last signal. The log shows it for each signal:
 
 ```text
-rb-nano: RX ended  S7  quieting=23 dB
+rb-nano: RX ended  S7  quieting=27 dB
 ```
 
 | Reading | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S9 plus 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Quieting, dB | 5 | 12.5 | 14.5 | 16.5 | 18.5 | 20.5 | 22.5 | 24.5 | 26.5 | 30 |
+| Quieting, dB | 5 | 9.5 | 12.5 | 15.5 | 19 | 22 | 26 | 28.5 | 31 | 44 |
 
 Less quieting than the first value is S1. "S9 plus 20" is full quieting: no stronger
 signal can be measured.
 
-The default scale is modeled on a typical receiver. To calibrate it (advanced):
+The default scale is modeled on a typical receiver ([Appendix D](#appendix-d-s-meter-reference)).
+To calibrate it (advanced):
 
 1. Do the receive level procedure ([5.8](#58-receive-level)). Record `rx_noise_ref` with
    no signal.
@@ -820,27 +822,28 @@ decode time, see [5.10](#510-timing).
 
 ### 5.6 Transmitter connection
 
-MAIN carries the voice, with or without the CTCSS tone. AUX can carry the CTCSS tone.
+The voice and the CTCSS tone can each go to MAIN or to AUX. If they go to the same output,
+they are mixed.
 
 | Setting | Value | Meaning |
 | --- | --- | --- |
+| `tx_output` | `main`, `aux` | The output for the voice, which is all audio but the CTCSS tone |
 | `tx_tone` | `none` | `usrp-rc` sends no CTCSS tone. The radio can have a CTCSS encoder that is always on. |
-| | `main` | `usrp-rc` adds the CTCSS tone to the voice on MAIN. MAIN must go to a modulator input. |
-| | `aux` | `usrp-rc` sends the CTCSS tone on AUX. Connect AUX to the tone input of the radio. |
-| `tx_audio` | `flat` | MAIN goes to a modulator input. `usrp-rc` applies pre-emphasis. |
-| | `processed` | MAIN goes to a microphone or line input. The radio applies its own pre-emphasis. |
+| | `main`, `aux` | `usrp-rc` sends the CTCSS tone on this output. Without the voice, connect the output to the tone input of the radio. With the voice, connect it to a modulator input. |
+| `tx_audio` | `flat` | The voice goes to a modulator input. `usrp-rc` applies pre-emphasis. |
+| | `processed` | The voice goes to a microphone or line input. The radio applies its own pre-emphasis. |
 | `tx_ste` | `none`, `chicken`, `reverse`, `reverse_180` | Squelch tail elimination. See [5.7](#57-transmit-squelch-tail-elimination). |
 
-A CTCSS tone on MAIN needs `tx_audio = flat`: a flat modulator input, with pre-emphasis by
-`usrp-rc`.
+A CTCSS tone mixed with the voice needs `tx_audio = flat`: a flat modulator input, with
+pre-emphasis by `usrp-rc`.
 
 | `tx_tone` | `tx_audio` | `tx_ste` | Result |
 | --- | --- | --- | --- |
 | `none` | `flat`, `processed` | `none` | Valid |
 | `none` | any | not `none` | **Error**. There is no CTCSS tone to change. |
-| `main` | `flat` | any | Valid |
-| `main` | `processed` | any | **Error** |
-| `aux` | `flat`, `processed` | any | Valid |
+| The output with the voice | `flat` | any | Valid |
+| The output with the voice | `processed` | any | **Error** |
+| The other output | `flat`, `processed` | any | Valid |
 
 #### Transmit processing
 
@@ -850,8 +853,8 @@ A CTCSS tone on MAIN needs `tx_audio = flat`: a flat modulator input, with pre-e
 | Voice high-pass filter, 300 Hz | When `tx_tone` is `main` or `aux` |
 | Pre-emphasis, 6 dB per octave (750 µs), 0 dB at 1 kHz | When `tx_audio = flat` |
 | Clipper at `tx_limit`, then low-pass filter 3000 Hz | When `tx_limit` is not 0 |
-| CTCSS tone at `tx_tone_level`, added to MAIN | When `tx_tone = main` |
-| CTCSS tone at `tx_tone_level`, on AUX | When `tx_tone = aux` |
+| Voice on MAIN or AUX | From `tx_output` |
+| CTCSS tone at `tx_tone_level`, on MAIN or AUX | From `tx_tone` |
 | Line Out gain, `tx_level_db` (analog) | Always |
 
 The voice high-pass filter keeps voice out of the CTCSS band. CTCSS is added after
@@ -859,7 +862,7 @@ the clipper, so the clipper does not change the CTCSS level.
 
 `tx_limit` is the clip level, in dBFS. A low-pass filter after the clipper removes the
 clipping harmonics. The default is the highest value: −2 dBFS, less the share of a CTCSS
-tone on MAIN (−2.63 with `tx_tone_level = 0.07`). There it only keeps the audio inside the
+tone mixed with the voice (−2.63 with `tx_tone_level = 0.07`). There it only keeps the audio inside the
 DAC range. A lower value limits deviation: see [5.9](#59-transmit-level). `tx_limit = 0`
 turns the clipper off, with a `--check` warning. Do this only if the radio limits its own
 deviation, for example with an IDC circuit.
@@ -2395,16 +2398,17 @@ board sets the pins and the codec device: they have no settings.
 | `rx_noise_strong` | `3` | 0-60 | Advanced. Strong signal, dB relative to `rx_noise_open` |
 | `rx_noise_tail_ms` | `250` | 0-2000 | Advanced. Tail after a weak signal, ms |
 | `rx_tone_tail_ms` | `200` | 0-2000 | Advanced. Tail after the decoded tone is lost, ms. See [5.5](#55-ctcss-decode). |
-| `smeter_scale` | `5 12.5 14.5 16.5 18.5 20.5 22.5 24.5 26.5 30` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
+| `smeter_scale` | `5 9.5 12.5 15.5 19 22 26 28.5 31 44` | Ten rising numbers | Advanced. Quieting for S1 to S9 and S9 plus 20, dB. See [5.4.1](#541-s-meter). |
 | `rx_boost_db` | `0` | 0 to 6 | Analog boost before the ADC, dB, 1.5 dB a step. See [Receive level](#58-receive-level). |
 | `rx_gain` | `1.0` | 0-10 | Digital multiplier after the ADC and the receive filters. See [5.8](#58-receive-level). |
+| `tx_output` | `main` | `main`, `aux` | The output for the voice. See [5.6](#56-transmitter-connection). |
 | `tx_tone` | `none` | `none`, `main`, `aux` | See [5.6](#56-transmitter-connection) |
 | `tx_tone_hz` | None | EIA CTCSS tones | Necessary when `tx_tone` is not `none` |
 | `tx_tone_level` | `0.1` | 0.03-0.3 | Fraction of full scale. See [Transmit level](#59-transmit-level). |
 | `tx_ste` | `none` | `none`, `chicken`, `reverse`, `reverse_180` | See [5.7](#57-transmit-squelch-tail-elimination) |
 | `tx_chicken_ms` | `200` | 20-1000, a multiple of 20 | Length of the chicken burst, ms |
-| `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone = main`. See [5.6](#56-transmitter-connection). |
-| `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone on MAIN. 0 = off, with a warning. |
+| `tx_audio` | None | `flat`, `processed` | Necessary. Must be `flat` when `tx_tone` is the output with the voice. See [5.6](#56-transmitter-connection). |
+| `tx_limit` | The highest value | 0, or -30 to the highest value | Clip level, dBFS. The highest value is -2, less the share of a CTCSS tone mixed with the voice. 0 = off, with a warning. |
 | `tx_level_db` | `0` | -30 to 0 | Analog attenuator after the DAC, both outputs, dB, 1.5 dB a step |
 
 `rx_audio` and `tx_audio` have no defaults. The radio wiring decides them, and a wrong
@@ -3211,3 +3215,60 @@ Each sample has a README that gives its fields and its installation.
 | --- | --- |
 | `producers/metar/` | The latest METAR weather report for one station, from the NOAA Aviation Weather Center |
 | `producers/nws/` | The active National Weather Service watches and warnings for a list of counties, to open a window |
+
+---
+
+## Appendix D: S meter reference
+
+The default `smeter_scale` ([5.4.1](#541-s-meter)) comes from this measurement of a
+Motorola MTR2000 receiver: a carrier with no modulation from a service monitor, and the
+`rx_noise_ref` value that `usrp-rc --rx-level` shows. The signal is in microvolts into
+50 Ω. Quieting is the difference from the value with no signal.
+
+| Signal, µV | `--rx-level`, dBFS | Quieting, dB |
+| --- | --- | --- |
+| None | −19.2 | 0 |
+| 0.1 | −20.5 | 1.3 |
+| 0.15 | −21.7 | 2.5 |
+| 0.2 | −23.2 | 4.0 |
+| 0.25 | −24.2 | 5.0 |
+| 0.3 | −25.5 | 6.3 |
+| 0.35 | −26.8 | 7.6 |
+| 0.4 | −27.8 | 8.6 |
+| 0.5 | −29.8 | 10.6 |
+| 0.75 | −32.8 | 13.6 |
+| 1 | −36.3 | 17.1 |
+| 1.5 | −39.4 | 20.2 |
+| 2 | −42.1 | 22.9 |
+| 2.5 | −45.2 | 26.0 |
+| 3 | −46.7 | 27.5 |
+| 4 | −48.7 | 29.5 |
+| 5 | −50.2 | 31.0 |
+| 7.5 | −54.0 | 34.8 |
+| 10 | −56.7 | 37.5 |
+| 15 | −59.5 | 40.3 |
+| 20 | −61.8 | 42.6 |
+| 40 | −64.0 | 44.8 |
+| 50 | −65.0 | 45.8 |
+| 75 | −65.0 | 45.8 |
+
+The scale agrees with the VHF standard at S9 (5 µV) and at S9 plus 20 (50 µV), where this
+receiver has no more quieting to give. From S9 down, one S unit is 3 dB, not the standard
+6 dB: with 6 dB, a signal that opens the squelch would already be more than S4.
+
+| Reading | From, µV | Quieting, dB |
+| --- | --- | --- |
+| S1 | The squelch opens | 5 |
+| S2 | 0.45 | 9.5 |
+| S3 | 0.63 | 12.5 |
+| S4 | 0.9 | 15.5 |
+| S5 | 1.25 | 19 |
+| S6 | 1.8 | 22 |
+| S7 | 2.5 | 26 |
+| S8 | 3.5 | 28.5 |
+| S9 | 5 | 31 |
+| S9 plus 20 | 30 | 44 |
+
+"S9 plus 20" starts 2 dB below the highest quieting, so that a full quieting signal always
+gets it. A receiver whose highest quieting is less than 44 dB never gets it with the default
+scale.

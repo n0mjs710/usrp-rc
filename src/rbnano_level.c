@@ -278,11 +278,11 @@ int radio_rbnano_tx_level(const config_rbnano_t *cfg)
         }
         fm_tx_process(&tx, in, FM_TONE_ON, out);
         if (mode == MODE_CLEAN) {
-            /* On MAIN, with room left for a CTCSS tone there: the sum peaks at full scale. */
-            double amp = 32767.0 * (c.tx_tone == TX_TONE_MAIN ? 1.0 - c.tx_tone_level : 1.0);
-            for (int i = 0; i < FM_BLOCK; i++, m++) {
-                double v = out[2 * i] + amp * sin(2.0 * M_PI * 1000.0 * (double)m / FM_RATE);
-                out[2 * i] = sat16(v);
+            /* With the voice, and room left for a CTCSS tone there: the sum peaks at full scale. */
+            double amp = 32767.0 * (config_tx_mixed(&c) ? 1.0 - c.tx_tone_level : 1.0);
+            for (int i = tx.c.voice_aux; i < 2 * FM_BLOCK; i += 2, m++) {
+                double v = out[i] + amp * sin(2.0 * M_PI * 1000.0 * (double)m / FM_RATE);
+                out[i] = sat16(v);
             }
         }
         if (pcm_write(&play, out, FM_BLOCK) < 0) {

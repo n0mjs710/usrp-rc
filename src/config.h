@@ -120,6 +120,7 @@ typedef enum { AUDIO_FLAT, AUDIO_PROCESSED } audio_path_t;
 typedef enum { RX_ACCESS_COS, RX_ACCESS_CTCSS, RX_ACCESS_OR, RX_ACCESS_AND } rx_access_t;
 typedef enum { RX_CARRIER_COS, RX_CARRIER_NOISE } rx_carrier_t;
 typedef enum { RX_TONE_INPUT, RX_TONE_DECODE } rx_tone_t;
+typedef enum { TX_OUTPUT_MAIN, TX_OUTPUT_AUX } tx_output_t;
 typedef enum { TX_TONE_NONE, TX_TONE_MAIN, TX_TONE_AUX } tx_tone_t;
 /* reverse: Motorola, -120 degrees for 180 ms. reverse_180: 180 degrees for 150 ms. */
 typedef enum { TX_STE_NONE, TX_STE_CHICKEN, TX_STE_REVERSE, TX_STE_REVERSE_180 } tx_ste_t;
@@ -143,6 +144,7 @@ typedef struct {
     double smeter_scale[SMETER_MAX];   /* from it: quieting for S1 to S9 and S9 plus 20 */
     double rx_boost_db;        /* codec ADC gain, 0 to 6 dB, 1.5 dB a step */
     double rx_gain;
+    int    tx_output;          /* tx_output_t: where the voice goes */
     int    tx_tone;            /* tx_tone_t */
     double tx_tone_hz;
     double tx_tone_level;
@@ -159,8 +161,11 @@ typedef struct {
  * SMETER_MAX for S9 plus 20. Below the scale is 1: the squelch heard it. */
 int config_smeter(const double scale[SMETER_MAX], double db);
 
+/* Is the generated tone on the output that has the voice? */
+bool config_tx_mixed(const config_rbnano_t *c);
+
 /* The highest tx_limit, dBFS: the clipper and its filter need 2 dB of headroom, and a
- * tone on MAIN needs its share of full scale. */
+ * tone mixed with the voice needs its share of full scale. */
 double config_tx_limit_max_db(const config_rbnano_t *c);
 
 /* off: nothing to or from the link. rx: link audio is repeated, nothing is sent to it.

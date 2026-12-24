@@ -43,6 +43,15 @@ static const test_case_t CASES[] = {
     {"rb-nano: tone on aux, unprocessed main", BASE RBNANO
         "rx_audio = processed\nrx_access = and\nrx_tone = input\n"
         "tx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\ntx_ste = chicken\n", NULL},
+    {"rb-nano: voice and tone on aux", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = flat\n", NULL},
+    {"rb-nano: voice on aux, tone alone on main, processed", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = main\ntx_tone_hz = 100\ntx_audio = processed\ntx_limit = -2\n", NULL},
+    {"rb-nano: voice and tone on aux, processed", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = processed\n",
+        "rb-nano.tx_tone = aux needs tx_audio = flat"},
+    {"rb-nano: tx_limit above the most with voice and tone on aux", BASE RBNANO
+        "rx_audio = processed\ntx_output = aux\ntx_tone = aux\ntx_tone_hz = 100\ntx_audio = flat\ntx_limit = -2.5\n", "above -2.92 dBFS"},
     {"rb-nano: no rx_audio", BASE RBNANO "rx_carrier = cos\ntx_audio = flat\n", "rb-nano.rx_audio is required"},
     {"rb-nano: no tx_audio", BASE RBNANO "rx_audio = flat\nrx_carrier = cos\n", "rb-nano.tx_audio is required"},
     {"rb-nano: 180 degree reverse burst, chicken time set", BASE RBNANO

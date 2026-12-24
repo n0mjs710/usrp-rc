@@ -64,6 +64,7 @@ static const char *const AUDIO_CHOICES[]     = {"flat", "processed", NULL};
 static const char *const RX_CARRIER_CHOICES[] = {"cos", "noise", NULL};
 static const char *const RX_ACCESS_CHOICES[] = {"cos", "ctcss", "or", "and", NULL};
 static const char *const RX_TONE_CHOICES[]   = {"input", "decode", NULL};
+static const char *const TX_OUTPUT_CHOICES[] = {"main", "aux", NULL};
 static const char *const TX_TONE_CHOICES[]   = {"none", "main", "aux", NULL};
 static const char *const TX_STE_CHOICES[]    = {"none", "chicken", "reverse", "reverse_180", NULL};
 
@@ -99,9 +100,10 @@ static const field_t FIELDS[] = {
     DBL("rb-nano", "rx_noise_strong",  rbnano.rx_noise_strong, 0, 60, "3"),
     INT("rb-nano", "rx_noise_tail_ms", rbnano.rx_noise_tail_ms, 0, 2000, "250"),
     INT("rb-nano", "rx_tone_tail_ms",  rbnano.rx_tone_tail_ms, 0, 2000, "200"),
-    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 12.5 14.5 16.5 18.5 20.5 22.5 24.5 26.5 30"),
+    STR("rb-nano", "smeter_scale",     rbnano.smeter_scale_text, "5 9.5 12.5 15.5 19 22 26 28.5 31 44"),
     DBL("rb-nano", "rx_boost_db",      rbnano.rx_boost_db, 0, 6, "0"),
     DBL("rb-nano", "rx_gain",          rbnano.rx_gain, 0, 10, "1.0"),
+    CHOICE("rb-nano", "tx_output",  FT_ENUM, rbnano.tx_output,  TX_OUTPUT_CHOICES, "main"),
     CHOICE("rb-nano", "tx_tone",    FT_ENUM, rbnano.tx_tone,    TX_TONE_CHOICES, "none"),
     DBL("rb-nano", "tx_tone_hz",       rbnano.tx_tone_hz, 0, 300, NULL),
     DBL("rb-nano", "tx_tone_level",    rbnano.tx_tone_level, 0.03, 0.3, "0.1"),
@@ -2324,8 +2326,9 @@ static void validate_rbnano(config_rbnano_t *c)
         ini_err("rb-nano.tx_tone_hz: %.1f is not a CTCSS tone\n", c->tx_tone_hz);
     if (c->tx_audio < 0)
         ini_err("rb-nano.tx_audio is required: flat or processed\n");
-    if (c->tx_tone == TX_TONE_MAIN && c->tx_audio == AUDIO_PROCESSED)
-        ini_err("rb-nano.tx_tone = main needs tx_audio = flat: a microphone input removes the tone\n");
+    if (config_tx_mixed(c) && c->tx_audio == AUDIO_PROCESSED)
+        ini_err("rb-nano.tx_tone = %s needs tx_audio = flat: the voice is on that output, and a "
+                "microphone input removes the tone\n", TX_TONE_CHOICES[c->tx_tone]);
     if (c->tx_ste != TX_STE_NONE && c->tx_tone == TX_TONE_NONE)
         ini_err("rb-nano.tx_ste needs a generated tone: tx_tone = main or aux\n");
     if (c->tx_chicken_ms % AUDIO_FRAME_MS != 0)
@@ -2342,15 +2345,20 @@ static void validate_rbnano(config_rbnano_t *c)
     if (!c->tx_limit_off && c->tx_limit_db > max_db + 0.005)
         ini_err("rb-nano.tx_limit: %.2f dBFS is above %.2f dBFS, the most that leaves the "
                 "clipper its 2 dB%s; 0 = off\n", c->tx_limit_db, max_db,
-                c->tx_tone == TX_TONE_MAIN ? " and the CTCSS tone its share" : "");
+                config_tx_mixed(c) ? " and the CTCSS tone its share" : "");
     if (c->tx_limit_off)
         LOGW("config: rb-nano.tx_limit = 0: no clipper. Loud audio can clip the DAC and "
              "overdeviate the transmitter\n");
 }
 
+bool config_tx_mixed(const config_rbnano_t *c)
+{
+    return c->tx_tone == (c->tx_output == TX_OUTPUT_AUX ? TX_TONE_AUX : TX_TONE_MAIN);
+}
+
 double config_tx_limit_max_db(const config_rbnano_t *c)
 {
-    double share = c->tx_tone == TX_TONE_MAIN ? c->tx_tone_level : 0.0;
+    double share = config_tx_mixed(c) ? c->tx_tone_level : 0.0;
     return -2.0 + 20.0 * log10(1.0 - share);
 }
 

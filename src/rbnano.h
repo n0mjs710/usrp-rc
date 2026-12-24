@@ -15,7 +15,8 @@
  *   RX active LED  PG7,  active low,  on while the receiver is qualified (uart1 off)
  *   Receive audio  MIC1, the codec's one input
  *   Main TX audio  line out left
- *   AUX TX audio   line out right, through the board's low-pass filter, for CTCSS */
+ *   AUX TX audio   line out right, through the board's 14 kHz low-pass filter
+ * Voice and CTCSS can go to either, tx_output and tx_tone. */
 #define PIN_PTT          "PA6"
 #define PIN_COS          "PG11"
 #define PIN_CTCSS        "PG6"
