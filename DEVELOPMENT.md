@@ -268,8 +268,7 @@ DTMF reply path, `port_queue_reply()`. The windows open at startup announce afte
 
 A producer is a separate program that writes clip words to files; `{producer.field}`
 in a voice part speaks the file `<external.dir>/<producer>/<field>`. The contract is in
-MANUAL Appendix C. `producers/metar/`, `producers/nws/` and `producers/mmdvm/`
-are samples.
+MANUAL Appendix C. `producers/metar/` and `producers/nws/` are samples.
 
 `usrp-rc` reads the file when the message renders, in the main loop. That is safe
 because the read is bounded (1024 bytes, 32 words) and the default directory is on

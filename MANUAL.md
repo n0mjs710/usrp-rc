@@ -3204,8 +3204,8 @@ messages to agree with them. For example:
 
 ### C.5 Sample producers
 
-The source tree includes producers in `producers/`. `metar` and `nws` operate on the K0USY
-and WA0EDA repeaters. They are samples. They show what a producer can do, and they are a start
+The source tree includes producers that operate on the K0USY and WA0EDA repeaters, in
+`producers/`. They are samples. They show what a producer can do, and they are a start
 point for other producers. They are not part of `usrp-rc` and are not necessary to
 operate it.
 
@@ -3214,7 +3214,6 @@ Each sample has a README that gives its fields and its installation.
 | Producer | Function |
 | --- | --- |
 | `producers/metar/` | The latest METAR weather report for one station, from the NOAA Aviation Weather Center |
-| `producers/mmdvm/` | The strength of the received signal, from the RSSI of an MMDVM modem |
 | `producers/nws/` | The active National Weather Service watches and warnings for a list of counties, to open a window |
 
 ---

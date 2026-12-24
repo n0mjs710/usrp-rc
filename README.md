@@ -69,8 +69,8 @@ The controller functions are:
 - DTMF commands, DTMF regen to send commands over the link, an echo test, and a control
   terminal on the computer
 - Words from separate programs (producers) in messages and schedule windows, for example
-  a weather report or a site alarm. Sample producers are in `producers/`: METAR weather,
-  NWS alerts and the signal strength from an MMDVM modem.
+  a weather report or a site alarm. Sample producers are in `producers/`: METAR weather
+  and NWS alerts.
 - Usage statistics
 
 `reflector/` holds `usrp-reflector`, a USRP conference bridge for usrp-rc repeaters. It is

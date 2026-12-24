@@ -211,7 +211,6 @@ check: $(TARGET) $(HARNESS) $(JITTER_TEST) $(DTMF_TEST) $(PLAYLIST_TEST) $(WORDS
 	$(MAKE) -C reflector check
 	cd producers/metar && python3 -m unittest -q test_metar
 	cd producers/nws && python3 -m unittest -q test_nws
-	cd producers/mmdvm && python3 -m unittest -q test_mmdvm
 
 # MANUAL.md for print. Needs WeasyPrint and Python-Markdown (Debian: weasyprint,
 # python3-markdown). About 1.5 minutes on a Pi.
